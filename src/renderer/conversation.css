@@ -141,50 +141,7 @@ article.continuation {
   padding: 7px 12px;
   border-radius: 8px;
 }
-/* Changes stay with the editor. Proposals keep their explicit confirmation card. */
-.result.work-summary {
-  border: none;
-  border-radius: 0;
-  background: none;
-  max-height: 76px;
-  overflow: auto;
-  margin: 0 0 5px;
-}
-.result.work-summary .delivery {
-  gap: 4px;
-  border: 0;
-  padding: 0;
-}
-.work-summary .delivery button,
-.project-links button {
-  height: 32px;
-  padding: 4px 7px;
-  font-size: 12.8px;
-}
-.work-summary .delivery > button.change-count {
-  flex: 1 0 auto;
-  gap: 7px;
-  color: var(--soft);
-  padding-left: 5px;
-}
-.work-summary .change-count > svg:last-child {
-  width: 13px;
-  color: var(--dim);
-}
-.work-summary .change-count:hover > svg {
-  color: var(--blue);
-}
-.work-summary .commit-work {
-  color: var(--soft);
-}
-.work-summary .commit-work:hover {
-  color: var(--text);
-}
-.work-summary .delivery button svg,
-.project-links svg {
-  width: 15px;
-  height: 15px;
-}
+
 .project-links {
   justify-content: flex-end;
   margin-bottom: 4px;
@@ -197,9 +154,6 @@ article.continuation {
 }
 .commit-files > div {
   padding: 4px;
-}
-.box textarea::placeholder {
-  color: var(--dim);
 }
 .dispatch {
   margin: 3px 13px 4px;
@@ -273,7 +227,7 @@ article.continuation {
   background: #192839f0;
   display: grid;
   place-items: center;
-  border-radius: 16px;
+  border-radius: inherit;
   border: 1px dashed #88b9e8;
   pointer-events: none;
 }

@@ -169,6 +169,20 @@ async function choose({ p, state, calls, home, box }) {
 
 async function attach({ p, state, calls, home, box }) {
   await home.fill('看下这张图')
+  // Preview, then leave the drop area without creating a task or submitting it.
+  await home.evaluate((el) => {
+    const data = new DataTransfer()
+    data.items.add(new File(['not read'], 'preview.png', { type: 'image/png' }))
+    el.dispatchEvent(
+      new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }),
+    )
+  })
+  await p.getByText('松开添加图片', { exact: true }).waitFor({ timeout: 2000 })
+  assert.equal((await state()).tasks.length, 0)
+  assert.equal(await home.inputValue(), '看下这张图')
+  await home.evaluate((el) => el.dispatchEvent(new DragEvent('dragleave', { bubbles: true })))
+  await p.locator('.dropzone').waitFor({ state: 'detached' })
+  assert(await home.evaluate((el) => el === document.activeElement))
   await home.evaluate((el) => {
     const data = new DataTransfer()
     const canvas = document.createElement('canvas')

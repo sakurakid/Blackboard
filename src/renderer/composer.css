@@ -1,0 +1,322 @@
+/* Keep the editor and the reading column aligned. No geometry depends on
+   keyboard focus or on the number of characters in a short draft. */
+.compose {
+  position: relative;
+  padding: 5px 0 2px;
+  flex: none;
+}
+.box {
+  --edge: #38383e;
+  position: relative;
+  background: #202023;
+  border: 1px solid var(--edge);
+  border-radius: 17px;
+}
+.box:focus-within {
+  border-color: #666374;
+}
+.box textarea {
+  font-size: 15px;
+  line-height: 1.6;
+  field-sizing: content;
+  min-height: 48px;
+  max-height: 24vh;
+  padding: 13px 16px 4px;
+  border: 0;
+  background: transparent;
+}
+.box textarea::placeholder {
+  color: var(--dim);
+}
+.box :is(.references, .attachments) + textarea {
+  margin-top: 8px;
+  padding-top: 6px;
+}
+.tools {
+  padding: 2px 10px 9px;
+  gap: 4px;
+  container-type: inline-size;
+}
+.tools button:not(.send) {
+  min-height: 32px;
+  min-width: 28px;
+  padding: 4px 7px;
+  gap: 5px;
+}
+.tools button.add-attachment {
+  width: 30px;
+  padding: 0;
+  flex: none;
+}
+.add-attachment svg.lucide,
+.send svg.lucide {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2;
+}
+.tools .model {
+  min-width: 0;
+  max-width: 55%;
+  color: var(--text);
+  font-weight: 550;
+}
+.tools .model img {
+  flex: none;
+}
+.tools .model svg:last-child:not(:only-child) {
+  width: 13px;
+  color: var(--dim);
+}
+.tools .foot {
+  flex: none;
+  gap: 5px;
+  color: var(--dim);
+  white-space: nowrap;
+  font-size: 12.5px;
+  max-width: 60%;
+}
+.tools .foot .agency {
+  flex: none;
+}
+.tools .foot .agency:hover,
+.tools .foot .agency[aria-pressed='false'] {
+  color: var(--blue);
+}
+.tools .agency-short {
+  display: none;
+}
+/* The locked recipient remains useful information for a quoted opinion. */
+.box:has(.opinion) .tools .agency:disabled {
+  color: var(--soft);
+  opacity: 0.85;
+}
+.tools .context-size {
+  color: var(--dim);
+  flex: none;
+}
+.access-select {
+  flex: none;
+  cursor: pointer;
+  width: auto;
+  field-sizing: content;
+  color: var(--soft);
+  background: transparent;
+  border: 1px solid transparent;
+  font-size: 13px;
+  padding: 4px 20px 4px 4px;
+  border-radius: 7px;
+  min-height: 30px;
+  appearance: none;
+}
+.access-select option {
+  color: var(--soft);
+  background: var(--panel);
+}
+.access-select:hover {
+  background: var(--hover);
+}
+.access-select.allowed {
+  color: var(--gold);
+  background: #ffcb6810;
+}
+.permission {
+  gap: 3px;
+  color: var(--soft);
+  font-size: 12.5px;
+  margin-inline: 3px 1px;
+  position: relative;
+}
+.permission svg.lucide {
+  width: 15px;
+  color: var(--dim);
+}
+.permission > svg.lucide:last-child {
+  position: absolute;
+  right: 3px;
+  width: 13px;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .permission .access-select {
+    appearance: auto;
+    padding-right: 3px;
+  }
+  .permission > svg.lucide:last-child {
+    display: none;
+  }
+}
+.permission:has(.allowed) svg.lucide {
+  color: var(--gold);
+}
+.tools .send {
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  padding: 0;
+}
+.send:disabled {
+  background: #393940;
+  opacity: 1;
+  color: #aeaeb7;
+}
+.tools:has(.send-note:not(:empty)) {
+  flex-wrap: wrap;
+}
+.tools .send-note:not(:empty) {
+  color: var(--blue);
+  font-size: 12px;
+  white-space: nowrap;
+  flex: 1 0 100%;
+  order: -1;
+  padding-inline: 4px;
+}
+.send-note:not(:empty) + button {
+  margin-left: auto;
+}
+/* A review is an explicit alternative to sending the draft. */
+.tools :is(.send-review, .review-wait) {
+  flex: none;
+  font-weight: 500;
+  margin-right: 14px;
+  color: var(--soft);
+}
+.tools .send-review:not(.pick-reviewer) {
+  color: var(--blue);
+}
+.tools .send-review svg.lucide {
+  width: 16px;
+}
+.tools .send-review:hover:not(:disabled) {
+  background: var(--blue-tint);
+  color: var(--blue);
+}
+
+/* Only join an adjacent summary. Login notices and proposals stand alone. */
+.result.work-summary {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  max-height: 76px;
+  overflow: auto;
+  margin-bottom: 5px;
+}
+.result.work-summary:has(+ .box) {
+  background: #1a1a1d;
+  border: 1px solid var(--stroke);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  margin-bottom: 0;
+  padding-inline: 8px;
+}
+.result.work-summary:has(+ .box:focus-within) {
+  border-color: #666374;
+}
+.result.work-summary + .box {
+  border-top-color: var(--edge);
+  border-radius: 0 0 16px 16px;
+}
+.result.work-summary .delivery {
+  gap: 4px 8px;
+  border: 0;
+  padding: 0;
+  min-height: 33px;
+}
+.work-summary .delivery button,
+.project-links button {
+  height: 30px;
+  padding: 3px 7px;
+  font-size: 12.8px;
+}
+.work-summary .delivery > button.change-count {
+  flex: 0 0 auto;
+  gap: 7px;
+  margin-right: auto;
+  padding-left: 5px;
+}
+.work-summary .change-count > svg:last-child {
+  width: 13px;
+  color: var(--dim);
+}
+.work-summary .change-count:hover > svg {
+  color: var(--blue);
+}
+.work-summary .delivery button svg,
+.project-links svg {
+  width: 15px;
+  height: 15px;
+}
+
+@media (max-height: 720px) {
+  .box textarea {
+    min-height: 44px;
+  }
+}
+@media (max-height: 670px) {
+  .compose {
+    padding-block: 2px;
+  }
+  .box textarea {
+    min-height: 41px;
+    padding-top: 10px;
+  }
+  .tools {
+    padding-block: 1px 8px;
+  }
+  .result.work-summary .delivery {
+    min-height: 31px;
+  }
+}
+/* Keep the mode readable. Only shorten the labels when the controls
+   actually compete for space, based on the width of the editor. */
+@container (max-width: 635px) {
+  .tools:has(.send-review, .review-wait) .context-size span {
+    display: none;
+  }
+}
+@container (max-width: 575px) {
+  .tools .foot {
+    gap: 3px;
+  }
+  .tools .agency-long,
+  .permission > svg.lucide:first-child {
+    display: none;
+  }
+  .tools .agency-short {
+    display: inline;
+  }
+  .permission {
+    margin-inline: 1px;
+  }
+  .tools button:not(.send) {
+    padding-inline: 5px;
+  }
+}
+@container (max-width: 550px) {
+  .tools {
+    gap: 2px;
+  }
+  .tools .review-wait {
+    font-size: 12px;
+  }
+  .tools:has(.review-wait) .agency svg {
+    display: none;
+  }
+}
+@container (max-width: 515px) {
+  .tools button:not(.send) {
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  .tools .context-size span,
+  .tools .send-review svg.lucide {
+    display: none;
+  }
+}
+@container (max-width: 420px) {
+  .tools .model img,
+  .tools .model svg:last-child,
+  .tools .agency svg {
+    display: none;
+  }
+}

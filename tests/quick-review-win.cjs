@@ -106,49 +106,7 @@ async function run() {
       assert(width + 1 >= required, JSON.stringify(metrics))
     return metrics
   }
-  // Only the display name is made unusually long. Test the actual combinations
-  // of review, access and recipients produced by the application.
-  const longLabels = async () => {
-    const values = await p.evaluate(() => {
-      const el = (s) => document.querySelector(s)
-      const model = el('.tools .model span')
-      const option = el('.access-select').selectedOptions[0]
-      const original = [...model.childNodes]
-      try {
-        model.textContent = 'Gemini Advanced Thinking · 超长推理版模型名称'
-        const rect = (s) => el(s).getBoundingClientRect()
-        const review = el('.send-review')?.getBoundingClientRect()
-        const send = rect('.send')
-        const permission = rect('.access-select')
-        const tools = el('.tools')
-        const label = model.getBoundingClientRect()
-        const style = getComputedStyle(el('.access-select'))
-        const context = document.createElement('canvas').getContext('2d')
-        context.font = style.fontSize + ' ' + style.fontFamily
-        const text = context.measureText(option.textContent).width
-        const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
-        return {
-          mode: option.textContent,
-          available: tools.clientWidth,
-          occupied: tools.scrollWidth,
-          sameLine:
-            (!review || Math.abs(review.y - send.y) < 2) && Math.abs(label.y - send.y) < 10,
-          gap: review ? send.left - review.right : null,
-          model: label.width,
-          permission: permission.width + 1 >= text + padding,
-          visible: ['.send', '.agency', '.context-size'].every(
-            (s) => rect(s).width >= 24 && rect(s).height >= 24,
-          ),
-        }
-      } finally {
-        model.replaceChildren(...original)
-      }
-    })
-    console.log('Long toolbar labels', JSON.stringify(values))
-    assert(values.occupied <= values.available + 1 && values.sameLine)
-    assert(values.gap === null || values.gap >= 14)
-    assert(values.model >= 56 && values.permission && values.visible)
-  }
+  const longLabels = () => require('./composer-layout.cjs')(p)
   const verifyAccess = async () => {
     const access = p.getByRole('combobox', { name: '本轮权限' })
     const write = access.locator('option[value=write]')
@@ -214,14 +172,16 @@ async function run() {
         ],
         clear:
           stream.bottom <= bar.top &&
-          bar.bottom <= edit.top &&
+          // One shared edge can differ by a fraction of a CSS layout unit at 125%.
+          Math.round(bar.bottom * devicePixelRatio) ===
+            Math.round(edit.top * devicePixelRatio) &&
           edit.bottom <= rect('.usage').top,
       }
     })
     console.log('Workspace layout', JSON.stringify(layout))
     assert(layout.permission && layout.clear)
     assert(layout.left <= 1 && layout.right <= 1)
-    assert(layout.bar <= 36 && layout.editor <= 102)
+    assert(layout.bar <= 36 && layout.editor <= 96)
     assert(layout.stream >= 280)
     assert.equal(await p.locator('main .change-count').count(), 1)
     assert.equal(await p.locator('main header .stats,main header .header-changes').count(), 0)

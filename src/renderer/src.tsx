@@ -121,6 +121,7 @@ import './conversation.css'
 import './turns.css'
 import './review.css'
 import './workspace.css'
+import './composer.css'
 function testCounts(output = '') {
   const junit = output.match(/^OK \(([1-9]\d*) tests?\)\s*$/m)?.[1]
   if (junit) return junit + '/' + junit
@@ -1595,6 +1596,7 @@ function App() {
       }}
     />
   )
+  const dropzone = pictures.dragging && <div className="dropzone">松开添加图片</div>
   const sendButton = (
     <button
       className={'send' + (running ? ' stopping' : '')}
@@ -1676,7 +1678,10 @@ function App() {
       }}
     >
       {oneModel ? <UserRound /> : <UsersRound />}
-      <span>{oneModel ? '仅当前模型' : '自动协作'}</span>
+      <span className="agency-long">{oneModel ? '仅当前模型' : '自动协作'}</span>
+      <span className="agency-short" aria-hidden="true">
+        {oneModel ? '单模型' : '协作'}
+      </span>
     </button>
   )
   const brand = (
@@ -2070,10 +2075,8 @@ function App() {
           >
             {db.firstChoice ? (
               <>
-                <div
-                  className={'box ' + (pictures.dragging ? 'dragging' : '')}
-                  {...pictures.handlers}
-                >
+                <div className="box" {...pictures.handlers}>
+                  {dropzone}
                   {editor}
                   <div className="row tools">
                     {pictures.button}
@@ -2341,10 +2344,7 @@ function App() {
                   </div>
                 )
               )}
-              <div
-                className={'box ' + (pictures.dragging ? 'dragging' : '')}
-                {...pictures.handlers}
-              >
+              <div className="box" {...pictures.handlers}>
                 {direct?.kind === 'follow' && direct.source && options ? (
                   <FollowBar
                     target={direct}
@@ -2418,7 +2418,7 @@ function App() {
                     remove={() => void action('quote', '', quote.id)}
                   />
                 )}
-                {pictures.dragging && <div className="dropzone">松开添加图片</div>}
+                {dropzone}
                 {(!!t.attachments?.length || pictures.uploading) && (
                   <div className="attachments">
                     {t.attachments?.map((img, i) => (
@@ -2530,17 +2530,8 @@ function App() {
                     options &&
                     !running &&
                     !direct &&
-                    (quote ? (
-                      <button
-                        type="button"
-                        className="send-review"
-                        disabled
-                        title="移除引用后可独立审查"
-                      >
-                        <ScanEye aria-hidden="true" />
-                        发送审查
-                      </button>
-                    ) : options.reviewers.includes(t.provider) ? (
+                    !quote &&
+                    (options.reviewers.includes(t.provider) ? (
                       <button
                         type="button"
                         className="send-review"

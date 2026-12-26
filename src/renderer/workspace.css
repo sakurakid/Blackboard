@@ -693,145 +693,6 @@ main header .branch-link {
     clip-path: inset(50%);
   }
 }
-.box .tools button:not(.send) {
-  min-height: 32px;
-  padding: 5px 8px;
-  font-size: 13px;
-  border-radius: 8px;
-}
-.box .tools .add-attachment {
-  width: 30px;
-  padding: 0;
-  flex-shrink: 0;
-  color: var(--text);
-}
-.box .tools .add-attachment:hover:not(:disabled) {
-  background: var(--hover);
-}
-.add-attachment svg.lucide,
-.send svg.lucide {
-  width: 18px;
-  height: 18px;
-  stroke-width: 2;
-}
-.box .tools .context-size {
-  color: var(--dim);
-  flex-shrink: 0;
-}
-.tools .model {
-  font-weight: 500;
-  min-width: 0;
-}
-.tools .foot {
-  flex: none;
-  gap: 3px;
-  padding: 0;
-  color: var(--dim);
-  white-space: nowrap;
-  font-size: 12.5px;
-  max-width: 60%;
-}
-.tools .foot .agency {
-  color: var(--soft);
-  flex: none;
-  gap: 6px;
-  font-size: 13px;
-}
-.tools .foot .agency:hover,
-.tools .foot .agency[aria-pressed='false'] {
-  color: var(--blue);
-}
-.access-select {
-  flex: none;
-  cursor: pointer;
-  width: auto;
-  field-sizing: content;
-  color: var(--soft);
-  background: transparent;
-  border: 1px solid transparent;
-  font-size: 13px;
-  padding: 4px 20px 4px 4px;
-  border-radius: 7px;
-  min-height: 30px;
-  appearance: none;
-}
-.access-select option {
-  color: var(--soft);
-  background: var(--panel);
-}
-.access-select:hover {
-  background: var(--hover);
-}
-.access-select.allowed {
-  color: var(--gold);
-  background: #ffcb6810;
-}
-.permission {
-  gap: 1px;
-  color: var(--soft);
-  font-size: 12.5px;
-  margin-inline: 4px 3px;
-  position: relative;
-}
-.permission svg.lucide {
-  width: 15px;
-  color: var(--dim);
-}
-.permission > svg.lucide:last-child {
-  position: absolute;
-  right: 3px;
-  width: 13px;
-  pointer-events: none;
-}
-@media (forced-colors: active) {
-  .permission .access-select {
-    appearance: auto;
-    padding-right: 3px;
-  }
-  .permission > svg.lucide:last-child {
-    display: none;
-  }
-}
-.permission:has(.allowed) svg.lucide {
-  color: var(--gold);
-}
-@container (max-width: 662px) {
-  .tools .foot .agency span {
-    display: none;
-  }
-  .tools .foot {
-    gap: 2px;
-  }
-  .box .tools .agency {
-    min-width: 30px;
-  }
-  .tools .foot .agency[aria-pressed='true'] {
-    color: var(--blue);
-    background: var(--blue-tint);
-  }
-  .tools .foot .agency[aria-pressed='false'] {
-    color: var(--soft);
-  }
-  .permission {
-    margin-inline: 2px;
-  }
-  .permission > svg.lucide:first-child {
-    display: none;
-  }
-}
-@container (max-width: 770px) {
-  .tools:has(.send-review, .review-wait) .context-size span {
-    display: none;
-  }
-}
-@container (max-width: 550px) {
-  .box .tools button:not(.send) {
-    padding-inline: 4px;
-  }
-  .box .tools .send-review svg.lucide {
-    display: none;
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
   /* Keep the icon legible when switching between send, stop and disabled. */
   :is(.primary, .start-choice, .send) {
@@ -1009,9 +870,6 @@ main header .branch-link {
   main > header {
     height: 48px;
   }
-  .result.work-summary {
-    margin-bottom: 3px;
-  }
   .starting .compose {
     padding-bottom: 8px;
   }
@@ -1063,23 +921,6 @@ main header .branch-link {
 .project-counts svg.lucide {
   width: 13px;
   height: 13px;
-}
-.compose {
-  position: relative;
-}
-.tools:has(.send-note:not(:empty)) {
-  flex-wrap: wrap;
-}
-.tools .send-note:not(:empty) {
-  color: var(--blue);
-  font-size: 12px;
-  white-space: nowrap;
-  flex: 1 0 100%;
-  order: -1;
-  padding-inline: 4px;
-}
-.send-note:not(:empty) + button {
-  margin-left: auto;
 }
 /* The same target docks outside the reading column when the margin fits
    it. Narrow windows keep it by the title, away from the editor. */
@@ -1211,50 +1052,6 @@ main:has(.jump-latest) .compose::before {
   margin-left: 4px;
   color: var(--dim);
 }
-.box .tools .send-review,
-.box .tools .review-wait {
-  flex: none;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--blue);
-  margin-right: 22px;
-  position: relative;
-}
-.box .tools button.send-review {
-  border: 1px solid #414c61;
-  border-radius: 10px;
-  gap: 6px;
-  padding: 4px 10px;
-}
-.box .tools :is(.send-review, .review-wait)::after {
-  content: '';
-  position: absolute;
-  height: 17px;
-  top: 50%;
-  transform: translateY(-50%);
-  right: -13px;
-  width: 1px;
-  background: #43434b;
-  pointer-events: none;
-}
-.box .tools .send-review svg.lucide {
-  width: 16px;
-}
-@container (max-width: 550px) {
-  .box .tools button.send-review,
-  .box .tools button.review-wait {
-    margin-right: 14px;
-    padding-inline: 8px;
-  }
-  .box .tools :is(.send-review, .review-wait)::after {
-    right: -9px;
-  }
-}
-@container (max-width: 550px) {
-  .tools .context-size span {
-    display: none;
-  }
-}
 .by .review-badge.role {
   padding: 2px 5px;
   font-size: 12.5px;
@@ -1276,13 +1073,7 @@ main:has(.jump-latest) .compose::before {
   color: var(--blue);
   background: var(--blue-tint);
 }
-.box .tools .send-review:hover:not(:disabled) {
-  background: var(--blue-tint);
-}
-.box .tools .pick-reviewer,
-.box .tools .review-wait {
-  color: var(--soft);
-}
+
 .review-wait {
   white-space: nowrap;
   color: var(--gold);
