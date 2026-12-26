@@ -20,7 +20,16 @@ console.log(JSON.stringify({type:'turn.completed'}))}
 else {
  const file=__dirname+'/seen'
  if(!fs.existsSync(file)) {fs.writeFileSync(file,'1');process.exit(1)}
- setTimeout(()=>console.log(JSON.stringify({type:'result',result:'重试成功。\n\n'+'\x60\x60\x60js\nconst x=42\n\x60\x60\x60'})),650)
+ console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'重试中的预览'}}}))
+ const deadline=Date.now()+15000
+ function finish() {
+ if(!fs.existsSync(__dirname+'/done')) {
+  if(Date.now()>deadline)process.exit(1)
+  return setTimeout(finish,30)
+ }
+ console.log(JSON.stringify({type:'result',result:'重试成功。\n\n'+'\x60\x60\x60js\nconst x=42\n\x60\x60\x60'}))
+ }
+ finish()
 }
 `
   const claude = writeCli(dir, 'claude', bin)
@@ -64,7 +73,15 @@ else {
       /只能查看/,
     )
     await p.locator('button.retry-step').click()
-    await panel.locator('.inspect-body .answer').getByText('重试成功。').waitFor({ timeout: 6800 })
+    await panel
+      .locator('.inspect-body .answer')
+      .getByText('重试中的预览')
+      .waitFor({ timeout: 9000 })
+    fs.writeFileSync(path.join(dir, 'done'), 'ok')
+    await panel
+      .locator('.inspect-body .answer')
+      .getByText('重试成功。')
+      .waitFor({ timeout: 6800 })
     await p.getByTitle('复制代码').waitFor()
     assert.equal(
       await p

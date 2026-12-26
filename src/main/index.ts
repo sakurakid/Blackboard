@@ -12,7 +12,7 @@ import {
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { Command, RunView } from '../shared'
+import { turnRoot, type Command, type RunView } from '../shared'
 const bundleDir =
   process.platform === 'darwin'
     ? path.resolve(path.dirname(process.execPath), '../../..')
@@ -46,9 +46,12 @@ let worker: Electron.UtilityProcess | undefined,
 const panels = new Map<string, BrowserWindow>()
 // Follow the same turn even if its initial worker fails and a new attempt replaces it.
 const panelRoots = new WeakMap<BrowserWindow, string>()
-function refreshPanels() {
-  for (const panel of panels.values())
+function refreshPanels(root?: string) {
+  for (const panel of panels.values()) {
+    const bound = panelRoots.get(panel)
+    if (root && bound && bound !== root) continue
     if (!panel.isDestroyed()) panel.webContents.send('refresh')
+  }
 }
 // Keep code, task titles, paths and account details off the lock screen.
 function showResult({ id, label }: { id: string; label: string }) {
@@ -77,13 +80,20 @@ function startWorker() {
     serviceName: 'Blackboard tasks',
   })
   worker = child
-  child.on('message', ({ key, value, error, result }) => {
+  // Snapshots and transient progress share one ordered worker port. Compare
+  // against the last snapshot at delivery, never a selection captured at launch.
+  let selected = ''
+  child.on('message', ({ key, value, error, result, progress }) => {
     if (result) return showResult(result)
     if (!key) {
-      refreshPanels()
+      // All durable changes and unknown owners still refresh every window.
+      const target = progress?.task && progress.root ? progress : undefined
+      refreshPanels(target?.root)
+      if (target && selected && target.task !== selected) return
       if (win && !win.isDestroyed()) win.webContents.send('refresh')
       return
     }
+    if (!error && typeof value?.current === 'string') selected = value.current
     const p = waits.get(key)
     waits.delete(key)
     if (error) p?.reject(new Error(error))
@@ -222,10 +232,7 @@ ipcMain.handle('desk', async (e, c: Command) => {
     throw Error('无效的请求')
   if (c.action === 'openRun' && c.id && /^[a-f0-9-]{36}$/.test(c.id)) {
     const view = (await call({ action: 'inspect', id: c.id })) as RunView
-    return openRun(
-      c.id,
-      view.runs[0].dispatch?.planner?.id ?? view.runs[0].dispatch?.id ?? c.id,
-    )
+    return openRun(c.id, turnRoot(view.runs[0]))
   }
   if (c.action === 'output') return openOutput(c)
   if (c.action === 'image') return loadImage(data, c.value || '')

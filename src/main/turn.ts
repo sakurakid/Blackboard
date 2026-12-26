@@ -7,7 +7,7 @@ import { NativeWork } from './native-work'
 import { git, hash } from './workspace'
 import { pruneReferences } from './suggestions'
 import { randomUUID } from 'node:crypto'
-import { date, names, providers, type Provider, type Run, type Task } from '../shared'
+import { date, names, providers, turnRoot, type Provider, type Run, type Task } from '../shared'
 import type { Engine } from './engine'
 import { loadImage, storeImages } from './images'
 import { coordinator, predecessors, readPlan, readInquiry, overlaps, type Job } from './planning'
@@ -390,7 +390,7 @@ export function startTurn(
           (text) => {
             if (!r.actions?.length && !stopped && active.has(r.id) && !/^\s*[{\x60]/.test(text)) {
               r.preview = text
-              engine.notify()
+              engine.notify({ task: t.id, root: turnRoot(r) })
             }
           },
           dir,
@@ -403,7 +403,7 @@ export function startTurn(
               delete r.preview
               r.actions = [...(r.actions || []).slice(-79), clean]
               r.planning = false
-              engine.notify()
+              engine.notify({ task: t.id, root: turnRoot(r) })
             }
           },
         ),

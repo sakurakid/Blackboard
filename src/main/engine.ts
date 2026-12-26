@@ -15,6 +15,7 @@ import { runTests, testPlan, testPlanKey } from './project-tests'
 import { z } from 'zod'
 import {
   date,
+  turnRoot,
   merging,
   lastError,
   edits,
@@ -85,13 +86,15 @@ function thread(t: Task, legacy = false) {
     .join('\n\n')
 }
 const pendingSuffix = '（建议待确认）'
+type Notify = (progress?: { task: string; root: string }) => void
+
 export class Engine {
   db: State
   file: string
   private history: History
   accounts?: Accounts
   stops = new Map<string, () => void>()
-  static async open(root: string, notify: () => void, native: boolean) {
+  static async open(root: string, notify: Notify, native: boolean) {
     const history = new History(path.join(root, 'state.json'))
     const saved = history.load()
     const found: Partial<Record<Provider, Tool>> = {}
@@ -111,7 +114,7 @@ export class Engine {
   private fetching = new Set<string>()
   constructor(
     public root: string,
-    public notify: () => void = () => {},
+    public notify: Notify = () => {},
     native = false,
     detected?: Partial<Record<Provider, Tool>>,
     loaded?: { history: History; saved?: State },
@@ -320,8 +323,7 @@ export class Engine {
         ? t.runs.filter((r) => r.dispatch?.id === found.dispatch!.id)
         : [found]
       this.panelOwners.set(id, t.id)
-      const group = runs[0].dispatch
-      if (group) this.panelOwners.set(group.planner?.id ?? group.id, t.id)
+      this.panelOwners.set(turnRoot(runs[0]), t.id)
       const changes: RunView['changes'] = {}
       for (const r of runs) {
         if (r.recovery) changes[r.recovery.from] = this.runDiffs(t, r.recovery.from)

@@ -30,8 +30,13 @@ if (text.includes('对照长答') || text.includes('继续讨论')) {
     } else if (name==='claude') console.log(JSON.stringify({type:'result',result:answer}))
     else console.log(JSON.stringify({event:'result',result:{status:'SUCCESS',response:answer}}))
   }
-  const deadline = Date.now()+14000
+  const deadline = Date.now()+20000
+  let streamed=false
   function deliver() {
+    if(name==='claude' && !streamed && fs.existsSync(path.join(__dirname,'preview-ready'))) {
+      streamed = true
+      console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'正在核对预约冲突'}}}))
+    }
     if (name !== 'claude' || fs.existsSync(path.join(__dirname,'last-ready'))) done()
     else if (Date.now() > deadline) process.exit(2)
     else setTimeout(deliver,25)
@@ -145,6 +150,17 @@ async function exercise(count) {
         .getByText('把写入放在事务里，并发失败后提示重试。示例 2。', { exact: true })
         .waitFor()
       assert.equal(await jumps.count(), 0)
+      // A panel opened from a completed sibling still follows this direct turn.
+      const sibling = (await state()).tasks[0].runs.findLast((r) => r.provider === 'codex')
+      const opening = app.waitForEvent('window', { timeout: 8000 })
+      await p.evaluate((id) => window.desk.openRun(id), sibling.id)
+      const panel = await opening
+      panel.setDefaultTimeout(8000)
+      await panel.locator('nav button').filter({ hasText: 'Claude' }).click()
+      fs.writeFileSync(path.join(root, 'preview-ready'), '')
+      await panel.locator('.inspect-body .answer').getByText('正在核对预约冲突').waitFor()
+      await panel.close()
+      await p.bringToFront()
       await box.fill('先留这份草稿')
       await marker.evaluate((el) => el.scrollIntoView({ block: 'center' }))
       const y = (target) => target.evaluate((el) => el.getBoundingClientRect().top)

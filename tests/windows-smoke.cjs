@@ -20,6 +20,7 @@ for (const test of [
   'direct-smoke',
   'workflow-smoke',
   'inspector-smoke',
+  'progress-smoke',
   'outputs-smoke',
   'collaboration-smoke',
   'dependencies-smoke',

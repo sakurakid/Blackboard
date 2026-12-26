@@ -6,8 +6,8 @@ const port = process.parentPort
 let closing = false
 const ready = Engine.open(
   process.argv[2],
-  () => {
-    if (!closing) port.postMessage({ refresh: true })
+  (progress) => {
+    if (!closing) port.postMessage({ refresh: true, progress })
   },
   process.env.DESK_TEST !== '1' || process.env.DESK_TEST_ACCOUNTS === '1',
 )

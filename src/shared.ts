@@ -155,6 +155,10 @@ export type Run = {
   state: '执行中' | '已完成' | '已中断' | '失败'
   error?: string
 }
+// Planner, dispatched steps and their retries share one inspector identity.
+export function turnRoot(run: Run) {
+  return run.dispatch?.planner?.id ?? run.dispatch?.id ?? run.id
+}
 export type RunView = {
   title: string
   runs: Run[]
