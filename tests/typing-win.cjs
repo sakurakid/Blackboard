@@ -7,6 +7,9 @@ const { _electron } = require('playwright-core')
 const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
 const { setTimeout: wait } = require('node:timers/promises')
 
+const software = process.argv.includes('--software')
+const rendering = process.argv.includes('--scroll') ? require('./render-win.cjs') : undefined
+if (software && !rendering) throw Error('软件渲染对照需同时指定 --scroll')
 const base = path.resolve('.local-data/checks')
 const draft =
   '请保留已有接口，逐项检查改动有没有影响其他项目，补充异常路径并核对测试结果。'.repeat(2)
@@ -17,7 +20,11 @@ const paragraphs = Array.from(
     1 +
     '. **校验边界**　缓存失效后重新加载项目配置。记录实际使用的配置版本，避免重试覆盖原先保存的内容。检查取消、超时和重复提交。',
 ).join('\n')
-const response = '### 审阅意见\n\n' + paragraphs + '\n\n参考 `src/config.ts`，先测试兼容性。'
+const response =
+  '### 审阅意见\n\n' +
+  paragraphs +
+  '\n\n参考 `src/config.ts`，先测试兼容性。' +
+  (rendering?.mixed ?? '')
 const source = `#!/usr/bin/env node
 if(process.argv.includes('--version')){console.log('fixture');process.exit()}
 require('node:fs').readFileSync(0,'utf8')
@@ -41,9 +48,10 @@ async function run() {
   fs.mkdirSync(base, { recursive: true })
   const dir = fs.mkdtempSync(path.join(base, 'typing-'))
   const bins = ['codex', 'claude', 'agy'].map((name) => writeCli(dir, name, source))
+  const startedAt = performance.now()
   const app = await _electron.launch({
     executablePath: path.resolve('dist/windows/Blackboard.exe'),
-    args: [],
+    args: software ? ['--disable-gpu'] : [],
     env: desktopEnv(dir),
     timeout: 25000,
   })
@@ -70,7 +78,15 @@ async function run() {
       )
     }
     p.setDefaultTimeout(15000)
-    await p.locator('.start-choice').first().click()
+    const start = p.locator('.start-choice').first()
+    await start.waitFor()
+    if (rendering) {
+      console.log(
+        JSON.stringify({ label: 'startup', ms: Math.round(performance.now() - startedAt) }),
+      )
+      await rendering.rendererInfo(app, software)
+    }
+    await start.click()
     const box = p.locator('.compose textarea')
     await box.waitFor()
     const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
@@ -138,6 +154,11 @@ async function run() {
     }
     await wait(3000)
     await profile('after idle')
+    if (rendering) {
+      await rendering.scrollProfile(app, p)
+      await wait(1000)
+      await profile('after scroll')
+    }
     if (process.argv.includes('--diagnose')) {
       await session.send('HeapProfiler.collectGarbage')
       await wait(500)
