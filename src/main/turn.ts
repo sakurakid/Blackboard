@@ -1,5 +1,6 @@
 import { sender } from '../partner'
-import { directJobs, directKey, matchesComparison, reviewers } from '../direct'
+import { directJobs, directKey, matchesComparison } from '../direct'
+import { preserveWriters, reviewOptions } from '../reviewers'
 import type { Detail, Direct, Model } from '../shared'
 import { stepIsReadOnly } from '../intent'
 import { turnMessage, turnModel, turnScope } from '../turn-options'
@@ -82,23 +83,28 @@ export function checkDirect(
   engine: Engine,
   t: Task,
   target: Direct,
-  comparison: Detail['comparison'],
+  detail: Detail | undefined,
   completed: Provider[] = [],
 ) {
   if (target.kind === 'partner') return engine.confirmedPartner(t, target)
   if (t.single) throw Error('当前仅使用一个模型，请先恢复自动协作')
   const recipients = target.providers
-  if (target.kind === 'synthesis' && !matchesComparison(target, comparison))
+  if (target.kind === 'synthesis' && !matchesComparison(target, detail?.comparison))
     throw Error('综合来源或接收者已变化，请重新选择')
   if (
     !['review', 'compare', 'synthesis'].includes(target.kind) ||
     new Set(recipients).size !== recipients.length ||
     recipients.some((p) => !providers.includes(p)) ||
     (target.kind === 'review'
-      ? recipients.length !== 1 || !reviewers(t, recipients).length
+      ? recipients.length !== 1
       : target.kind === 'compare' && recipients.length < 2)
   )
     throw Error('接收模型已变化，请重新选择')
+  if (
+    target.kind === 'review' &&
+    !reviewOptions(t, detail, recipients, (p) => engine.catalog(p)).choices.length
+  )
+    throw Error('该模型参与了当前改动的写入，请选择其他模型复核')
   for (const p of recipients) {
     if (completed.includes(p)) continue
     const { error, tool } = selection(engine, t, p)
@@ -127,7 +133,7 @@ export function prepareTurn(
       engine,
       t,
       direct,
-      detail.comparison,
+      detail,
       previous.filter((r) => r.state === '已完成').map((r) => r.provider),
     )
   const message = plan?.message ?? turnMessage(t.draft, direct)
@@ -264,6 +270,7 @@ export function prepareTurn(
       workspace?.restore(job.id, prior)
     }
     syncDispatch()
+    preserveWriters(t, previous)
     t.runs = t.runs.filter((r) => r.dispatch?.id !== group || r.state === '已完成')
     const prior = route && previous.find((r) => r.id === route.step)
     const handoff =

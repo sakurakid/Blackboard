@@ -494,7 +494,7 @@ function App() {
     resizePanels,
     dismissCompactPanel,
   } = usePanels(t, discussing, filesChanged, executing)
-  const options = t && db ? shortcuts(db, t) : undefined
+  const options = React.useMemo(() => (t && db ? shortcuts(db, t) : undefined), [db, t])
   const partnerInfo = direct?.kind === 'partner' && db ? current(db, 'google').info : undefined
   const partnerIssue =
     direct?.kind === 'partner'
@@ -527,6 +527,7 @@ function App() {
     discussion: discussing,
     compare: direct ? undefined : options?.compare,
     review: direct ? undefined : options?.review,
+    reviewWait: options?.noReviewer ? options.attribution : undefined,
     choose: chooseDirect,
   })
   const proposed = edits(t?.proposal)
@@ -1259,10 +1260,18 @@ function App() {
           {!running && !direct && options?.review && (
             <button
               onClick={() => chooseDirect(options.review)}
-              title={'请 ' + names[options.review] + ' 只读审阅改动'}
+              title={options.attribution + ' · 请 ' + names[options.review] + ' 只读审阅改动'}
             >
               审阅
             </button>
+          )}
+          {!running && options?.noReviewer && (
+            <small
+              className="review-wait"
+              title={options.attribution + '，暂无其他可用模型。可在普通对话中自查。'}
+            >
+              待独立复核
+            </small>
           )}
           {testButton}
           {fixTests}
@@ -1862,6 +1871,8 @@ function App() {
                       alternatives={
                         direct.kind === 'synthesis' ? options.synthesizers : options.reviewers
                       }
+                      attribution={options.attribution}
+                      authorSelected={options.authorSelected}
                       stale={options.staleSource}
                       state={options.recipients}
                       busy={busy}

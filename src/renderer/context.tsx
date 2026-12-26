@@ -95,7 +95,7 @@ export function NextContext({
           {direct
             ? {
                 compare: '分别回答',
-                review: '独立审阅',
+                review: info.reviewUnknown ? '只读审阅' : '独立审阅',
                 synthesis: '综合意见',
                 partner: '仅本轮',
               }[direct.kind]

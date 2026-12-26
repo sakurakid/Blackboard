@@ -49,6 +49,12 @@ if(provider==='claude' && input.startsWith('独立审阅当前改动')) {
  console.log(JSON.stringify({type:'result',result:'审阅结束，金额边界有遗漏。'}))
  process.exit(0)
 }
+if(provider==='claude' && input.includes('补充一份导出说明')){
+ if(!process.argv.includes('acceptEdits'))process.exit(3)
+ fs.writeFileSync('说明.md','在账单页点击导出。')
+ console.log(JSON.stringify({type:'result',result:'已补充发布说明。'}))
+ process.exit(0)
+}
 if(provider==='claude') {console.error('限流，请稍后重试');process.exit(1)}
 if(input==='实现账单导出'){
  if(!process.argv.includes('workspace-write'))process.exit(2)
@@ -78,7 +84,12 @@ if(input==='实现账单导出'){
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     const invoke = (action) => page.evaluate((action) => window.desk.invoke({ action }), action)
-    const shot = (name) => page.screenshot({ path: path.join(dir, name + '.png'), scale: 'css' })
+    const screens = path.resolve('.local-data/screens')
+    fs.mkdirSync(screens, { recursive: true })
+    const capture = (name) =>
+      page.screenshot({ path: path.join(screens, 'review-' + name + '.png'), scale: 'css' })
+    const shot = (name) =>
+      page.screenshot({ path: path.join(dir, name + '.png'), scale: 'css' })
     await page.locator('.open-project').waitFor()
     const initial = await invoke('sample')
     for (const name of ['claude', 'codex'])
@@ -150,6 +161,8 @@ if(input==='实现账单导出'){
     await page.locator('.attachment-menu').getByText('请 Claude 审阅改动').click()
     await page.locator('.direct-recipients').getByText('Claude').waitFor()
     assert.equal(await box.inputValue(), '只看金额边界')
+    assert.match(await page.locator('.review-source').innerText(), /Codex 参与写入/)
+    await capture('choice')
     const final = await invoke('get')
     assert.equal(final.tasks[0].runs.length, 3)
     assert.equal(final.tasks[0].branch, original.branch)
@@ -164,6 +177,63 @@ if(input==='实现账单导出'){
     assert.equal(reviewed.runs.at(-1).provider, 'claude')
     assert.equal(reviewed.runs.at(-1).mode, '审阅')
     assert.equal(reviewed.direct, undefined)
+    // A later author must not make the original writer eligible to certify the whole result.
+    await page.evaluate(
+      async ({ id, model }) => {
+        await window.desk.invoke({ action: 'model', id, provider: 'claude', model })
+        await window.desk.invoke({ action: 'single', id, value: 'yes' })
+      },
+      { id: original.id, model: initial.tools.claude.catalog[0].label },
+    )
+    await page.reload()
+    await box.fill('补充一份导出说明，写入说明.md')
+    await box.press('Enter')
+    await page.getByText('已补充发布说明。', { exact: false }).first().waitFor()
+    await page.locator('.send:not(.stopping)').waitFor()
+    await page.evaluate(
+      (id) => window.desk.invoke({ action: 'single', id, value: 'no' }),
+      original.id,
+    )
+    await page.reload()
+    await page.locator('.result .review-wait').waitFor()
+    const updated = (await invoke('get')).tasks[0]
+    assert.deepEqual(updated.runs.at(-1).files, ['说明.md'])
+    const priorCalls = fs.readFileSync(path.join(dir, 'calls'), 'utf8')
+    const draft = '先核对说明与实际行为'
+    await box.fill(draft)
+    await page.getByTitle('添加附件', { exact: true }).click()
+    const reason = page.locator('.review-unavailable')
+    await reason.waitFor()
+    assert.match(await reason.innerText(), /待独立复核/)
+    assert.match(await reason.innerText(), /Codex、Claude 参与写入/)
+    assert.equal(
+      await page
+        .locator('.attachment-menu button')
+        .filter({ hasText: /审阅改动/ })
+        .count(),
+      0,
+    )
+    await reason.evaluate((el) =>
+      Promise.all(
+        el
+          .closest('.float')
+          .getAnimations()
+          .map((a) => a.finished),
+      ),
+    )
+    await capture('waiting')
+    await page.keyboard.press('Escape')
+    await reason.waitFor({ state: 'hidden' })
+    assert.equal(await box.inputValue(), draft)
+    assert.equal(fs.readFileSync(path.join(dir, 'calls'), 'utf8'), priorCalls)
+    assert(
+      await page
+        .locator('.result .delivery')
+        .first()
+        .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    )
+    assert.equal(await page.locator('.compose .send:enabled').count(), 1)
+    console.log('No independent reviewer after two writers, draft and normal send preserved')
     assert.deepEqual(errors, [])
     console.log('Parallel failure, reassignment, read-only review, notes and logs OK', dir)
   } catch (e) {

@@ -212,6 +212,7 @@ export function merging(t: Task) {
   return !!t.integration && ['准备中', '处理冲突', '测试中'].includes(t.integration.state)
 }
 export type Task = {
+  earlierWrites?: { provider: Provider; modelId?: string; files: string[] }[]
   integration?: Integration
   summary?: {
     status: string

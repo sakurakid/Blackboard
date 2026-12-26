@@ -58,6 +58,7 @@ export function useImages(
   shortcuts?: {
     discussion?: boolean
     review?: Provider
+    reviewWait?: string
     compare?: Provider[]
     choose: (reviewer?: Provider) => void
   },
@@ -194,22 +195,30 @@ export function useImages(
                 <ImagePlus />
                 添加图片<kbd aria-hidden="true">{pasteShortcut}</kbd>
               </button>
-              {shortcuts && !disabledForText && (shortcuts.review || shortcuts.compare) && (
-                <>
-                  <small>本轮只读 · 确认后发送</small>
-                  {shortcuts.review && (
-                    <button onClick={() => prepare(shortcuts.review)}>
-                      <FileSearch />请 {names[shortcuts.review]} 审阅改动
-                    </button>
-                  )}
-                  {shortcuts.compare && (
-                    <button onClick={() => prepare()}>
-                      <MessagesSquare />
-                      {compareLabel(shortcuts.compare.length)}
-                    </button>
-                  )}
-                </>
-              )}
+              {shortcuts &&
+                !disabledForText &&
+                (shortcuts.review || shortcuts.compare || shortcuts.reviewWait) && (
+                  <>
+                    <small>本轮只读 · 确认后发送</small>
+                    {shortcuts.review && (
+                      <button onClick={() => prepare(shortcuts.review)}>
+                        <FileSearch />请 {names[shortcuts.review]} 审阅改动
+                      </button>
+                    )}
+                    {shortcuts.reviewWait && (
+                      <div className="review-unavailable">
+                        <span>待独立复核</span>
+                        <div>{shortcuts.reviewWait}，暂无其他可用模型。</div>
+                      </div>
+                    )}
+                    {shortcuts.compare && (
+                      <button onClick={() => prepare()}>
+                        <MessagesSquare />
+                        {compareLabel(shortcuts.compare.length)}
+                      </button>
+                    )}
+                  </>
+                )}
             </div>
           </Floating>,
           document.body,

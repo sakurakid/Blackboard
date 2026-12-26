@@ -854,7 +854,7 @@ export class Engine {
           )
         : t.runs.slice()
       if (t.untitled && !retry) {
-        if (direct) checkDirect(this, t, direct, d.comparison)
+        if (direct) checkDirect(this, t, direct, d)
         t.title = firstTitle(t.draft, direct)
         t.untitled = false
       }
@@ -1382,7 +1382,7 @@ export class Engine {
               providers: recipients,
               revision: v === 'compare' ? undefined : version,
             } as const
-            checkDirect(this, t, target, source)
+            checkDirect(this, t, target, detail)
             if (v === 'synthesis' && source && !t.direct)
               t.draft = synthesisPrompt(source.excerpt)
             t.direct = target

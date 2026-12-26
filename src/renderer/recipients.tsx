@@ -85,6 +85,8 @@ export function PartnerBar({
 export function RecipientBar({
   target,
   alternatives,
+  attribution,
+  authorSelected,
   state,
   stale,
   busy,
@@ -93,6 +95,8 @@ export function RecipientBar({
 }: {
   target: Direct
   alternatives: Provider[]
+  attribution: string
+  authorSelected: boolean
   state: ReturnType<typeof recipientState>
   stale: boolean
   busy: boolean
@@ -110,7 +114,7 @@ export function RecipientBar({
   return (
     <div className="direct-recipients">
       <div className="row">
-        <b>{review ? '审阅改动' : summary ? '综合意见' : '分别回答'}</b>
+        <b>{review ? '复核人' : summary ? '综合意见' : '分别回答'}</b>
         {switchOne ? (
           <select
             aria-label={review ? '审阅模型' : '综合模型'}
@@ -158,7 +162,12 @@ export function RecipientBar({
             ))}
           </div>
         ) : (
-          <span>{list(target.providers)}</span>
+          <span className={review ? 'review-name' : undefined}>{list(target.providers)}</span>
+        )}
+        {review && !stale && !missing.length && (
+          <small className="review-source ellipsis" title={attribution}>
+            {attribution}
+          </small>
         )}
         <button
           type="button"
@@ -173,13 +182,17 @@ export function RecipientBar({
       </div>
       {stale ? (
         <div role="status" className="recipient-warning">
-          上轮回答已变化，请取消综合后重新核对
+          {review ? '改动已变化，请取消后重新选择审阅' : '上轮回答已变化，请取消综合后重新核对'}
         </div>
       ) : !!missing.length ? (
         <div role="status" className="row recipient-warning">
           <span>
-            {list(missing)} 暂不可用，
-            {replacement || switchOne ? '请换人或取消' : '请恢复后再发或取消指定'}
+            {list(missing)} {authorSelected ? '参与写入，' : '暂不可用，'}
+            {replacement || switchOne
+              ? '请换人或取消'
+              : authorSelected
+                ? '请取消本轮指定'
+                : '请恢复后再发或取消指定'}
           </span>
           {replacement && (
             <button type="button" disabled={busy} onClick={() => choose(replacement)}>

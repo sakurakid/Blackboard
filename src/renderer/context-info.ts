@@ -1,4 +1,5 @@
 import { directKey, matchesComparison, reviewRevision } from '../direct'
+import { reviewOptions } from '../reviewers'
 import { partnerProblem } from '../partner'
 import { redact } from '../redact'
 import { levels, names, references, type Snapshot, type Task } from '../shared'
@@ -21,6 +22,10 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
   const { direct } = t
   const partner = direct?.kind === 'partner'
   const d = db.detail
+  const review =
+    direct?.kind === 'review' && d
+      ? reviewOptions(t, d, direct.providers, (p) => db.tools[p].catalog || [])
+      : undefined
   const changed =
     direct?.kind === 'synthesis'
       ? !matchesComparison(direct, d?.comparison)
@@ -39,13 +44,15 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
       ? '未检测到'
       : account?.info?.signedOut
         ? '未登录'
-        : partner
-          ? !direct.model || db.confirmPartner
-            ? '待确认'
-            : partnerProblem(account?.info, direct.model.id)
-          : p === 'google' && !options.some((m) => m.id === id)
-            ? '型号不可用'
-            : ''
+        : review && !review.choices.includes(p)
+          ? '参与写入'
+          : partner
+            ? !direct.model || db.confirmPartner
+              ? '待确认'
+              : partnerProblem(account?.info, direct.model.id)
+            : p === 'google' && !options.some((m) => m.id === id)
+              ? '型号不可用'
+              : ''
     const name = p === 'google' ? '反重力' : p === 'claude' ? 'Claude Code' : names[p]
     const label = partner ? direct.model?.label || '待选择型号' : chosen.model
     const flags = [
@@ -93,5 +100,15 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
       : scope.readable
         ? '项目只读 · ' + project?.name
         : ''
-  return { rows, invalid, route, write, place, changed, sources, images }
+  return {
+    rows,
+    invalid,
+    route,
+    write,
+    place,
+    changed,
+    sources,
+    images,
+    reviewUnknown: review?.unknown,
+  }
 }

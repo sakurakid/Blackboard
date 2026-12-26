@@ -1,4 +1,5 @@
-import { matchesComparison, recipientState, reviewers, reviewRevision } from '../direct'
+import { reviewOptions } from '../reviewers'
+import { matchesComparison, recipientState, reviewRevision } from '../direct'
 import React, { useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -36,17 +37,32 @@ export function shortcuts(db: Snapshot, task: Task) {
   )
   const source = db.detail?.comparison
   const synthesizers = source?.providers.filter((p) => choices.includes(p)) || []
-  const others = reviewers(task, choices)
   const revision = reviewRevision(task, db.detail)
+  const reviewing = task.direct?.kind === 'review'
+  const review = revision
+    ? reviewOptions(task, db.detail, choices, (p) => db.tools[p].catalog || [])
+    : undefined
+  const others = review?.choices || []
+  const writing = review?.authors.map((p) => names[p]).join('、')
+  const attribution = writing
+    ? writing + ' 参与写入' + (review?.unknown ? ' · 部分来源未知' : '')
+    : '改动来源未记录'
   const allowed = !task.closed && !task.single && task.access !== 'write'
   return {
     reviewers: others,
+    attribution,
+    noReviewer: allowed && !!review && !others.length && !task.direct,
+    authorSelected: !!(
+      reviewing &&
+      task.direct?.providers.some((p) => choices.includes(p) && !others.includes(p))
+    ),
     synthesizers,
     synthesizer: synthesizers.includes(task.provider) ? task.provider : synthesizers[0],
-    staleSource:
-      task.direct?.kind === 'synthesis' &&
-      (!matchesComparison(task.direct, source) || !!db.detail?.warning),
-    recipients: task.direct && recipientState(task.direct, choices),
+    staleSource: reviewing
+      ? !revision || task.direct?.revision !== revision
+      : task.direct?.kind === 'synthesis' &&
+        (!matchesComparison(task.direct, source) || !!db.detail?.warning),
+    recipients: task.direct && recipientState(task.direct, reviewing ? others : choices),
     review: allowed && revision ? others[0] : undefined,
     compare: allowed && choices.length >= 2 ? choices : undefined,
     revision,

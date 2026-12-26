@@ -189,6 +189,7 @@ export class History {
   sidebar(t: Task): Task {
     return {
       ...this.summaryView(t),
+      earlierWrites: undefined,
       draft: '',
       board: '',
       events: [],

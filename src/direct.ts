@@ -29,20 +29,6 @@ export function compareLabel(count: number) {
   return count === 2 ? '两家分别回答' : '三家分别回答'
 }
 
-// Respect the visible selection even if another CLI becomes available before send.
-export function reviewers(t: Task, available: Provider[]) {
-  let author = t.provider
-  for (let i = t.runs.length - 1; i >= 0; i--) {
-    const r = t.runs[i]
-    if (r.files?.length && !r.isolated) {
-      author = r.provider
-      break
-    }
-  }
-  const alternatives = available.filter((p) => p !== author)
-  return alternatives.sort((a, b) => Number(b === t.provider) - Number(a === t.provider))
-}
-
 // A refresh may offer another participant, but must never enrol one.
 // Keep the CLI order stable when a participant is removed then restored.
 export function recipientState(target: Direct, available: Provider[]) {
