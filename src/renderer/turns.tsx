@@ -1,5 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Check, Copy, Layers, ExternalLink, X, CircleAlert, Pin } from 'lucide-react'
+import {
+  ArrowUp,
+  ChevronDown,
+  Check,
+  Copy,
+  Layers,
+  ExternalLink,
+  X,
+  CircleAlert,
+  Pin,
+} from 'lucide-react'
 import { type Task, type Run, names } from '../shared'
 import { Rich } from './outputs'
 import { Logo } from './pickers'
@@ -261,6 +271,48 @@ function Answer({
     </section>
   )
 }
+function ComparisonLinks({ finished }: { finished: Run[] }) {
+  // Only completed direct answers qualify. Never grow or shrink the toolbar
+  // on individual streaming updates.
+  if (
+    finished.length < 2 ||
+    !finished.some((r) => r.answer.length >= 720 || r.answer.split('\n', 13).length === 13)
+  )
+    return null
+
+  function jump(button: HTMLButtonElement, id?: string) {
+    const turn = button.closest('article')
+    const target = id
+      ? document.getElementById('run-' + id)
+      : turn?.querySelector<HTMLElement>('.question')
+    if (!target || !turn?.contains(target)) return
+    target.tabIndex = -1
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'start', inline: 'nearest' })
+  }
+
+  return (
+    <nav className="compare-links row" aria-label="本轮回答导航">
+      <button onClick={(e) => jump(e.currentTarget)} title="回到本轮问题">
+        <ArrowUp />
+        原问题
+      </button>
+      <span className="divider" />
+      {finished.map((r) => (
+        <button
+          key={r.id}
+          title={'跳到 ' + names[r.provider] + ' 的回答'}
+          aria-controls={'run-' + r.id}
+          onClick={(e) => jump(e.currentTarget, r.id)}
+        >
+          <Logo p={r.provider} />
+          {names[r.provider]}
+        </button>
+      ))}
+    </nav>
+  )
+}
+
 function Turn({ runs, show, pin }: { runs: Run[]; show: (id: string) => void; pin?: Pin }) {
   const first = runs[0]
   const dispatch = first.dispatch
@@ -298,6 +350,9 @@ function Turn({ runs, show, pin }: { runs: Run[]; show: (id: string) => void; pi
   return (
     <article className={grouped ? 'turn batch' : 'turn'}>
       <Question run={first} />
+      {!active && dispatch?.direct?.kind === 'compare' && (
+        <ComparisonLinks finished={finished} />
+      )}
       {collapsed.length > 0 && (
         <details className="work-summary">
           <summary className="row">

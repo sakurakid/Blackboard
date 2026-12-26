@@ -389,3 +389,52 @@ article.turn:first-of-type {
 .prose .katex-error {
   color: #ddbc88 !important;
 }
+
+/* The sticky region ends with its own turn. No global scroll listener. */
+.compare-links {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 5px 0;
+  gap: 3px;
+  background: #15181a;
+  border-bottom: 1px solid var(--line);
+  margin: 14px 0 0;
+  /* Cover the stream’s top inset while this turn is pinned. */
+  box-shadow: 0 -12px 0 #15181a;
+  overflow-anchor: none;
+}
+.compare-links .divider {
+  width: 1px;
+  height: 15px;
+  background: var(--line);
+  margin: 0 4px;
+}
+.compare-links button {
+  padding: 5px 8px;
+  color: var(--dim);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.compare-links button:hover,
+.compare-links button:focus-visible {
+  color: var(--mint);
+  background: #253630;
+}
+.compare-links button img,
+.compare-links button svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.compare-links ~ .message {
+  scroll-margin-block-start: 54px;
+}
+.compare-links ~ .message:focus-visible .by,
+.turn .question:focus-visible {
+  outline: 1px solid var(--mint);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.compare-links ~ .message:focus {
+  outline: none;
+}

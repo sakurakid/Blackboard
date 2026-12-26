@@ -18,6 +18,27 @@ if (args[0] === 'usage' || args[0] === 'auth') { console.log('{"loggedIn":true}'
 if (args[0] === 'app-server') process.exit()
 const raw = fs.readFileSync(0, 'utf8')
 const text = name === 'agy' ? JSON.parse(raw).message.content : raw
+if (text.includes('对照长答') || text.includes('继续讨论')) {
+  const point = name === 'codex' ? '用数据库约束保证同一时段只写入一次。'
+    : name === 'agy' ? '把写入放在事务里，并发失败后提示重试。'
+    : '先保留时段，超过五分钟再释放。'
+  const answer = Array.from({length:56}, (_,i)=>point+'示例 '+(i+1)+'。').join('\n\n')
+  const done = () => {
+    if(name==='codex') {
+      console.log(JSON.stringify({type:'item.completed', item:{type:'agent_message',text:answer}}))
+      console.log(JSON.stringify({type:'turn.completed'}))
+    } else if (name==='claude') console.log(JSON.stringify({type:'result',result:answer}))
+    else console.log(JSON.stringify({event:'result',result:{status:'SUCCESS',response:answer}}))
+  }
+  const deadline = Date.now()+14000
+  function deliver() {
+    if (name !== 'claude' || fs.existsSync(path.join(__dirname,'last-ready'))) done()
+    else if (Date.now() > deadline) process.exit(2)
+    else setTimeout(deliver,25)
+  }
+  deliver()
+  return
+}
 if (!text.includes('预约冲突如何处理') || !text.includes('独立回答')) process.exit(4)
 if (!args.includes(name === 'agy' ? '--sandbox' : name === 'claude' ? 'dontAsk' : 'read-only')) process.exit(5)
 fs.writeFileSync(path.join(__dirname,name + '.call'),text,{flag:'wx'})
@@ -105,6 +126,67 @@ async function exercise(count) {
     assert.equal(await p.locator('.compose .model').count(), 1)
     assert.deepEqual(errors, [])
     await shot('answers-' + count)
+    const jumps = p.getByRole('navigation', { name: '本轮回答导航' })
+    assert.equal(await jumps.count(), 0)
+    if (count === 3) {
+      await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0].setSize(860, 650),
+      )
+      await box.fill('对照长答，三种预约方案有哪些边界条件？')
+      await p.getByTitle('添加附件', { exact: true }).click()
+      await p.locator('.attachment-menu').getByText(label).click()
+      await p.locator('.direct-recipients').waitFor()
+      await box.press('Enter')
+      const marker = p.getByText('用数据库约束保证同一时段只写入一次。示例 16。', {
+        exact: true,
+      })
+      await marker.waitFor()
+      await p
+        .getByText('把写入放在事务里，并发失败后提示重试。示例 2。', { exact: true })
+        .waitFor()
+      assert.equal(await jumps.count(), 0)
+      await box.fill('先留这份草稿')
+      await marker.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      const y = (target) => target.evaluate((el) => el.getBoundingClientRect().top)
+      await p.waitForFunction(
+        () => document.querySelector('.stream').style.overflowAnchor !== 'none',
+      )
+      const before = await y(marker)
+      fs.writeFileSync(path.join(root, 'last-ready'), '')
+      await jumps.waitFor()
+      await p.locator('.send:not(.stopping)').waitFor()
+      await p.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+      )
+      assert(Math.abs((await y(marker)) - before) <= 2, '出现导航后阅读位置发生变化')
+      assert(await box.evaluate((el) => el === document.activeElement), '不能从输入框夺走焦点')
+      assert.equal(await box.inputValue(), '先留这份草稿')
+      assert(await jumps.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+      for (const provider of ['Claude', 'Codex', 'Google']) {
+        const button = jumps.getByRole('button', { name: provider })
+        if (provider === 'Codex') {
+          await button.focus()
+          await button.press('Enter')
+        } else await button.click()
+        const target = p.locator('.message:focus')
+        assert.equal(await target.locator('.by b').textContent(), provider)
+        const offset = (await y(target)) - (await y(jumps))
+        assert(offset >= 36 && offset <= 80, '跳转后不能挡住回复 ' + offset)
+      }
+      await shot('long-compare')
+      await jumps.getByText('原问题').click()
+      assert.match(await p.locator('.question:focus').textContent(), /对照长答/)
+      await box.fill('继续讨论')
+      await box.press('Enter')
+      await p.locator('article').nth(2).locator('.message .prose p').first().waitFor()
+      assert.equal(await jumps.count(), 1)
+      await p.waitForFunction(
+        () =>
+          document.querySelector('.compare-links').getBoundingClientRect().bottom <
+          document.querySelector('.stream').getBoundingClientRect().top,
+      )
+      assert.deepEqual(errors, [])
+    }
   } catch (e) {
     await shot('direct-error-' + count).catch(() => {})
     console.error('Evidence', root)
