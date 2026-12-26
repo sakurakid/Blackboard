@@ -265,6 +265,7 @@ function App() {
   const findThread = useRef<FindHandle>(null)
   const search = useRef<HTMLInputElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
+    modelButton = useRef<HTMLButtonElement>(null),
     stream = useRef<HTMLDivElement>(null)
   const currentId = useRef(''),
     pending = useRef<Command | null>(null)
@@ -275,6 +276,7 @@ function App() {
   const session = useRef({ generation: 0, offline: false })
   const generation = session.current.generation
   const editRevision = useRef(0)
+  const [firstPicker, setFirstPicker] = useState('')
   const act: Act = async (c) => {
     // The refresh queue is stable for the lifetime of the window. Only its
     // reads may cross sessions. Old callbacks (e.g. image encoding) may not.
@@ -341,6 +343,8 @@ function App() {
         dismissCompactPanel()
         setRecent((list) => rememberTask(list, snapshot.current))
       }
+      if (c.action === 'get' && snapshot.firstChoice && !editRevision.current)
+        setDraft(snapshot.startDraft || '')
       const sent = ['send', 'review', 'retry'].includes(c.action)
       if (currentId.current !== snapshot.current || sent || c.action === 'sample') {
         setUnsent('')
@@ -376,7 +380,12 @@ function App() {
         return
       // A rejected edit may mean the target changed. Refresh before the next attempt.
       if (c.action === 'direct') setUnsent('')
-      if (['mark', 'archive', 'rename', 'select', 'review'].includes(c.action))
+      if (
+        c.firstKey ||
+        ['mark', 'archive', 'rename', 'select', 'review', 'sample', 'new', 'talk'].includes(
+          c.action,
+        )
+      )
         updates.request()
       setError((e as Error).message.replace(/^.*?Error: /, '').slice(0, 540))
     } finally {
@@ -484,12 +493,13 @@ function App() {
     return () => window.removeEventListener('focus', read)
   }, [t?.id, t?.unread, modal, paused, atEnd, db?.saveIssue, offline, generation])
   const direct = t?.direct
-  const recipient = !direct && t?.provider
+  const choice = t || db?.firstChoice
+  const recipient = !direct && choice?.provider
   const signedOut = recipient && db && current(db, recipient).info?.signedOut
-  const toolMissing = !!(!direct && t && db && !db.tools[t.provider].version)
+  const toolMissing = !!(recipient && db && !db.tools[recipient].version)
   const needsModel =
     recipient === 'google' &&
-    (!t?.modelId || !db?.tools.google.catalog?.some((m) => m.id === t.modelId))
+    (!choice?.modelId || !db?.tools.google.catalog?.some((m) => m.id === choice.modelId))
   const access = t?.access
   const { automatic, allowed, restricted } = React.useMemo(
     () => editPermission(draft, access),
@@ -578,7 +588,8 @@ function App() {
   }
   const compare = () => setRecipients('compare', options?.compare)
   const pictures = useImages(offline ? undefined : t?.id, act, setError, running, {
-    discussion: discussing,
+    discussion: discussing || !!db?.firstChoice,
+    begin: !offline && db?.firstChoice ? beginDiscussion : undefined,
     assign:
       !direct && options?.pairs.length
         ? () => setRecipients('pair', options.pairs[0])
@@ -801,10 +812,30 @@ function App() {
     if (!result) return
     setQ('')
     setFilter('全部')
-    requestAnimationFrame(() => input.current?.focus())
+    if (!t) setLeft(true)
+    requestAnimationFrame(() => {
+      if (
+        currentId.current === result.current &&
+        !document.querySelector('dialog[open], .float')
+      )
+        input.current?.focus({ preventScroll: true })
+    })
+    return result
   }
+  async function beginDiscussion() {
+    if (currentId.current || !db?.firstChoice || db.saveIssue || pending.current) return
+    const result = await newChat(true)
+    if (!result?.saveIssue && result?.current === currentId.current) return result.current
+  }
+  React.useLayoutEffect(() => {
+    if (!firstPicker) return
+    if (firstPicker === t?.id && modelButton.current && !modal && !offline)
+      setPop({ el: modelButton.current, kind: 'model' })
+    setFirstPicker('')
+  }, [firstPicker, t?.id, modal, offline])
   function editingCurrentTask() {
-    return !!t && t.id === currentId.current && !!input.current && !input.current.readOnly
+    const active = t ? t.id === currentId.current : !!db?.firstChoice && !currentId.current
+    return active && !!input.current && !input.current.readOnly
   }
   async function sendMessage(review = false) {
     if (!editingCurrentTask() || input.current?.value !== draft.replace(/\r\n?/g, '\n')) return
@@ -824,28 +855,50 @@ function App() {
       return
     }
     if (
-      !t ||
-      !d ||
-      (review
-        ? !db?.reviewKey || !!direct || !options?.reviewers.includes(t.provider)
-        : !hasMessage) ||
+      busy ||
+      pending.current ||
       db?.saveIssue ||
       running ||
-      busy ||
       pictures.uploading ||
-      t.proposal ||
       signedOut ||
       needsModel ||
+      toolMissing ||
       missingRecipient ||
-      toolMissing
+      t?.proposal ||
+      (review
+        ? !t || !db?.reviewKey || !!direct || !options?.reviewers.includes(t.provider)
+        : !hasMessage)
     )
       return
+    let id = t?.id
+    let version = d?.contextKey
+    const first = db?.firstChoice
+    if (!t && first) {
+      const next = await act({ action: 'talk', firstKey: first.key, value: draft })
+      if (!next || next.saveIssue || currentId.current !== next.current) return
+      const opened = next.tasks.find((x) => x.id === next.current)
+      if (
+        !opened ||
+        opened.draft !== draft ||
+        opened.provider !== first.provider ||
+        opened.modelId !== first.modelId ||
+        opened.model !== first.model
+      ) {
+        setError('草稿或型号已变化，请核对后重新发送')
+        return
+      }
+      id = next.current
+      version = next.detail?.contextKey
+      setLeft(true)
+    }
+    if (!id || !version) return
     if (
       await act({
         action: review ? 'review' : 'send',
-        id: t.id,
+        id,
         value: draft,
-        version: d.contextKey,
+        version,
+        firstKey: first?.key,
         directKey: review ? db?.reviewKey : directKey(direct),
       })
     ) {
@@ -863,9 +916,11 @@ function App() {
     editRevision.current++
     if (unsent) setUnsent('')
     setDraft(value)
-    void window.desk.invoke({ action: 'draft', id: t?.id, value }).catch((e) => {
-      if (generation === session.current.generation) setError(e.message)
-    })
+    void window.desk
+      .invoke({ action: t ? 'draft' : 'startDraft', id: t?.id, value })
+      .catch((e) => {
+        if (generation === session.current.generation) setError(e.message)
+      })
   }
   async function pin(id: string) {
     const updated = await action('pinAnswer', id)
@@ -1135,15 +1190,15 @@ function App() {
       const snapshot = await window.desk.invoke({ action: 'reconnect' })
       if (!snapshot || generation !== session.current.generation) throw Error('未能载入记录')
       const chosen = snapshot.tasks.find((task) => task.id === snapshot.current)
-      const text = recoveryText(t, draft, chosen)
+      const text = !t && draft === snapshot.startDraft ? '' : recoveryText(t, draft, chosen)
       if (text) {
-        const copy = t!.title + '\n\n' + text
+        const copy = (t?.title || '首页') + '\n\n' + text
         setCopies((prior) => (prior.includes(copy) ? prior : [...prior, copy]))
       }
       acceptedRuns.current = savedRuns(snapshot)
       currentId.current = snapshot.current
       setView(workspaceView(snapshot))
-      setDraft(chosen?.draft || '')
+      setDraft(chosen?.draft || snapshot.startDraft || '')
       setError('')
       setUnsent('')
       setSourceView(false)
@@ -1401,6 +1456,143 @@ function App() {
       )}
     </button>
   )
+  const editor = (
+    <textarea
+      key={t?.id || 'welcome'}
+      autoFocus={!modal}
+      aria-label="消息草稿"
+      readOnly={changesTask(busyAction)}
+      ref={input}
+      value={draft}
+      maxLength={40000}
+      placeholder={
+        !t
+          ? '说说你的想法，也可以粘贴截图…'
+          : running
+            ? '先写下一条，完成后可发送…'
+            : t.proposal
+              ? '写入或放弃建议后可发送…'
+              : direct?.kind === 'pair'
+                ? '写下要改什么，以及复核时要注意什么…'
+                : direct?.kind === 'review'
+                  ? reviewPrompt
+                  : direct?.kind === 'follow'
+                    ? '围绕选中的回答继续提问…'
+                    : direct?.kind === 'synthesis'
+                      ? '希望怎样比较上轮回答？'
+                      : direct?.kind === 'partner'
+                        ? '写下问题，只问本轮选中的型号…'
+                        : direct
+                          ? '写下问题，每家独立回答…'
+                          : discussing
+                            ? '说说你的想法，也可以粘贴截图…'
+                            : t.runs.length
+                              ? '继续提问，或说说要改什么…'
+                              : '输入需求，粘贴图片，或直接点名模型…'
+      }
+      onChange={(e) => updateDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.currentTarget.readOnly && e.key === 'Enter') {
+          e.preventDefault()
+          e.stopPropagation()
+          return
+        }
+        if (
+          e.key === 'Enter' &&
+          !e.shiftKey &&
+          !e.altKey &&
+          !e.nativeEvent.isComposing &&
+          e.keyCode !== 229
+        ) {
+          e.stopPropagation()
+          e.preventDefault()
+          if (!e.repeat) void sendMessage()
+        }
+      }}
+    />
+  )
+  const sendButton = (
+    <button
+      className={'send' + (running ? ' stopping' : '')}
+      title={running ? stopLabel : '发送'}
+      aria-label={running ? stopLabel : '发送'}
+      disabled={
+        busy ||
+        (!running &&
+          (!!db.saveIssue ||
+            pictures.uploading ||
+            !!t?.proposal ||
+            signedOut ||
+            needsModel ||
+            missingRecipient ||
+            toolMissing ||
+            !hasMessage))
+      }
+      onClick={() => (running ? action('stop') : sendMessage())}
+    >
+      {running ? (
+        <>
+          <Square fill="currentColor" />
+          <span className="sr-text">{stopLabel}</span>
+        </>
+      ) : (
+        <ArrowUp />
+      )}
+    </button>
+  )
+  const modelChoice = choice && (
+    <button
+      ref={modelButton}
+      disabled={running || (!t && (busy || pictures.uploading || !!db.saveIssue))}
+      className="model"
+      title="切换模型"
+      onClick={
+        t
+          ? picker('model')
+          : async () => {
+              const id = await beginDiscussion()
+              if (id) setFirstPicker(id)
+            }
+      }
+    >
+      <Logo p={choice.provider} />
+      <span className="ellipsis" title={names[choice.provider] + ' · ' + choice.model}>
+        {choice.model === '默认模型'
+          ? names[choice.provider] + ' 默认模型'
+          : displayModel({ label: choice.model, id: choice.modelId || '' })}
+      </span>
+
+      <ChevronDown />
+    </button>
+  )
+  const readOnly = (
+    <span className="permission row">
+      <Shield aria-hidden="true" />
+      {!t || discussing || t.branch ? '只读' : '只读目录'}
+    </span>
+  )
+  const collaboration = (
+    <button
+      className="agency"
+      aria-pressed={!t?.single}
+      aria-label={t?.single ? '仅当前模型' : '自动协作'}
+      disabled={running || (!t && (busy || pictures.uploading || !!db.saveIssue))}
+      title={
+        t?.single
+          ? '仅使用当前模型，点击恢复自动协作'
+          : !t || discussing
+            ? '参与模型可收到本轮消息、图片与讨论资料。点击仅使用当前模型'
+            : '参与模型可收到本轮消息、图片与任务资料。修改时还可读写项目、运行测试。点击仅使用当前模型'
+      }
+      onClick={async () => {
+        const id = t?.id || (await beginDiscussion())
+        if (id) await act({ action: 'single', id, value: t?.single ? 'no' : 'yes' })
+      }}
+    >
+      {t?.single ? <UserRound /> : <UsersRound />}
+      <span>{t?.single ? '仅当前模型' : '自动协作'}</span>
+    </button>
+  )
   const brand = (
     <>
       <Mark />
@@ -1646,7 +1838,18 @@ function App() {
       )}
       <main className={starting ? 'starting' : undefined}>
         {home ? (
-          <header className="home-head row">{brand}</header>
+          <header className="home-head row">
+            <button
+              className="start-choice"
+              aria-label="展开任务栏"
+              title="展开任务栏 · Ctrl+N"
+              disabled={busy || pictures.uploading || !!db.saveIssue}
+              onClick={() => newChat(true)}
+            >
+              <PanelLeft />
+            </button>
+            {brand}
+          </header>
         ) : (
           <header className="row">
             {!left && (
@@ -1749,11 +1952,60 @@ function App() {
         {!modal && warning}
         {!t || !p || !d ? (
           <Welcome
-            busy={busy}
-            talk={() => newChat(true)}
+            busy={busy || pictures.uploading || !!db.saveIssue}
             add={add}
             sample={() => action('sample')}
-          />
+          >
+            {db.firstChoice ? (
+              <>
+                <div
+                  className={'box ' + (pictures.dragging ? 'dragging' : '')}
+                  {...pictures.handlers}
+                >
+                  {editor}
+                  <div className="row tools">
+                    {pictures.button}
+                    {toolMissing ? (
+                      <button className="model" onClick={() => show('prefs')} disabled={busy}>
+                        <Settings2 /> 设置模型
+                      </button>
+                    ) : (
+                      modelChoice
+                    )}
+                    <div className="foot row">
+                      {readOnly}
+                      {collaboration}
+                    </div>
+                    <span className="grow" />
+                    {sendButton}
+                  </div>
+                </div>
+                {(toolMissing || signedOut || needsModel) && (
+                  <div className="row login-note">
+                    <span>
+                      {toolMissing
+                        ? '未检测到可用的模型工具'
+                        : signedOut
+                          ? names[db.firstChoice.provider] + ' 未登录'
+                          : '还未选择 Gemini 型号'}
+                    </span>
+                    {!toolMissing && (
+                      <button
+                        onClick={() => {
+                          setSettingsTool(db.firstChoice?.provider)
+                          show('prefs')
+                        }}
+                      >
+                        {signedOut ? '登录说明' : '查看设置'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : (
+              <button onClick={() => newChat(true)}>新建讨论</button>
+            )}
+          </Welcome>
         ) : (
           <>
             <ThreadFind key={t.id} ref={findThread} stream={stream} />
@@ -2067,76 +2319,10 @@ function App() {
                     ))}
                   </div>
                 )}
-                <textarea
-                  key={t.id}
-                  autoFocus={!modal}
-                  aria-label="消息草稿"
-                  readOnly={changesTask(busyAction)}
-                  ref={input}
-                  value={draft}
-                  maxLength={40000}
-                  placeholder={
-                    running
-                      ? '先写下一条，完成后可发送…'
-                      : t.proposal
-                        ? '写入或放弃建议后可发送…'
-                        : direct?.kind === 'pair'
-                          ? '写下要改什么，以及复核时要注意什么…'
-                          : direct?.kind === 'review'
-                            ? reviewPrompt
-                            : direct?.kind === 'follow'
-                              ? '围绕选中的回答继续提问…'
-                              : direct?.kind === 'synthesis'
-                                ? '希望怎样比较上轮回答？'
-                                : direct?.kind === 'partner'
-                                  ? '写下问题，只问本轮选中的型号…'
-                                  : direct
-                                    ? '写下问题，每家独立回答…'
-                                    : discussing
-                                      ? '说说你的想法，也可以粘贴截图…'
-                                      : t.runs.length
-                                        ? '继续提问，或说说要改什么…'
-                                        : '输入需求，粘贴图片，或直接点名模型…'
-                  }
-                  onChange={(e) => updateDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.currentTarget.readOnly && e.key === 'Enter') {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      return
-                    }
-                    if (
-                      e.key === 'Enter' &&
-                      !e.shiftKey &&
-                      !e.altKey &&
-                      !e.nativeEvent.isComposing &&
-                      e.keyCode !== 229
-                    ) {
-                      e.stopPropagation()
-                      e.preventDefault()
-                      if (!e.repeat) void sendMessage()
-                    }
-                  }}
-                />
+                {editor}
                 <div className="row tools">
                   {pictures.button}
-                  {!direct && (
-                    <button
-                      disabled={running}
-                      className="model"
-                      title="切换模型"
-                      onClick={picker('model')}
-                    >
-                      <Logo p={t.provider} />
-                      <span className="ellipsis" title={names[t.provider] + ' · ' + t.model}>
-                        {t.model === '默认模型'
-                          ? names[t.provider] + ' 默认模型'
-                          : displayModel({ label: t.model, id: t.modelId || '' })}
-                      </span>
-
-                      <ChevronDown />
-                    </button>
-                  )}
+                  {!direct && modelChoice}
                   <div className="foot row">
                     {direct ? (
                       <>
@@ -2186,26 +2372,9 @@ function App() {
                             <ChevronDown aria-hidden="true" />
                           </label>
                         ) : (
-                          <span className="permission row">
-                            <Shield aria-hidden="true" />
-                            {discussing || t.branch ? '只读' : '只读目录'}
-                          </span>
+                          readOnly
                         )}
-                        <button
-                          className="agency"
-                          aria-pressed={!t.single}
-                          aria-label={t.single ? '仅当前模型' : '自动协作'}
-                          disabled={running}
-                          title={
-                            t.single
-                              ? '仅使用当前模型，点击恢复自动协作'
-                              : '参与模型可收到本轮消息、图片与任务资料。修改时还可读写项目、运行测试。点击仅使用当前模型'
-                          }
-                          onClick={() => action('single', t.single ? 'no' : 'yes')}
-                        >
-                          {t.single ? <UserRound /> : <UsersRound />}
-                          <span>{t.single ? '仅当前模型' : '自动协作'}</span>
-                        </button>
+                        {collaboration}
                       </>
                     )}
                   </div>
@@ -2278,33 +2447,7 @@ function App() {
                         审查需其他模型
                       </button>
                     ))}
-                  <button
-                    className={'send' + (running ? ' stopping' : '')}
-                    title={running ? stopLabel : '发送'}
-                    aria-label={running ? stopLabel : '发送'}
-                    disabled={
-                      busy ||
-                      (!running &&
-                        (!!db.saveIssue ||
-                          pictures.uploading ||
-                          !!t.proposal ||
-                          signedOut ||
-                          needsModel ||
-                          missingRecipient ||
-                          toolMissing ||
-                          !hasMessage))
-                    }
-                    onClick={() => (running ? action('stop') : sendMessage())}
-                  >
-                    {running ? (
-                      <>
-                        <Square fill="currentColor" />
-                        <span className="sr-text">{stopLabel}</span>
-                      </>
-                    ) : (
-                      <ArrowUp />
-                    )}
-                  </button>
+                  {sendButton}
                 </div>
               </div>
               {starting && <div className="quick-prompts">{starters}</div>}

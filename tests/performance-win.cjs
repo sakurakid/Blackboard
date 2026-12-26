@@ -126,7 +126,7 @@ async function run() {
       path.join(cli, 'codex.cmd'),
     )
     if (process.argv.includes('--short')) {
-      await p.getByText('直接讨论', { exact: true }).first().click()
+      await p.locator('.start-choice').first().click()
       const box = p.locator('.compose textarea')
       await box.fill('请简短回复')
       const begin = performance.now()

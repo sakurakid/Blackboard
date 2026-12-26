@@ -277,6 +277,7 @@ export const taskListVersion = ({
 }: Pick<Task, 'id' | 'title' | 'archived'>) => JSON.stringify([id, title, !!archived])
 export const references = (t: Task) => t.refs ?? (t.ref ? [t.ref] : [])
 export type State = {
+  startDraft?: string
   projects: Project[]
   tasks: Task[]
   tools: Record<Provider, Tool>
@@ -310,6 +311,7 @@ export type Detail = {
 }
 export type ReviewPreview = Pick<Detail, 'context' | 'reviewBasis'>
 export type Snapshot = State & {
+  firstChoice?: Pick<Task, 'provider' | 'model' | 'modelId'> & { key: string }
   reviewKey?: string
   detail?: Detail
   refreshing?: boolean
@@ -334,6 +336,7 @@ export type Command = {
   knownRuns?: string
   recipients?: Provider[]
   directKey?: string
+  firstKey?: string
   step?: string
   intent?: 'open' | 'reveal'
   action: string

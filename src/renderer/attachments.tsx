@@ -57,6 +57,7 @@ export function useImages(
   disabledForText = false,
   shortcuts?: {
     discussion?: boolean
+    begin?: () => Promise<string | undefined>
     assign?: () => void
     compare?: Provider[]
     choose: () => void
@@ -73,7 +74,7 @@ export function useImages(
   }, [id])
 
   async function add(files: File[]) {
-    if (!id || !files.length) return
+    if ((!id && !shortcuts?.begin) || !files.length) return
     if (uploading) return error('正在处理图片，请稍后重试')
     if (files.some((f) => !f.type.startsWith('image/')))
       return error(
@@ -84,9 +85,11 @@ export function useImages(
     if (files.length > 4) return error('每次最多附 4 张图片')
     upload(true)
     try {
+      let target = id
       for (const f of files) {
         const value = await encode(f)
-        if (!(await act({ action: 'attach', id, value }))) break
+        target ??= await shortcuts?.begin?.()
+        if (!target || !(await act({ action: 'attach', id: target, value }))) break
       }
     } catch (e) {
       error(e instanceof Error ? e.message : '图片读取失败')

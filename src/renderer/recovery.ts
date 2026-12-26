@@ -9,7 +9,7 @@ export function recoveryText(
   draft: string,
   restored?: Conversation,
 ) {
-  if (!task) return ''
+  if (!task) return draft.trim() && draft !== restored?.draft ? '草稿\n' + draft : ''
   const saved = restored?.id === task.id ? restored : undefined
   const lines: string[] = []
   if (draft.trim() && draft !== saved?.draft) lines.push('草稿\n' + draft)

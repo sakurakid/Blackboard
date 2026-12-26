@@ -2,7 +2,7 @@ import { redact } from '../redact'
 import { identity, pathKey, reviewOptions } from '../reviewers'
 import type { Detail, Direct, Provider, Run, Task, TestResult } from '../shared'
 import { references } from '../shared'
-import { turnModel } from '../turn-options'
+import { turnModel, type ModelSelection } from '../turn-options'
 import type { Engine } from './engine'
 import { sources } from './suggestions'
 import { projectEvidence, selectedAnswer } from './thread'
@@ -10,7 +10,7 @@ import { hash } from './workspace'
 
 // The choice belongs to this request. A provider name alone cannot lock the
 // model, executable or account that will receive the second call.
-export function recipientRevision(engine: Engine, t: Task, recipients: Provider[]) {
+export function recipientRevision(engine: Engine, t: ModelSelection, recipients: Provider[]) {
   return hash(
     JSON.stringify(
       recipients.map((p) => {

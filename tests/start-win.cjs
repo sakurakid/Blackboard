@@ -1,0 +1,241 @@
+// Exercise first launch without opening the user's desktop or invoking an online CLI.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { _electron } = require('playwright-core')
+const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+
+const draft = '讨论下周计划\n把周一留给设计'
+const fixture = [
+  '#!/usr/bin/env node',
+  'const args = process.argv.slice(2)',
+  'if (args.includes("--version")) { console.log("fixture"); process.exit() }',
+  'if (args[0] !== "exec") process.exit()',
+  'const fs = require("node:fs")',
+  'fs.appendFileSync(__dirname+"/calls",JSON.stringify({args,input:fs.readFileSync(0,"utf8")})+"\\n")',
+  'console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:"已收到第一条消息"}}))',
+  'console.log(JSON.stringify({type:"turn.completed"}))',
+].join('\n')
+
+async function fresh(verify, missing = false) {
+  const root = path.resolve('.local-data/checks')
+  fs.mkdirSync(root, { recursive: true })
+  const dir = fs.mkdtempSync(path.join(root, 'start-'))
+  for (const name of ['codex', 'agy', 'claude'])
+    writeCli(dir, name, missing ? 'process.exit(1)' : fixture)
+  const calls = () =>
+    fs.existsSync(path.join(dir, 'calls'))
+      ? fs
+          .readFileSync(path.join(dir, 'calls'), 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line))
+      : []
+  const app = await _electron.launch({
+    executablePath: process.env.DESK_APP,
+    args: process.env.DESK_APP ? [] : ['.'],
+    env: desktopEnv(dir),
+    timeout: 25000,
+  })
+  try {
+    const p = await app.firstWindow()
+    p.setDefaultTimeout(9000)
+    const errors = []
+    p.on('pageerror', (e) => errors.push(e.message))
+    const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
+    const home = p.locator('.welcome textarea')
+    const box = p.locator('.compose textarea')
+    await p.locator('.welcome textarea:focus').waitFor()
+    const info = await state()
+    assert.equal(info.tasks.length, 0)
+    assert.equal(info.firstChoice.provider, 'codex')
+    assert.equal(info.tools.codex.path, path.join(dir, 'codex.cmd'))
+    assert.equal(await p.locator('.welcome .send').isDisabled(), true)
+    await verify({ p, app, state, calls, home, box })
+    assert.deepEqual(errors, [])
+  } finally {
+    await app.close()
+  }
+}
+
+async function send({ p, app, state, calls, home, box }) {
+  const editor = await home.elementHandle()
+  const cdp = await p.context().newCDPSession(p)
+  try {
+    await home.fill('讨论下周计划')
+    await home.press('Shift+Enter')
+    await p.keyboard.insertText('把周一留给')
+    for (const text of ['s', 'sheji', '设计']) {
+      await cdp.send('Input.imeSetComposition', {
+        text,
+        selectionStart: text.length,
+        selectionEnd: text.length,
+      })
+      await home.evaluate((el) =>
+        el.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Enter',
+            keyCode: 229,
+            bubbles: true,
+            isComposing: true,
+          }),
+        ),
+      )
+      assert(await editor.evaluate((el) => el.isConnected && document.activeElement === el))
+      assert.equal((await state()).tasks.length, 0)
+    }
+    await cdp.send('Input.insertText', { text: '设计' })
+  } finally {
+    await cdp.detach()
+  }
+  assert.equal(await home.inputValue(), draft)
+  assert.equal((await state()).startDraft, draft)
+  assert.deepEqual(calls(), [])
+  await p.reload()
+  await p.locator('.welcome textarea:focus').waitFor()
+  assert.equal(await home.inputValue(), draft)
+  assert.equal(await p.locator('.welcome .send').isEnabled(), true)
+  // Delay the reply after moving the draft, leaving a real discussion in the
+  // worker and the outgoing home editor in the renderer. Repeated Enter is inert.
+  await app.evaluate(({ ipcMain }) => {
+    const original = ipcMain._invokeHandlers.get('desk')
+    ipcMain.removeHandler('desk')
+    ipcMain.handle('desk', async (e, c) => {
+      if (c.action !== 'talk') return original(e, c)
+      ipcMain.removeHandler('desk')
+      ipcMain.handle('desk', original)
+      const moved = await original(e, c)
+      await new Promise((resolve) => {
+        ipcMain.finishTalk = resolve
+      })
+      return moved
+    })
+  })
+  try {
+    await home.press('Enter')
+    await p.locator('.welcome textarea[readonly]').waitFor()
+    await p.waitForFunction(async () =>
+      Boolean((await window.desk.invoke({ action: 'get' })).current),
+    )
+    await p.keyboard.press('Enter')
+    await p.keyboard.press('Control+Enter')
+    await p.keyboard.insertText('多余的字')
+    const moved = await state()
+    assert.equal(moved.tasks.length, 1)
+    assert.equal(moved.startDraft, undefined)
+    assert.equal(moved.tasks[0].draft, draft)
+    assert.equal(moved.tasks[0].runs.length, 0)
+    assert.deepEqual(calls(), [])
+  } finally {
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.finishTalk?.()
+      delete ipcMain.finishTalk
+    })
+  }
+  await p.getByText('已收到第一条消息', { exact: true }).waitFor()
+  const saved = await state()
+  assert.equal(saved.tasks.length, 1)
+  assert.equal(saved.projects.length, 1)
+  assert(saved.projects[0].discussion)
+  assert.equal(saved.tasks[0].runs.length, 1)
+  assert.equal(saved.tasks[0].runs[0].prompt, draft)
+  assert.equal(await box.inputValue(), '')
+  assert.equal(calls().length, 1)
+  assert(calls()[0].input.includes(draft))
+  assert(calls()[0].args.includes('read-only'))
+  console.log(
+    'Home IME, reload, held Enter, double press and exactly one read-only delivery OK',
+  )
+}
+
+async function choose({ p, state, calls, home, box }) {
+  await home.fill(draft)
+  await p.locator('.welcome .model').click()
+  await p.locator('.model-picker').waitFor()
+  assert.equal(await box.inputValue(), draft)
+  await p.keyboard.press('Escape')
+  await p.locator('.model-picker').waitFor({ state: 'hidden' })
+  const db = await state()
+  assert.equal(db.tasks.length, 1)
+  assert.equal(db.tasks[0].draft, draft)
+  assert.equal(db.tasks[0].runs.length, 0)
+  assert.deepEqual(calls(), [])
+}
+
+async function attach({ p, state, calls, home, box }) {
+  await home.fill('看下这张图')
+  await home.evaluate((el) => {
+    const data = new DataTransfer()
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 6
+    const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), (c) =>
+      c.charCodeAt(0),
+    )
+    data.items.add(new File([bytes], 'test.png', { type: 'image/png' }))
+    data.setData('text/plain', '，确认比例')
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+    )
+  })
+  await p.locator('.attachments img').first().waitFor()
+  assert.equal(await box.inputValue(), '看下这张图，确认比例')
+  const db = await state()
+  assert.equal(db.tasks.length, 1)
+  assert.equal(db.tasks[0].attachments.length, 1)
+  assert.equal(db.tasks[0].draft, await box.inputValue())
+  assert.equal(db.tasks[0].runs.length, 0)
+  assert.deepEqual(calls(), [])
+}
+
+async function unavailable({ p, home, state, box, calls }) {
+  const message = '明天碰面再决定'
+  await p.locator('.welcome .login-note').waitFor()
+  await home.fill(message)
+  assert.equal(await p.locator('.welcome .model').innerText(), '设置模型')
+  await p.locator('.welcome .model').click()
+  await p.locator('.preferences').waitFor()
+  await p.keyboard.press('Escape')
+  await p.locator('.preferences').waitFor({ state: 'hidden' })
+  assert.equal(await home.inputValue(), message)
+  await home.press('Enter')
+  await home.press('Control+Enter')
+  assert(await p.locator('.welcome .send').isDisabled())
+  assert.equal((await state()).startDraft, message)
+  assert.equal((await state()).tasks.length, 0)
+  if (process.argv.includes('--capture')) {
+    fs.mkdirSync(path.resolve('.local-data/screens'), { recursive: true })
+    await p.screenshot({
+      path: path.resolve('.local-data/screens/start-offline.png'),
+      scale: 'css',
+    })
+  }
+  await p.locator('.welcome .example').click()
+  await box.waitFor()
+  const db = await state()
+  assert.equal(db.tasks.length, 2)
+  const discussion = db.projects.find((x) => x.discussion)
+  const unsent = db.tasks.find((x) => x.pid === discussion.id)
+  assert.notEqual(db.current, unsent.id)
+  assert(!(await box.inputValue()).includes(message))
+  await p.locator('#task-' + unsent.id).click()
+  await p.locator('#task-' + unsent.id + '.active').waitFor()
+  assert.equal(await box.inputValue(), message)
+  assert.deepEqual(calls(), [])
+  console.log(
+    'Unavailable CLIs block Enter, sample stays separate and original draft restored OK',
+  )
+}
+
+async function run() {
+  await fresh(send)
+  await fresh(choose)
+  await fresh(attach)
+  await fresh(unavailable, true)
+  console.log(
+    'First model picker and clipboard image with caption keep the original unsent draft OK',
+  )
+}
+run().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})

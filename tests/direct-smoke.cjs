@@ -160,7 +160,7 @@ async function exercise(count, pair = false) {
       ['google', 'codex', 'claude'].map((k) => db.tools[k].path),
       bins,
     )
-    await p.getByText('直接讨论', { exact: true }).first().click()
+    await p.locator('.start-choice').first().click()
     const box = p.locator('.compose textarea')
     const note = p.locator('.tools .send-note[role=status]')
     const readyAgain = note.filter({ hasText: '未发送，核对后再按 Enter' })

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import {
   ArrowUpRight,
   FolderGit2,
@@ -22,39 +23,34 @@ export function Mark() {
 
 export function Welcome({
   busy,
-  talk,
+  children,
   add,
   sample,
 }: {
   busy: boolean
-  talk: () => void
+  children: ReactNode
   add: () => void
   sample: () => void
 }) {
   return (
     <div className="welcome grow">
       <div className="welcome-content">
-        <Mark />
-        <h1>今天想一起做什么？</h1>
-        <p>聊聊想法，或打开本地项目一起写代码。</p>
+        <h1>想一起做点什么？</h1>
+        {children}
         <div className="start-actions">
-          <button className="start-choice primary" disabled={busy} onClick={talk}>
-            <MessagesSquare />
-            直接讨论
-          </button>
-          <button className="start-choice open-project" disabled={busy} onClick={add}>
+          <button className="open-project" disabled={busy} onClick={add}>
             <FolderOpen />
             打开项目
           </button>
+          <button
+            className="example"
+            disabled={busy}
+            onClick={sample}
+            title="创建独立 Git 示例，无需登录或调用模型"
+          >
+            <ArrowUpRight /> 体验本地示例
+          </button>
         </div>
-        <button
-          className="example"
-          disabled={busy}
-          onClick={sample}
-          title="创建独立 Git 示例，无需登录或调用模型"
-        >
-          体验本地示例 <ArrowUpRight />
-        </button>
       </div>
     </div>
   )

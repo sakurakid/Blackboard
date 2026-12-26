@@ -100,6 +100,11 @@ export class History {
     const { historyVersion, tasks } = state
     if (!Array.isArray(tasks) || (historyVersion !== undefined && historyVersion !== 1))
       throw Error('不支持的任务索引版本')
+    if (
+      state.startDraft !== undefined &&
+      (typeof state.startDraft !== 'string' || state.startDraft.length > 40000)
+    )
+      throw Error('首页草稿格式异常，已停止保存')
     const ids = new Set<string>()
     for (const t of tasks) {
       if (typeof t.id !== 'string' || !/^[\w-]+$/.test(t.id) || ids.has(t.id))
@@ -299,7 +304,10 @@ export function savedText(file: string, reason: string, id?: string): OfflineTex
       label: [projects.get(t.pid), t.title || '未命名任务'].filter(Boolean).join(' · '),
     }))
     const task = state.tasks.find((t) => t.id === (id ?? state.current)) ?? state.tasks[0]
-    if (!task) return result
+    if (!task) {
+      if (state.startDraft) result.text = '已保存的草稿\n' + state.startDraft
+      return result
+    }
     result.current = task.id
     const lines: string[] = []
     if (task.draft) lines.push('已保存的草稿\n' + task.draft)

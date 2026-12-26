@@ -83,9 +83,11 @@ async function run(dir, expected, first) {
       assert.equal(tools.codex.path, bin.codex)
       assert.equal(tools.claude.path, bin.claude)
       assert.equal(tools.google.path, bin.agy)
-      await p.getByText('直接讨论', { exact: true }).first().click()
-      await box.fill(text)
-      await box.press('Enter')
+      const home = p.locator('.welcome textarea')
+      const firstInput = (await home.count()) ? home : box
+      if (firstInput === box) await p.locator('.start-choice').first().click()
+      await firstInput.fill(text)
+      await firstInput.press('Enter')
       await p.getByText(result, { exact: true }).first().waitFor()
       await box.fill(draft)
       await p.waitForFunction(async (draft) => {

@@ -3,9 +3,19 @@ import { canWrite, restrictEdits, stepIsReadOnly } from './intent'
 import { redact } from './redact'
 import type { Direct, Model, Project, Provider, Task } from './shared'
 
+export type ModelSelection = Pick<
+  Task,
+  'provider' | 'model' | 'modelId' | 'preferences' | 'effort' | 'fast'
+>
+
 // The preview and the worker resolve the same preferences. Only the worker
 // validates live availability, consent, filesystem scope and the send itself.
-export function turnModel(t: Task, provider: Provider, catalog: Model[], partner?: Model) {
+export function turnModel(
+  t: ModelSelection,
+  provider: Provider,
+  catalog: Model[],
+  partner?: Model,
+) {
   if (partner && provider === 'google')
     return { model: partner.label, modelId: partner.id, effort: undefined, fast: false }
   const saved = t.preferences?.[provider]

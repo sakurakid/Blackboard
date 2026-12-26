@@ -840,26 +840,31 @@ main header .branch-link {
 
 /* The first launch has no empty task rail. */
 .home-head {
-  height: 64px;
-  padding-inline: 25px 19px;
+  height: 60px;
+  padding-inline: 16px 20px;
   border: 0;
+}
+.home-head .start-choice {
+  margin-right: 8px;
+  color: var(--dim);
+}
+.home-head .start-choice:hover:not(:disabled) {
+  color: var(--text);
+}
+.home-head .start-choice svg.lucide {
+  width: 18px;
+  height: 18px;
 }
 .welcome {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
   overflow: auto;
-  padding: 24px 22px 11vh;
+  padding: 24px var(--gutter) 11vh;
 }
 .welcome-content {
-  text-align: center;
-  max-width: 100%;
-}
-.welcome .chalk {
-  width: 44px;
-  height: 44px;
-  display: block;
-  margin: 0 auto 19px;
+  width: min(764px, 100%);
+  min-width: 0;
 }
 .welcome h1,
 .greeting h1 {
@@ -868,48 +873,37 @@ main header .branch-link {
   line-height: 1.38;
   letter-spacing: 0.01em;
 }
-.welcome p {
-  color: var(--dim);
-  font-size: 14px;
-  margin: 9px 0 26px;
+.welcome h1 {
+  text-align: center;
+  margin: 0 0 clamp(20px, 3.3vh, 32px);
+}
+.welcome .box textarea {
+  min-height: 73px;
+}
+.welcome .login-note {
+  justify-content: center;
+  margin: 12px 0 0;
 }
 .start-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
-}
-.start-actions .start-choice {
   gap: 10px;
-  border-radius: 11px;
-  min-height: 44px;
-  min-width: 144px;
-  padding: 10px 20px;
-  font-size: 15px;
-  font-weight: 550;
+  margin-top: 14px;
+  justify-content: center;
 }
-.start-choice.open-project {
-  background: #1b2a41;
-  box-shadow: inset 0 0 0 1px #8cbaff38;
-  color: #acd0ff;
-}
-.start-choice.open-project:hover:not(:disabled) {
-  background: #263b5b;
-  color: #cee3ff;
-}
-.start-choice svg.lucide {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.9;
-}
-.welcome .example {
-  margin-top: 20px;
+.start-actions button {
+  min-height: 34px;
+  padding-inline: 12px;
+  gap: 7px;
   color: var(--dim);
   font-size: 13px;
 }
-.example svg.lucide {
-  width: 14px;
-  height: 14px;
+.start-actions .open-project svg.lucide {
+  color: var(--blue);
+}
+.start-actions .example svg.lucide {
+  width: 15px;
+  height: 15px;
 }
 
 /* Keep one editor mounted during composition and the first accepted send. */

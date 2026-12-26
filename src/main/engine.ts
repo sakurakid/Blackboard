@@ -89,6 +89,7 @@ const schema = z.object({
     .optional(),
   recipients: z.array(z.enum(providers)).max(3).optional(),
   directKey: z.string().max(300).optional(),
+  firstKey: z.string().max(80).optional(),
   value: z.string().max(4000000).default(''),
   provider: z.enum(providers).optional(),
   model: z.string().optional(),
@@ -283,6 +284,7 @@ export class Engine {
         'refresh',
         'select',
         'draft',
+        'startDraft',
         'read',
         'stop',
         'location',
@@ -323,6 +325,18 @@ export class Engine {
     }
     return ok
   }
+  private queueDraft(desktop: boolean, t?: Task) {
+    if (this.saveIssue) {
+      if (t) this.pending.draft(t)
+    } else if (desktop) {
+      clearTimeout(this.draftTimer)
+      this.drafted = t
+      this.draftTimer = setTimeout(() => {
+        if (!this.flushPending()) this.notify()
+      }, 300)
+    } else this.save()
+    return 'saved'
+  }
   flushDrafts() {
     if ((this.draftTimer || this.saveIssue) && !this.flushPending()) {
       this.notify()
@@ -334,7 +348,10 @@ export class Engine {
   async request(input: unknown) {
     const c = schema.parse(input)
     this.checkStorage(c.action)
-    if (c.action === 'pendingText') return this.pending.text()
+    if (c.action === 'pendingText')
+      return this.saveIssue && this.db.startDraft
+        ? '首页草稿\n' + this.db.startDraft
+        : this.pending.text()
     const p = c.provider
     if (c.action === 'runContext') {
       const t = c.id && c.id === this.db.current && this.db.tasks.find((x) => x.id === c.id)
@@ -703,6 +720,7 @@ export class Engine {
     if (t && !live && detail && !detail.warning && !detail.customLog)
       snapshot.runRevision = this.history.savedRuns(t)
     if (t && !live && detail) snapshot.reviewKey = this.quickReview(t, detail)?.key
+    if (!this.db.current && !this.db.tasks.length) snapshot.firstChoice = this.firstChoice()
     if (this.saveIssue) snapshot.saveIssue = this.saveIssue
     if (
       !unavailable &&
@@ -745,15 +763,79 @@ export class Engine {
     }
     return snapshot
   }
-  newTask(pid: string, title: string, base: string, branch: string, checkout?: string) {
-    const p = this.db.projects.find((x) => x.id === pid)
-    if (!p || !title.trim() || title.length > 120)
-      throw Error('请选择项目并填写 1–120 字的任务名')
+  private initialModel() {
     const provider =
       providers.find((p) => this.db.tools[p].version && this.catalog(p).length) ||
       providers.find((p) => this.db.tools[p].version) ||
       'codex'
     const initial = this.catalog(provider)[0] || { label: '选择 Gemini 型号', id: '' }
+    return { provider, model: initial.label, modelId: initial.id }
+  }
+  private firstChoice() {
+    const choice = this.initialModel()
+    return { ...choice, key: recipientRevision(this, choice, [choice.provider]) }
+  }
+  private conversation(t?: Task, quick = false) {
+    const db = this.db
+    const start = !db.tasks.length && !quick && db.startDraft
+    let group = !quick
+      ? db.projects.find((x) => x.discussion)
+      : db.projects.find((x) => x.id === t?.pid)
+    if (!group && !quick) {
+      group = {
+        id: randomUUID(),
+        name: '自由讨论',
+        path: path.join(this.root, 'discussions'),
+        discussion: true,
+        git: false,
+        base: '',
+        refs: [],
+      }
+      db.projects.unshift(group)
+    }
+    if (!group) throw Error('找不到项目')
+    const pid = group.id
+    const empty = db.tasks.find(
+      (x) =>
+        x.pid === pid &&
+        !x.closed &&
+        x.untitled &&
+        !x.archived &&
+        !this.taskSummary(x).runs &&
+        !x.draft &&
+        !x.direct &&
+        !x.attachments?.length &&
+        !x.branch &&
+        !references(x).length &&
+        !x.board,
+    )
+    const next = empty || this.newTask(pid, '新对话', '', '')
+    next.untitled = true
+    if (!empty && t)
+      Object.assign(next, {
+        provider: t.provider,
+        model: t.model,
+        modelId: t.modelId,
+        effort: t.effort,
+        fast: t.fast,
+        preferences: { ...t.preferences },
+      })
+    db.current = next.id
+    if (start) {
+      // Publish the move in one index write. On failure, keep a recoverable
+      // copy on the new discussion and block sending until the retry succeeds.
+      next.draft = start
+      delete db.startDraft
+      this.drafted = next
+      if (!this.flushPending()) this.notify()
+      return true
+    }
+    return false
+  }
+  newTask(pid: string, title: string, base: string, branch: string, checkout?: string) {
+    const p = this.db.projects.find((x) => x.id === pid)
+    if (!p || !title.trim() || title.length > 120)
+      throw Error('请选择项目并填写 1–120 字的任务名')
     const t: Task = {
       pid,
       id: randomUUID(),
@@ -763,9 +845,7 @@ export class Engine {
       branch: branch.trim(),
       base,
       draft: '',
-      provider,
-      model: initial.label,
-      modelId: initial.id,
+      ...this.initialModel(),
       board: '',
       runs: [],
       events: [],
@@ -1181,6 +1261,7 @@ export class Engine {
       action: a,
       recipients,
       directKey: expectedDirect,
+      firstKey,
       source: selection,
       id,
       value: v,
@@ -1206,6 +1287,17 @@ export class Engine {
       return this.snapshot()
     }
     if (a === 'get') return this.snapshot(desktop)
+    const atStart = !db.current && !db.tasks.length
+    if (a === 'startDraft') {
+      if (!atStart) throw Error('已离开首页，请在当前任务中编辑')
+      if (v.trim()) db.startDraft = v
+      else delete db.startDraft
+      return this.queueDraft(desktop)
+    }
+    if (atStart && db.startDraft && (a === 'sample' || a === 'new')) {
+      this.conversation()
+      this.checkStorage(a)
+    }
     if (a === 'sample') this.sample()
     else if (a === 'add') {
       const p = project(v)
@@ -1231,50 +1323,16 @@ export class Engine {
       )
       next.untitled = !v.trim()
     } else if (a === 'talk' || (a === 'quick' && t)) {
-      let group =
-        a === 'talk'
-          ? db.projects.find((x) => x.discussion)
-          : db.projects.find((x) => x.id === t?.pid)
-      if (!group && a === 'talk') {
-        group = {
-          id: randomUUID(),
-          name: '自由讨论',
-          path: path.join(this.root, 'discussions'),
-          discussion: true,
-          git: false,
-          base: '',
-          refs: [],
-        }
-        db.projects.unshift(group)
-      }
-      if (!group) throw Error('找不到项目')
-      const pid = group.id
-      const empty = db.tasks.find(
-        (x) =>
-          x.pid === pid &&
-          !x.closed &&
-          x.untitled &&
-          !x.archived &&
-          !this.taskSummary(x).runs &&
-          !x.draft &&
-          !x.direct &&
-          !x.attachments?.length &&
-          !x.branch &&
-          !references(x).length &&
-          !x.board,
+      if (
+        firstKey !== undefined &&
+        (a !== 'talk' ||
+          !atStart ||
+          !v.trim() ||
+          v !== db.startDraft ||
+          firstKey !== this.firstChoice().key)
       )
-      const next = empty || this.newTask(pid, '新对话', '', '')
-      next.untitled = true
-      if (!empty && t)
-        Object.assign(next, {
-          provider: t.provider,
-          model: t.model,
-          modelId: t.modelId,
-          effort: t.effort,
-          fast: t.fast,
-          preferences: { ...t.preferences },
-        })
-      db.current = next.id
+        throw Error('草稿、型号或账号已变化，请核对后重新发送')
+      if (this.conversation(t, a === 'quick')) return this.snapshot()
     } else if (provider && ['pin', 'probe', 'account', 'profile', 'limit'].includes(a)) {
       if (provider === 'google' && a !== 'pin' && a !== 'probe')
         throw Error('Google 使用本机 agy 登录')
@@ -1564,15 +1622,7 @@ export class Engine {
             break
           case 'draft':
             t.draft = v
-            if (this.saveIssue) this.pending.draft(t)
-            else if (desktop) {
-              clearTimeout(this.draftTimer)
-              this.drafted = t
-              this.draftTimer = setTimeout(() => {
-                if (!this.flushPending()) this.notify()
-              }, 300)
-            } else this.save()
-            return 'saved'
+            return this.queueDraft(desktop, t)
           case 'ref':
             setRefs(t, v ? [v] : [])
             break
@@ -1669,6 +1719,19 @@ export class Engine {
               throw Error('任务、草稿或接收者已变化，请核对后重新发送审查')
             return this.send(t, version, { reviewKey: expectedDirect })
           case 'send':
+            if (
+              firstKey !== undefined &&
+              (t.id !== db.current ||
+                !p.discussion ||
+                !t.untitled ||
+                t.runs.length ||
+                t.attachments?.length ||
+                t.direct ||
+                t.single ||
+                !v.trim() ||
+                firstKey !== recipientRevision(this, t, [t.provider]))
+            )
+              throw Error('讨论、型号或账号已变化，请核对后重新发送')
             if (desktop && t.id !== db.current) throw Error('任务已切换，请核对后重新发送')
             if (expectedDirect !== directKey(t.direct))
               throw Error('接收模型已变化，请核对后重新发送')

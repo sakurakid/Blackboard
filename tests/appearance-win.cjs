@@ -156,9 +156,31 @@ async function run() {
       )
     }
     await p.locator('.home-head').waitFor()
-    await check('start', '.welcome h1', '.welcome p', '.example', '.primary', '.open-project')
+    await p.locator('.welcome textarea:focus').waitFor()
+    assert.equal(await p.locator('.welcome .send').isDisabled(), true)
+    await check(
+      'start',
+      '.welcome h1',
+      '.welcome .model',
+      '.welcome .permission',
+      '.welcome .agency',
+      '.example',
+      '.open-project',
+    )
     await p.locator('.start-choice').first().focus()
-    await p.keyboard.press('Tab')
+    for (const target of [
+      'textarea',
+      '.add-attachment',
+      '.model',
+      '.agency',
+      '.open-project',
+    ]) {
+      await p.keyboard.press('Tab')
+      assert(
+        await p.locator('.welcome ' + target).evaluate((el) => document.activeElement === el),
+        'Expected focus on ' + target,
+      )
+    }
     console.log(
       'Keyboard focus',
       await p.locator('.open-project').evaluate((el) => ({
@@ -185,7 +207,13 @@ async function run() {
     )
     await p.keyboard.press('Escape')
     await resize(860, 600)
-    await check('start-small', '.start-choice', '.example')
+    await check(
+      'start-small',
+      '.start-choice',
+      '.example',
+      '.welcome .model',
+      '.welcome .agency',
+    )
     await require('./preferences-win.cjs').verifyPreferences(p, check, shot, state)
     assert.equal((await state()).tasks.length, 0)
     await p.locator('.start-choice').first().click()

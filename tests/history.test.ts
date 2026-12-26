@@ -90,7 +90,9 @@ test('断开副本只包含本轮可见问题、草稿与回复，不带上文�
   assert.match(text, /刚打的字[\s\S]*整理行程[\s\S]*先核对要求[\s\S]*回复片段\n明天上午/)
   assert.doesNotMatch(text, /private|local|上轮|上一轮|内部|附件|路径|已保存字样/)
   assert.equal(text.match(/整理行程/g)?.length, 1)
-  assert.equal(recoveryText(undefined, '草稿'), '')
+  assert.equal(recoveryText(undefined, '草稿'), '草稿\n草稿')
+  assert.equal(recoveryText(undefined, '  '), '')
+  assert.equal(recoveryText(undefined, shown.draft, shown), '')
   assert.equal(recoveryText(shown, '刚打的字', { ...shown, id: 'B' }), text)
   const saved = { ...shown, runs: [first, second, { ...third, preview: undefined }] }
   const extra = recoveryText(shown, '已保存字样', saved)

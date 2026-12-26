@@ -4,6 +4,7 @@ const { runWindows } = require('./windows-path-smoke.cjs')
 const scenarios = [
   ['smoke'],
   ['appearance-win', ...(process.argv.includes('--capture') ? ['--capture'] : [])],
+  ['start-win'],
   ['discussion-smoke'],
   ['saving-win'],
   ['recovery-win'],

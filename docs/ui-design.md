@@ -4,9 +4,9 @@
 
 ## 从空白页开始
 
-没有项目和历史任务时，首页提供「直接讨论」「打开项目」「体验本地示例」，底栏保留设置和额度。停留和调整窗口不创建任务。点「直接讨论」或按 Ctrl+N 打开空白讨论，复用现有的干净草稿。起步提示只填入草稿或选择回答者，确认发送才会请求模型。
+[首页](previews/windows/start.png)直接聚焦输入框，框下保留「打开项目」「体验本地示例」，底栏显示设置和额度。只打字不创建任务。按 Enter 会创建自由讨论并发送，Shift+Enter 换行。左上角展开任务栏或按 Ctrl+N 会把草稿带入自由讨论，切换模型、粘贴图片或关闭自动协作也会带上草稿，都不会发送。进入项目或示例时，原文单独留在自由讨论。
 
-深黑侧栏和稍亮的对话区拉开层次，淡紫标出主操作，蓝色标出键盘焦点和辅助操作。分区与文字层级借鉴 [Linear 的设计调整](https://linear.app/now/behind-the-latest-design-refresh)，色彩用途参考 [Radix 的颜色分级](https://www.radix-ui.com/colors/docs/palette-composition/understanding-the-scale)。
+深色对话区和稍亮的侧栏拉开层次，淡紫标出主操作，蓝色标出键盘焦点和辅助操作。分区与文字层级借鉴 [Linear 的设计调整](https://linear.app/now/behind-the-latest-design-refresh)，色彩用途参考 [Radix 的颜色分级](https://www.radix-ui.com/colors/docs/palette-composition/understanding-the-scale)。
 
 未发送的[项目对话](previews/windows/project.png)默认在中央开始。项目名在输入框上方，分支选择、权限和工作目录在下方。需要区分同名目录时显示最短的区分路径，悬停可核对完整目录。参考 [Orca 首次工作流程](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/first-session.mdx)和 [Conductor 的任务工作区](https://www.conductor.build/docs)。编辑草稿时让起步提示退出，普通输入保留原占位。小窗粘贴图片或附加多份资料时收紧缩略图和编辑区。进入已经有任务说明或结果的项目，直接显示内容。
 
