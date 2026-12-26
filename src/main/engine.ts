@@ -94,9 +94,10 @@ export class Engine {
   private history: History
   accounts?: Accounts
   stops = new Map<string, () => void>()
-  static async open(root: string, notify: Notify, native: boolean) {
+  static async open(root: string, notify: Notify, native: boolean, requireSaved = false) {
     const history = new History(path.join(root, 'state.json'))
     const saved = history.load()
+    if (!saved && requireSaved) throw Error('没有找到已保存的记录')
     const found: Partial<Record<Provider, Tool>> = {}
     await Promise.all(
       providers.map(async (provider) => {
@@ -155,8 +156,8 @@ export class Engine {
     if (native) this.accounts = new Accounts(this.db, this.root, this.notify)
     for (const t of this.db.tasks) {
       if (merging(t) && t.integration) {
-        t.integration.state = '已停止'
-        t.integration.message = '合并时应用退出，请核对本地基准或重新合并'
+        t.integration.state = '已中断'
+        t.integration.message = '合并期间连接中断。请核对本地分支与提交，确认结果后再操作。'
       }
       // Cold, completed tasks need neither migration nor crash recovery.
       if (!this.history.loaded(t)) {
@@ -173,8 +174,8 @@ export class Engine {
       // Previous releases stored a composer choice on the task.
       Reflect.deleteProperty(t, 'mode')
       if (t.test?.state === '测试中') {
-        t.test.state = '已停止'
-        t.test.output = '应用退出，测试未完成'
+        t.test.state = '已中断'
+        t.test.output = '测试期间连接中断，结果未确认。请核对现场后再运行测试。'
       }
       for (const r of t.runs.filter((x) => x.state === '执行中')) {
         delete r.preview

@@ -13,6 +13,7 @@ const ready = Engine.open(
     if (!closing) port.postMessage({ refresh: true, progress })
   },
   process.env.DESK_TEST !== '1' || process.env.DESK_TEST_ACCOUNTS === '1',
+  process.argv[4] === 'recover',
 )
 void ready
   .then((engine) => {

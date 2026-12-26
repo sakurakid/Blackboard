@@ -42,7 +42,10 @@ process.env.TMPDIR = process.env.TEMP = process.env.TMP = app.getPath('temp')
 const waits = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
 let worker: Electron.UtilityProcess | undefined,
   win: BrowserWindow | undefined,
-  quitting = false
+  quitting = false,
+  generation = 0,
+  disconnected = false,
+  reconnecting: Promise<unknown> | undefined
 const panels = new Map<string, BrowserWindow>()
 // Follow the same turn even if its initial worker fails and a new attempt replaces it.
 const panelRoots = new WeakMap<BrowserWindow, string>()
@@ -78,10 +81,10 @@ function showResult({ id, label }: { id: string; label: string }) {
 function visible() {
   return !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()
 }
-function startWorker() {
+function startWorker(recovering = false) {
   const child = utilityProcess.fork(
     path.join(__dirname, 'worker.js'),
-    [data, visible() ? 'visible' : 'hidden'],
+    [data, visible() ? 'visible' : 'hidden', recovering ? 'recover' : 'start'],
     {
       serviceName: 'Blackboard tasks',
     },
@@ -91,6 +94,7 @@ function startWorker() {
   // against the last snapshot at delivery, never a selection captured at launch.
   let selected = ''
   child.on('message', ({ key, value, error, result, progress }) => {
+    if (worker !== child || (disconnected && !key)) return
     if (result) return showResult(result)
     if (!key) {
       // All durable changes and unknown owners still refresh every window.
@@ -112,20 +116,73 @@ function startWorker() {
     else p?.resolve(value)
   })
   child.once('exit', () => {
+    if (worker !== child) return
     worker = undefined
-    for (const p of waits.values()) p.reject(new Error('工作进程已退出，请刷新核对现场'))
+    for (const p of waits.values()) p.reject(Error('工作进程已断开'))
     waits.clear()
-    if (quitting) app.quit()
-    else if (win && !win.isDestroyed()) win.webContents.send('engine-lost')
+    if (quitting) return app.quit()
+    disconnected = true
+    ++generation
+    for (const view of [win, ...panels.values()])
+      if (view && !view.isDestroyed()) view.webContents.send('engine-lost')
+  })
+  return child
+}
+type Request = Command & { panelRoot?: string }
+function post(child: Electron.UtilityProcess, c: Request) {
+  const key = randomUUID()
+  return new Promise<unknown>((resolve, reject) => {
+    waits.set(key, { resolve, reject })
+    try {
+      child.postMessage({ key, c })
+    } catch (error) {
+      waits.delete(key)
+      reject(error)
+    }
   })
 }
-function call(c: Command & { panelRoot?: string }): Promise<unknown> {
-  if (!worker) startWorker()
-  const key = randomUUID()
-  return new Promise((resolve, reject) => {
-    waits.set(key, { resolve, reject })
-    worker!.postMessage({ key, c })
-  })
+async function call(c: Request) {
+  if (c.action === 'quit' && worker) return post(worker, c)
+  if (quitting || disconnected) throw Error('工作进程不可用，请先重新载入记录')
+  return post(worker ?? startWorker(), c)
+}
+
+// An old control must never start a fresh worker. Only the main window can
+// explicitly load the persisted snapshot. A failed attempt stays disconnected.
+async function recover() {
+  const child = startWorker(true)
+  try {
+    const snapshot = await post(child, { action: 'get' })
+    if (worker !== child || quitting) throw Error('工作进程不可用')
+    disconnected = false
+    refreshPanels()
+    return snapshot
+  } catch {
+    if (worker === child && !quitting) {
+      worker = undefined
+      child.kill()
+    }
+    throw Error('未能载入保存的记录，请检查记录文件和磁盘权限后重试。')
+  }
+}
+function reconnect() {
+  if (quitting) throw Error('正在关闭')
+  if (!disconnected) return call({ action: 'get' })
+  return (reconnecting ??= recover().finally(() => {
+    reconnecting = undefined
+  }))
+}
+function requireConnected(e: Electron.IpcMainInvokeEvent, action: string) {
+  if (disconnected || quitting) {
+    // Also cover a page which subscribed after the worker exited.
+    if (action === 'get' || action === 'inspect') e.sender.send('engine-lost')
+    throw Error('工作进程不可用，请先重新载入记录')
+  }
+  const issued = generation
+  return () => {
+    if (quitting || disconnected || issued !== generation)
+      throw Error('之前的操作已失效，请重新确认')
+  }
 }
 const page = path.join(__dirname, '../renderer/index.html')
 async function create() {
@@ -168,6 +225,7 @@ async function create() {
   else await w.loadFile(page)
 }
 async function openRun(id: string, rootId: string) {
+  const issued = generation
   const existing = panels.get(id)
   if (existing && !existing.isDestroyed()) {
     existing.show()
@@ -197,13 +255,17 @@ async function openRun(id: string, rootId: string) {
     if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL)
       await w.loadURL(process.env.ELECTRON_RENDERER_URL + '#run=' + id)
     else await w.loadFile(page, { hash: 'run=' + id })
-    if (!w.isDestroyed()) w.show()
+    if (!w.isDestroyed()) {
+      if (issued !== generation || quitting) w.destroy()
+      else w.show()
+    }
   } catch (err) {
     w.destroy()
     throw err
   }
 }
 async function openOutput({ id, value, intent }: Command, panelRoot?: string) {
+  const issued = generation
   const target = (await call({
     action: 'output',
     id,
@@ -211,6 +273,7 @@ async function openOutput({ id, value, intent }: Command, panelRoot?: string) {
     intent,
     panelRoot,
   })) as OutputTarget
+  if (issued !== generation || quitting) throw Error('请重新打开文件')
   return presentOutput(target, shell)
 }
 // Retry a missing local renderer chunk without permitting any renderer URL.
@@ -228,6 +291,7 @@ ipcMain.handle('desk', async (e, c: Command) => {
     ([, panel]) => !panel.isDestroyed() && panel.webContents === e.sender,
   )
   if (child && e.senderFrame === e.sender.mainFrame) {
+    requireConnected(e, c?.action)
     if (c?.action === 'output') return openOutput(c, panelRoots.get(child[1]) ?? child[0])
     if (c?.action !== 'inspect' && c?.action !== 'image') throw Error('此窗口只能查看本轮')
     const view = (await call({
@@ -252,19 +316,24 @@ ipcMain.handle('desk', async (e, c: Command) => {
     typeof c.action !== 'string'
   )
     throw Error('无效的请求')
+  if (c.action === 'reconnect') return reconnect()
+  const check = requireConnected(e, c.action)
   if (c.action === 'openRun' && c.id && /^[a-f0-9-]{36}$/.test(c.id)) {
     const view = (await call({ action: 'inspect', id: c.id })) as RunView
+    check()
     return openRun(c.id, turnRoot(view.runs[0]))
   }
   if (c.action === 'output') return openOutput(c)
   if (c.action === 'image') return loadImage(data, c.value || '')
   if (c.action === 'reference') {
     const cwd = (await call({ action: 'location', id: c.id })) as string
+    check()
     const result = await dialog.showOpenDialog(win, {
       properties: ['openFile', 'multiSelections'],
       defaultPath: cwd,
       title: '选择任务目录内要发送的文本文件',
     })
+    check()
     return result.canceled
       ? call({ action: 'get' })
       : call({
@@ -281,6 +350,7 @@ ipcMain.handle('desk', async (e, c: Command) => {
       properties: [folder ? 'openDirectory' : 'openFile'],
       title: folder ? '打开项目' : '选择可信的 CLI 程序',
     })
+    check()
     if (result.canceled) return null
     const value = result.filePaths[0]
     if (!folder) {
@@ -291,12 +361,14 @@ ipcMain.handle('desk', async (e, c: Command) => {
         buttons: ['取消', '信任程序'],
         cancelId: 0,
       })
+      check()
       if (!response) return call({ action: 'get' })
     }
     return call({ ...c, action: folder ? 'add' : 'pin', value })
   }
   if (c.action === 'reveal') {
     const location = await call({ action: 'location', id: c.id })
+    check()
     if (typeof location === 'string') shell.showItemInFolder(location)
     return call({ action: 'get' })
   }

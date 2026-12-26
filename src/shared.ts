@@ -192,7 +192,7 @@ export type TestResult = {
   command: string
   version: string
   planKey?: string
-  state: '测试中' | '通过' | '仅命令成功' | '人工确认' | '失败' | '已停止' | '已过期'
+  state: '测试中' | '通过' | '仅命令成功' | '人工确认' | '失败' | '已停止' | '已中断' | '已过期'
   output: string
   duration?: number
   exitCode?: number | null
@@ -201,7 +201,7 @@ export type Integration = {
   before?: string
   source: string
   target: string
-  state: '准备中' | '处理冲突' | '测试中' | '已合并' | '失败' | '已停止'
+  state: '准备中' | '处理冲突' | '测试中' | '已合并' | '失败' | '已停止' | '已中断'
   files?: string[]
   commit?: string
   message?: string
@@ -366,6 +366,8 @@ export function needsAttention(
 export function status(t: Task) {
   if (t.summary) return t.summary.status
   if (merging(t)) return '执行中'
+  if (t.commit && t.integration?.source === t.commit && t.integration.state === '已中断')
+    return '已中断'
   if (t.commit && t.integration?.source === t.commit && t.integration.state === '失败')
     return '待核对'
   const r = lastError(t) || t.runs.at(-1)
@@ -373,6 +375,7 @@ export function status(t: Task) {
   if (t.proposal) return '待写入'
   if (t.test?.state === '测试中') return '测试中'
   if (!t.commit && t.test?.state === '仅命令成功') return '待核对'
+  if (!t.commit && t.test?.state === '已中断') return '已中断'
   if (!t.commit && t.test?.state === '失败') return '测试失败'
   if (r && r.state !== '已完成') return r.state
   if (t.commit && t.integration?.source === t.commit && t.integration.state === '已合并')

@@ -6,6 +6,7 @@ const scenarios = [
   ['appearance-win', ...(process.argv.includes('--capture') ? ['--capture'] : [])],
   ['discussion-smoke'],
   ['saving-win'],
+  ['recovery-win'],
   ['sidebar-win'],
   ['attention-win'],
   ['quota-win'],

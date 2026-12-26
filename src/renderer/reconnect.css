@@ -1,0 +1,64 @@
+.offline {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 32px;
+  color: var(--soft);
+}
+.offline section {
+  width: min(560px, 100%);
+  min-width: 0;
+}
+.offline h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 21px;
+  color: var(--text);
+  margin: 0 0 8px;
+}
+.offline h1 svg {
+  width: 22px;
+  height: 22px;
+}
+.offline p {
+  margin: 0 0 24px;
+}
+.offline-copy {
+  margin-bottom: 20px;
+  padding: 10px 16px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.offline-copy pre,
+.recovered pre {
+  font: 14px/1.65 var(--ui);
+  margin: 8px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--stroke);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: 36vh;
+}
+.offline .reconnect {
+  margin-right: 6px;
+}
+.recovered {
+  flex: none;
+  margin: 6px 14px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--blue-tint);
+  color: var(--blue);
+  font-size: 13px;
+}
+.recovered summary {
+  cursor: pointer;
+}
+.recovered pre {
+  max-height: 20vh;
+}

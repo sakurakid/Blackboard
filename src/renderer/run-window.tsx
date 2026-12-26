@@ -17,30 +17,56 @@ export function RunWindow() {
   const [view, set] = useState<RunView>()
   const [selected, select] = useState(location.hash.slice(5))
   const [error, fail] = useState('')
+  const [offline, setOffline] = useState(false)
   useEffect(() => {
-    let disposed = false
-    const updates = new RefreshQueue(() =>
-      window.desk
-        .inspect()
-        .then((v) => {
-          if (!disposed) {
-            set(v)
-            fail('')
-            document.title = v.title
-          }
-        })
-        .catch(() => {
-          if (!disposed) fail('本轮暂时不可用')
-        }),
-    )
-    const off = window.desk.subscribe(updates.request)
+    let generation = 0
+    const updates = new RefreshQueue(async () => {
+      const issued = generation
+      try {
+        const v = await window.desk.inspect()
+        if (generation !== issued) return
+        set(v)
+        setOffline(false)
+        fail('')
+        document.title = v.title
+      } catch {
+        if (generation !== issued) return
+        setOffline(false)
+        fail('本轮暂时不可用')
+      }
+    })
+    const off = window.desk.subscribe((lost) => {
+      if (!lost) return updates.request()
+      ++generation
+      setOffline(true)
+    })
     updates.request()
     return () => {
-      disposed = true
+      ++generation
       updates.begin()
       off()
     }
   }, [])
+  if (offline)
+    return (
+      <section className="offline">
+        <section>
+          <h1>
+            <CircleAlert className="gold" />
+            工作进程已断开
+          </h1>
+          <p>本轮结果未确认。请回到主窗口重新载入记录。</p>
+          {view?.runs.map((run) =>
+            run.preview || run.answer ? (
+              <div key={run.id} className="offline-copy">
+                {sender(run)} · 断开前的文字
+                <pre tabIndex={0}>{run.preview || run.answer}</pre>
+              </div>
+            ) : null,
+          )}
+        </section>
+      </section>
+    )
   if (!view || error) return <p className="pad">{error || '正在读取进展…'}</p>
   const { runs, changes } = view
   const run =

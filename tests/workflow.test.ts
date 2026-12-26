@@ -117,7 +117,7 @@ test('执行中可停止测试，不能并发写入，重启不会伪报成功',
   write('one.test.mjs', 'setTimeout(()=>{},30000)')
   call('test', '', detail().version)
   assert.throws(() => call('send', '', hash(detail().context)), /正在执行/)
-  assert.equal(new Engine(engine.root).db.tasks[0].test?.state, '已停止')
+  assert.equal(new Engine(engine.root).db.tasks[0].test?.state, '已中断')
   call('stop')
   await wait()
   assert.equal(t.test?.state, '已停止')

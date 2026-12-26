@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
+import { recoveryText } from '../src/renderer/recovery'
 import { savedRuns, restoreRuns } from '../src/renderer/refresh'
 import { desktopSnapshot } from '../src/main/history'
 import { Engine } from '../src/main/engine'
@@ -47,6 +48,57 @@ function entry(fields: Partial<Run> = {}): Run {
   }
 }
 const lazy = (t: Task) => !!Object.getOwnPropertyDescriptor(t, 'runs')?.get
+
+test('重新载入不能用空工作区替代丢失的索引，合并中断不能显示成已合并或已停止', async (ctx) => {
+  const { e, t, root } = setup(ctx)
+  t.commit = 'before'
+  t.integration = { source: 'before', target: 'main', state: '准备中' }
+  e.save()
+  const opened = new Engine(root)
+  const task = opened.db.tasks[0]
+  assert.equal(status(task), '已中断')
+  assert.equal(task.integration?.state, '已中断')
+  assert.match(task.integration!.message!, /核对本地分支/)
+  assert.equal(task.commit, 'before')
+  assert.equal(status(new Engine(root).db.tasks[0]), '已中断')
+  const missing = path.join(root, 'missing')
+  await assert.rejects(
+    Engine.open(missing, () => {}, false, true),
+    /没有找到已保存/,
+  )
+  assert(!fs.existsSync(missing))
+})
+
+test('断开副本只包含本轮可见问题、草稿与回复，不带上文、工具参数或隐藏资料', () => {
+  const first = entry()
+  const second = entry({
+    prompt: '内部步骤一',
+    answer: '先核对要求',
+    actions: ['内部参数'],
+    attachments: [{ name: '本地附件', src: '路径' }],
+    dispatch: { id: 'turn', index: 0, message: '整理行程', steps: [] },
+  })
+  const third = entry({
+    prompt: '内部步骤二',
+    preview: '明天上午',
+    state: '执行中',
+    answer: '',
+    dispatch: { id: 'turn', index: 1, message: '整理行程', steps: [] },
+  })
+  const shown = { id: 'A', runs: [first, second, third], draft: '已保存字样' }
+  const text = recoveryText(shown, '刚打的字')
+  assert.match(text, /刚打的字[\s\S]*整理行程[\s\S]*先核对要求[\s\S]*回复片段\n明天上午/)
+  assert.doesNotMatch(text, /private|local|上轮|上一轮|内部|附件|路径|已保存字样/)
+  assert.equal(text.match(/整理行程/g)?.length, 1)
+  assert.equal(recoveryText(undefined, '草稿'), '')
+  assert.equal(recoveryText(shown, '刚打的字', { ...shown, id: 'B' }), text)
+  const saved = { ...shown, runs: [first, second, { ...third, preview: undefined }] }
+  const extra = recoveryText(shown, '已保存字样', saved)
+  assert.match(extra, /明天上午/)
+  assert.doesNotMatch(extra, /刚打|已保存字样|整理行程|先核对/)
+  assert.equal(recoveryText(saved, saved.draft, saved), '')
+  assert.equal(recoveryText(saved, '新文字', saved), '草稿\n新文字')
+})
 
 test('旧索引保留逐字备份，按任务懒读，草稿和切换不触碰已有历史文件', async (ctx) => {
   const { e, t, root, index, revision, legacy } = setup(ctx)
@@ -118,7 +170,9 @@ test('异常重启仅恢复执行中的任务与未完成测试，不覆盖草�
   assert.equal(task.draft, t.draft)
   assert.equal(task.runs[0].state, '已中断')
   assert(!task.runs[0].planning && !task.runs[0].preview)
-  assert.equal(engine.db.tasks[0].test?.state, '已停止')
+  assert.equal(engine.db.tasks[0].test?.state, '已中断')
+  assert.equal(status(engine.db.tasks[0]), '已中断')
+  assert.match(engine.db.tasks[0].test!.output, /结果未确认/)
   assert(!fs.existsSync(active))
   for (let i = 0; i < 4; i++) {
     task.runs[0].answer = 'revision ' + i

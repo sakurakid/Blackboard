@@ -2,6 +2,8 @@ import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } fro
 import { compareLabel, directKey, reviewPrompt } from '../direct'
 import { nextAttention, refreshPass, visit, type AttentionPass } from './attention'
 import { AttentionBar } from './attention-bar'
+import { Reconnect, RecoveredText } from './reconnect'
+import { recoveryText } from './recovery'
 import { SaveNotice } from './save-notice'
 import { ThreadFind, type FindHandle } from './thread-find'
 import { projectHints, projectLabel } from './project-labels'
@@ -260,8 +262,16 @@ function App() {
     pending = useRef<Command | null>(null)
   const acceptedRuns = useRef<SavedRuns | undefined>(undefined)
   const [updates] = useState(() => new RefreshQueue(() => act({ action: 'get' })))
+  const [offline, setOffline] = useState(false)
+  const [copies, setCopies] = useState<string[]>([])
+  const session = useRef({ generation: 0, offline: false })
+  const generation = session.current.generation
   const editRevision = useRef(0)
   const act: Act = async (c) => {
+    // The refresh queue is stable for the lifetime of the window. Only its
+    // reads may cross sessions. Old callbacks (e.g. image encoding) may not.
+    const issued = session.current.generation
+    if (session.current.offline || (issued !== generation && c.action !== 'get')) return
     const lock = !['get', 'syncAccounts', 'fetch', 'probe'].includes(c.action)
     if (lock && pending.current) return
     if (c.action === 'fetch' || c.action === 'probe') setError('')
@@ -280,7 +290,7 @@ function App() {
     try {
       const prior = acceptedRuns.current
       const received = await window.desk.invoke(prior ? { ...c, knownRuns: prior.revision } : c)
-      if (!received) return
+      if (!received || issued !== session.current.generation) return
       if (!lock && !current(currentId.current)) {
         updates.request()
         return
@@ -350,13 +360,14 @@ function App() {
       }
       return snapshot
     } catch (e) {
-      if (!lock && !current(currentId.current)) return
+      if (issued !== session.current.generation || (!lock && !current(currentId.current)))
+        return
       // A rejected edit may mean the target changed. Refresh before the next attempt.
       if (c.action === 'direct') setUnsent('')
       if (['mark', 'archive', 'rename', 'select'].includes(c.action)) updates.request()
       setError((e as Error).message.replace(/^.*?Error: /, '').slice(0, 540))
     } finally {
-      if (lock) {
+      if (lock && issued === session.current.generation) {
         pending.current = null
         setBusyAction('')
         updates.end()
@@ -371,8 +382,25 @@ function App() {
   useEffect(() => {
     void refresh()
     const unsub = window.desk.subscribe((lost, preview) => {
-      if (lost) setError('工作进程已退出。请重新加载窗口并核对上一次操作。')
-      else if (preview && preview.task === currentId.current && updates.acceptPreview())
+      if (lost) {
+        // Multiple rejected reads can report the same disconnect. They must
+        // not invalidate the single recovery attempt already on screen.
+        if (session.current.offline) return
+        ++session.current.generation
+        session.current.offline = true
+        updates.begin()
+        pending.current = null
+        setBusyAction('')
+        setOffline(true)
+        setPop(undefined)
+        show('')
+        setUndoRequest(undefined)
+        setSearching(false)
+        setPass(undefined)
+        return
+      }
+      if (session.current.offline) return
+      if (preview && preview.task === currentId.current && updates.acceptPreview())
         setView((previous) => previewView(previous, preview))
       else void refresh()
     })
@@ -399,7 +427,10 @@ function App() {
   const t = db?.tasks.find((x) => x.id === db.current),
     d = db?.detail,
     p = db?.projects.find((x) => x.id === t?.pid)
-  const { paused, atEnd, latest, remember } = useReadingPosition(stream, t?.id)
+  const { paused, atEnd, latest, remember } = useReadingPosition(
+    stream,
+    offline ? undefined : t?.id,
+  )
   const hints = React.useMemo(() => projectHints(db?.projects ?? []), [db?.projects])
   const projectName = p && projectLabel(p, hints)
   const projectCheck = p && hints.has(p.id) && (
@@ -409,15 +440,23 @@ function App() {
   )
   const discussing = !!p?.discussion
   useEffect(() => {
-    if (!t?.unread || modal || paused || db?.saveIssue) return
+    if (offline || !t?.unread || modal || paused || db?.saveIssue) return
     const { id, unread } = t
     let reading = false
     const read = () => {
-      if (reading || !atEnd.current || !document.hasFocus() || document.hidden) return
+      if (
+        session.current.offline ||
+        reading ||
+        !atEnd.current ||
+        !document.hasFocus() ||
+        document.hidden
+      )
+        return
       reading = true
       void window.desk
         .invoke({ action: 'read', id, version: unread })
         .then(() => {
+          if (generation !== session.current.generation) return
           setView((old) => markViewRead(old, id, unread))
         })
         .catch(() => {
@@ -427,7 +466,7 @@ function App() {
     read()
     window.addEventListener('focus', read)
     return () => window.removeEventListener('focus', read)
-  }, [t?.id, t?.unread, modal, paused, atEnd, db?.saveIssue])
+  }, [t?.id, t?.unread, modal, paused, atEnd, db?.saveIssue, offline, generation])
   const direct = t?.direct
   const recipient = !direct && t?.provider
   const signedOut = recipient && db && current(db, recipient).info?.signedOut
@@ -484,7 +523,7 @@ function App() {
   }
   const chooseDirect = (reviewer?: Provider) =>
     reviewer ? setRecipients('review', [reviewer]) : setRecipients('compare', options?.compare)
-  const pictures = useImages(t?.id, act, setError, running, {
+  const pictures = useImages(offline ? undefined : t?.id, act, setError, running, {
     discussion: discussing,
     compare: direct ? undefined : options?.compare,
     review: direct ? undefined : options?.review,
@@ -736,12 +775,13 @@ function App() {
     }
   }
   function updateDraft(value: string) {
+    if (session.current.offline || generation !== session.current.generation) return
     editRevision.current++
     if (unsent) setUnsent('')
     setDraft(value)
-    void window.desk
-      .invoke({ action: 'draft', id: t?.id, value })
-      .catch((e) => setError(e.message))
+    void window.desk.invoke({ action: 'draft', id: t?.id, value }).catch((e) => {
+      if (generation === session.current.generation) setError(e.message)
+    })
   }
   async function pin(id: string) {
     const updated = await action('pinAnswer', id)
@@ -755,7 +795,7 @@ function App() {
     return true
   }
   const resultClick = React.useEffectEvent((id: string) => {
-    if (pending.current || modal) return
+    if (session.current.offline || pending.current || modal) return
     setQ('')
     setFilter('全部')
     collapse([])
@@ -765,6 +805,7 @@ function App() {
   useEffect(() => window.desk.onResultClick(resultClick), [])
   const shortcut = React.useEffectEvent((e: KeyboardEvent) => {
     if (
+      session.current.offline ||
       e.defaultPrevented ||
       document.querySelector('.float') ||
       e.isComposing ||
@@ -1005,6 +1046,31 @@ function App() {
     window.addEventListener('resize', reveal)
     return () => window.removeEventListener('resize', reveal)
   }, [t?.id, left, searching, highlighted, q, filter, selectedRow])
+  if (offline) {
+    const reload = async () => {
+      const snapshot = await window.desk.invoke({ action: 'reconnect' })
+      if (!snapshot || generation !== session.current.generation) throw Error('未能载入记录')
+      const chosen = snapshot.tasks.find((task) => task.id === snapshot.current)
+      const text = recoveryText(t, draft, chosen)
+      if (text) {
+        const copy = t!.title + '\n\n' + text
+        setCopies((prior) => (prior.includes(copy) ? prior : [...prior, copy]))
+      }
+      acceptedRuns.current = savedRuns(snapshot)
+      currentId.current = snapshot.current
+      setView(workspaceView(snapshot))
+      setDraft(chosen?.draft || '')
+      setError('')
+      setUnsent('')
+      setSourceView(false)
+      chooseFile(noteBook.lastFile(snapshot.current))
+      setRecent((list) => rememberTask(list, snapshot.current))
+      session.current.offline = false
+      setOffline(false)
+      updates.end()
+    }
+    return <Reconnect text={recoveryText(t, draft)} reload={reload} />
+  }
   if (!db)
     return (
       <div className="center">
@@ -1554,6 +1620,9 @@ function App() {
               requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
             }
           />
+        )}
+        {copies.length > 0 && (
+          <RecoveredText text={copies.join('\n\n— — —\n\n')} dismiss={() => setCopies([])} />
         )}
         {!modal && warning}
         {!t || !p || !d ? (
