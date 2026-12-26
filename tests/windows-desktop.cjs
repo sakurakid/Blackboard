@@ -12,6 +12,7 @@ const targets = new Map([
   ['zip', ['scripts/portable.cjs']],
   ['performance', ['tests/performance-win.cjs']],
   ['typing', ['tests/typing-win.cjs']],
+  ['projects', ['tests/project-load-win.cjs']],
   ['review', ['tests/review-win.cjs']],
   ['multi', ['--require', 'tsx/cjs', 'tests/concurrency-win.cjs']],
 ])

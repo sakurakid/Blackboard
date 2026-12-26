@@ -99,6 +99,36 @@ test('本地已有分支直接在独立目录继续，提交、清理和重新�
   assert.equal(fs.readFileSync(file, 'utf8'), 'draft\n')
 })
 
+test('工作树核对同时匹配完整分支名和提交，分离 HEAD、同提交换分支或新提交均被拒绝', (ctx) => {
+  const { root, p, task, tip, run } = setup(ctx)
+  const t = task()
+  checkoutExisting(root, p, t, 'refs/heads/feature/支付')
+  const here = (...args: string[]) => git(t.dir, ...args).trim()
+  const changed = /任务工作树或分支已改变/
+  guard(t)
+  here('switch', '--detach', tip)
+  assert.throws(() => guard(t), changed)
+  here('switch', '-c', 'feature/支付2')
+  assert.equal(here('rev-parse', 'HEAD'), tip)
+  assert.throws(() => guard(t), changed)
+  here('switch', t.branch)
+  run('tag', t.branch, tip)
+  guard(t)
+  here('commit', '--allow-empty', '-m', 'external change')
+  assert.equal(here('branch', '--show-current'), t.branch)
+  assert.throws(() => guard(t), changed)
+  assert.throws(() => guard({ ...t, dir: p.path }), changed)
+})
+
+test('名为 HEAD 的标签干扰分支识别时保留工作树，不接受缺行的引用结果', (ctx) => {
+  const { root, p, task, main, run } = setup(ctx)
+  const t = task()
+  checkoutExisting(root, p, t, 'refs/heads/feature/支付')
+  run('update-ref', 'refs/tags/HEAD', main)
+  assert.throws(() => guard(t), /任务工作树或分支已改变/)
+  assert.equal(fs.readFileSync(path.join(t.dir, 'app.js'), 'utf8'), 'feature\n')
+})
+
 test('远端跟踪分支建立同名本地分支并关联上游，重选不覆盖已经存在的本地分支', (ctx) => {
   const { root, p, task, repo, main, tip, run } = setup(ctx)
   run('remote', 'add', 'origin', repo)

@@ -629,6 +629,17 @@ export function committedChanges(dir: string, t: Task): Change[] {
   )
   return result
 }
+// Resolve both values after reading the diff. A detached HEAD has no matching
+// branch, and ambiguous output must never authorize a write.
+function onTaskBranch(t: Task) {
+  const lines = git(t.dir, 'rev-parse', 'HEAD', '--symbolic-full-name', 'HEAD').split(/\r?\n/)
+  return (
+    lines.length === 3 &&
+    lines[0] === t.head &&
+    lines[1] === 'refs/heads/' + t.branch &&
+    lines[2] === ''
+  )
+}
 export function guard(t: Task) {
   if (
     !t.branch ||
@@ -636,8 +647,7 @@ export function guard(t: Task) {
     t.commit ||
     !isPlainPath(t.dir) ||
     !fs.lstatSync(path.join(t.dir, '.git')).isFile() ||
-    ref(t.dir) !== t.head ||
-    git(t.dir, 'branch', '--show-current').trim() !== t.branch
+    !onTaskBranch(t)
   )
     throw Error('任务工作树或分支已改变，已停止写入，请在 Git 中核对')
 }

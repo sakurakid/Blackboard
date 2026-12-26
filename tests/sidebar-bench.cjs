@@ -23,7 +23,7 @@ async function inCopy(run) {
   })
 }
 
-async function composition(session, box) {
+async function composition(session, box, interval = 0) {
   const word = '检查'
   const repeats = 10
   const pieces = ['j', 'jian', 'jianch', 'jiancha', word]
@@ -36,12 +36,14 @@ async function composition(session, box) {
   })
   const enter = async () => {
     for (let i = 0; i < repeats; i++) {
-      for (const text of pieces)
+      for (const text of pieces) {
         await session.send('Input.imeSetComposition', {
           text,
           selectionStart: text.length,
           selectionEnd: text.length,
         })
+        if (interval) await wait(interval)
+      }
       await session.send('Input.insertText', { text: word })
     }
   }
@@ -140,4 +142,4 @@ async function sample(app, p, session, box, state) {
   }
 }
 
-module.exports = { inCopy, sample }
+module.exports = { inCopy, sample, composition }
