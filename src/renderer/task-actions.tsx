@@ -85,20 +85,30 @@ export function TaskActions({
   const [neighbor] = useState(() => {
     const rows = [...document.querySelectorAll<HTMLButtonElement>('.task-entry > .task')]
     const i = rows.findIndex((row) => row.id === 'task-' + target.id)
-    return rows[i + 1] ?? rows[i - 1]
+    return (rows[i + 1] ?? rows[i - 1])?.id
   })
-  function finish() {
-    close()
-    requestAnimationFrame(() => {
-      // A late response must not steal focus from the composer or a new menu.
+  const restoreFocus = React.useRef(false)
+  React.useEffect(() => {
+    // A frame can run before React removes the menu and archived row.
+    // Resolve the neighboring row only after this menu has left the DOM.
+    return () => {
+      if (!restoreFocus.current || document.querySelector('.float, dialog[open]')) return
       if (document.activeElement !== document.body && document.activeElement !== anchor) return
-      const row = document.getElementById('task-' + target.id)
       const next =
-        row ??
-        (neighbor?.isConnected ? neighbor : document.querySelector<HTMLElement>('.find input'))
+        document.getElementById('task-' + target.id) ??
+        (neighbor ? document.getElementById(neighbor) : null) ??
+        document.querySelector<HTMLElement>('.find input')
       next?.focus({ preventScroll: true })
       next?.scrollIntoView({ block: 'nearest' })
-    })
+    }
+  }, [anchor, neighbor, target.id])
+  function finish() {
+    const active = document.activeElement
+    restoreFocus.current =
+      active === document.body ||
+      active === anchor ||
+      !!active?.closest('.task-commands, .rename-task')
+    close()
   }
   useLayoutEffect(() => {
     if (valid && anchor.isConnected) return

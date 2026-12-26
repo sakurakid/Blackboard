@@ -110,10 +110,35 @@ async function organize({ p, sample, state, screenshot, box, group }) {
   await row(cli).locator('.task-title').filter({ hasText: '命令行回归测试' }).waitFor()
   assert.equal((await unchanged()).title, '命令行回归测试')
   await row(cli).click({ button: 'right' })
-  await archive.click()
-  await row(cli).waitFor({ state: 'detached' })
-  await archived.waitFor()
-  assert((await unchanged()).archived)
+  // A frame may run after the IPC reply, before React commits the removed
+  // row and menu. Exercise that edge without delaying the Windows test.
+  const restore = await archive.evaluateHandle((button, id) => {
+    const panel = button.closest('[role=menu]')
+    const frame = window.requestAnimationFrame
+    let early
+    window.requestAnimationFrame = (fn) => {
+      if (!early && panel.isConnected && panel.contains(document.activeElement)) {
+        early = { menu: panel.isConnected, row: !!document.getElementById('task-' + id) }
+        queueMicrotask(() => fn(performance.now()))
+        return 0
+      }
+      return frame.call(window, fn)
+    }
+    button.focus()
+    button.click()
+    return () => {
+      window.requestAnimationFrame = frame
+      return { early, focused: document.activeElement.id || document.activeElement.tagName }
+    }
+  }, cli)
+  try {
+    await row(cli).waitFor({ state: 'detached' })
+    await archived.waitFor()
+    assert((await unchanged()).archived)
+  } finally {
+    console.log('After closing row menu', await restore.evaluate((fn) => fn()))
+    await restore.dispose()
+  }
   await p.waitForFunction((id) => document.activeElement.id === 'task-' + id, cache)
   await group.locator('button.grow').click()
   await p.locator('.tree').evaluate((el) => {
@@ -133,9 +158,13 @@ async function organize({ p, sample, state, screenshot, box, group }) {
   )
   await menu.waitFor({ state: 'detached' })
   await row(unread.id).click({ button: 'right' })
-  await archive.click()
+  await archive.evaluate((button) => {
+    button.click()
+    document.querySelector('.compose textarea').focus()
+  })
   await row(unread.id).waitFor({ state: 'detached' })
   await unchanged()
+  assert(await focused(box), '归档回执不能抢走草稿焦点')
   await p.locator('.tree').evaluate((el) => {
     el.scrollTop = el.scrollHeight
   })
