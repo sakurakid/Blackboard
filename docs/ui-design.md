@@ -162,7 +162,7 @@ Ctrl+K 空搜索先显示相同的最近任务，输入后再用空格组合项�
 
 浮层与按钮间距约 8 px，无全屏遮罩，不模糊工作台，不移动底层内容。同时只开一个。再点触发按钮、点击外部或按 Esc 收起。方向键浏览选项，Enter 选择，Esc 返回触发点。切换任务时关闭旧浮层，保留各自草稿。
 
-新建任务、完整设置、宽屏审阅、合入与撤销确认等需要集中处理的操作保留居中对话框。设置中的账号在设置页内展开。
+新建任务、完整设置、宽屏审阅、合入与撤销确认等需要集中处理的操作保留居中对话框。设置页沿用[按服务来源组织配置](https://zed.dev/docs/ai/llm-providers)的思路，在[同一行](previews/windows/settings.png)显示三个工具和当前状态。交互参考 [W3C 标签页](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/)与 [Radix Tabs](https://www.radix-ui.com/primitives/docs/components/tabs)。打开时定位到当前任务的工具，左右键循环，Home 和 End 跳到首尾，Tab 进入当前选项。切换工具不移动标签，展开的长内容在下方单独滚动。未提交的额度只保留到关闭弹窗。
 
 ### 怎么看剩余额度
 

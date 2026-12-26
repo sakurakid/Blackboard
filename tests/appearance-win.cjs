@@ -47,8 +47,8 @@ function inspect(selectors) {
     return [selector, (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)]
   })
   const controls = Array.from(
-    document.querySelectorAll('main button,aside button, .foot select'),
-  ).filter((el) => !el.disabled && el.getClientRects().length)
+    document.querySelectorAll('main button,aside button, .foot select,.preferences button'),
+  ).filter((el) => !el.disabled && el.checkVisibility() && el.getClientRects().length)
   const bounds = controls.map((el) => el.getBoundingClientRect())
   const bad = controls
     .filter((el, i) => {
@@ -61,10 +61,10 @@ function inspect(selectors) {
         bottom > innerHeight + 1
       )
     })
-    .map((el) => el.title || el.innerText)
+    .map((el) => el.title || el.textContent)
   const overflow = Array.from(
     document.querySelectorAll(
-      '.tools,.foot,.box,.usage,.home-head,.starters,.project,.tab,.find,.task',
+      '.tools,.foot,.box,.usage,.home-head,.starters,.project,.tab,.find,.task,.preferences,.preferences [role=tabpanel]',
     ),
   )
     .filter((el) => el.scrollWidth > el.clientWidth + 1)
@@ -170,6 +170,7 @@ async function run() {
     await p.keyboard.press('Escape')
     await resize(860, 600)
     await check('start-small', '.start-choice', '.example')
+    await require('./preferences-win.cjs').verifyPreferences(p, check, shot, state)
     assert.equal((await state()).tasks.length, 0)
     await p.locator('.start-choice').first().click()
     await p.locator('.starting textarea:focus').waitFor()

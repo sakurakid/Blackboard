@@ -29,6 +29,7 @@ import {
 import codex from './codex.svg'
 import claude from './claude.svg'
 import agy from './antigravity.svg'
+import { active } from './provider-settings'
 import './model-picker.css'
 export type Act = (c: Command) => Promise<Snapshot | undefined>
 export { providers }
@@ -38,12 +39,6 @@ export function Logo({ p }: { p: Provider }) {
 export function current(db: Snapshot, p: Provider) {
   return db.tools[p].profiles.find((a) => a.name === db.tools[p].account)!
 }
-const active = (a: Profile) =>
-  a.info?.cached && Date.now() - a.info.updated >= 600000
-    ? []
-    : a.windows.filter((w) =>
-        w.reset ? Date.parse(w.reset) > Date.now() : !!a.updated && Date.now() - a.updated < 600000,
-      )
 export function accountName(a: Profile, compact = false) {
   if (!a.native) return a.name
   if (a.info?.relay) return '中转站'
@@ -723,8 +718,12 @@ export function Picker({
 export function Limits({ p, db, act }: { p: Provider; db: Snapshot; act: Act }) {
   const a = current(db, p)
   return (
-    <details>
-      <summary>记录剩余额度</summary>
+    <details className="setting-section">
+      <summary>
+        <Gauge />
+        记录剩余额度
+        <ChevronDown />
+      </summary>
       <form
         onSubmit={async (e) => {
           e.preventDefault()

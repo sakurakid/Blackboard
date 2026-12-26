@@ -768,8 +768,7 @@ dialog {
 }
 .usage-panel > section,
 .border,
-.model-footer,
-.preferences {
+.model-footer {
   border-top: 1px solid #3b3b3b;
   padding: 10px 0;
 }
@@ -941,13 +940,6 @@ form .branch-options {
 }
 .filetitle .file-open {
   color: #c7c7cc;
-}
-.preferences {
-  display: grid;
-  gap: 8px;
-}
-.preferences code {
-  font-size: 12px;
 }
 details summary {
   cursor: pointer;

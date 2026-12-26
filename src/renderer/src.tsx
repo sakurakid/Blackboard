@@ -75,18 +75,8 @@ import {
   type Snapshot,
   type Task,
 } from '../shared'
-import {
-  Floating,
-  ContextPreview,
-  Limits,
-  Logo,
-  Picker,
-  Usage,
-  providers,
-  current,
-  accountName,
-  type Act,
-} from './pickers'
+import { Floating, ContextPreview, Logo, Picker, Usage, current, type Act } from './pickers'
+import { Preferences } from './preferences'
 import './style.css'
 import './conversation.css'
 import './turns.css'
@@ -114,12 +104,13 @@ function Modal({
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     ref.current?.showModal()
+    ref.current?.querySelector<HTMLElement>('[data-initial-focus]')?.focus()
   }, [])
   return (
     <dialog ref={ref} className={wide ? 'wide' : ''} onCancel={close}>
       <header className="row">
         <h3 className="grow">{title}</h3>
-        <button onClick={close}>
+        <button onClick={close} aria-label="关闭">
           <X />
         </button>
       </header>
@@ -176,95 +167,6 @@ function Create({
         </div>
       )}
     </BranchForm>
-  )
-}
-function Preferences({ db, act }: { db: Snapshot; act: Act }) {
-  const [probing, setProbing] = useState<string[]>([])
-  return (
-    <>
-      <p>默认沿用本机 CLI 登录与中转配置。额外添加的账号使用独立目录，需分别登录。</p>
-      {providers.map((p) => {
-        const tool = db.tools[p],
-          dir = db.profilesRoot + (mac ? '/' : '\\') + p + (mac ? '/' : '\\') + tool.account
-        const variable = p === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'
-        const executable = tool.path || (p === 'google' ? 'agy' : p)
-        const shell = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'"
-        const profile = current(db, p)
-        const command = profile.native
-          ? (mac ? shell(executable) : "& '" + executable.replaceAll("'", "''") + "'") +
-            (p === 'claude' ? ' auth login' : ' login')
-          : mac
-            ? variable +
-              '=' +
-              shell(dir) +
-              ' ' +
-              shell(executable) +
-              ' ' +
-              (p === 'codex' ? 'login' : 'auth login')
-            : '$env:' +
-              variable +
-              "='" +
-              dir.replaceAll("'", "''") +
-              "'; & '" +
-              executable.replaceAll("'", "''") +
-              "' " +
-              (p === 'codex' ? 'login' : 'auth login')
-        return (
-          <section key={p} className="preferences">
-            <div className="row">
-              <Logo p={p} />
-              <b className="grow">
-                {names[p]} · {accountName(profile)}
-              </b>
-              <small>{tool.version || '未检测到 CLI'}</small>
-            </div>
-            <div className="row">
-              <code className="grow ellipsis" title={tool.path}>
-                {tool.path || '尚未设置'}
-              </code>
-              <button onClick={() => act({ action: 'binary', provider: p })}>指定路径</button>
-              <button
-                title="恢复自动探测"
-                disabled={probing.includes(p)}
-                onClick={async () => {
-                  setProbing((prev) => [...prev, p])
-                  try {
-                    await act({ action: 'probe', provider: p })
-                  } finally {
-                    setProbing((prev) => prev.filter((x) => x !== p))
-                  }
-                }}
-              >
-                <RefreshCw className={probing.includes(p) ? 'spin' : ''} />
-              </button>
-            </div>
-            {tool.paths.length > 1 && (
-              <details>
-                <summary>检测到 {tool.paths.length} 条路径</summary>
-                {tool.paths.map((s) => (
-                  <p key={s}>{s}</p>
-                ))}
-              </details>
-            )}
-            {!profile.info?.relay && (
-              <details>
-                <summary>登录命令</summary>
-                <pre className="document">{command}</pre>
-                <button onClick={() => navigator.clipboard.writeText(command)}>
-                  <Copy />
-                  复制命令
-                </button>
-              </details>
-            )}
-            {!profile.native && <Limits key={tool.account} p={p} db={db} act={act} />}
-          </section>
-        )
-      })}
-      <p>
-        左下角可切换 Codex 和 Claude 账号。Google 通过本机 Antigravity CLI 执行任务并读取 Gemini
-        型号与额度。切换 Google 账号请使用 agy login。
-      </p>
-    </>
   )
 }
 function SentContext({ task, step }: { task: string; step: string }) {
@@ -1746,7 +1648,11 @@ function App() {
             <div className="compose">
               {toolMissing ? (
                 <div className="row login-note">
-                  <span className="grow">未找到 {names[t.provider]} CLI</span>
+                  <span className="grow">
+                    {db.tools[t.provider].path
+                      ? names[t.provider] + ' CLI 检测失败'
+                      : '未找到 ' + names[t.provider] + ' CLI'}
+                  </span>
                   <button onClick={picker('model')}>换模型</button>
                   <button onClick={() => show('prefs')}>配置方法</button>
                 </div>
@@ -2424,7 +2330,7 @@ function App() {
               }}
             />
           ) : modal === 'prefs' ? (
-            <Preferences db={db} act={act} />
+            <Preferences initial={t?.provider} db={db} act={act} />
           ) : (
             t &&
             d && (

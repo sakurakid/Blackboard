@@ -1,0 +1,171 @@
+/* Keep provider switching visible when the user expands a long command or
+   edits limits on a short screen. Only the selected section scrolls. */
+dialog:has(.preferences) {
+  background: var(--panel);
+  width: min(548px, 94vw);
+  /* Pin the tabs while selecting providers or opening disclosures. */
+  margin-top: max(5vh, 50vh - 217px);
+  max-height: min(90vh, 46vh + 217px);
+}
+dialog:has(.preferences) > header {
+  background: var(--panel);
+  padding-inline: 20px 14px;
+  border-bottom: 0;
+  height: 56px;
+}
+dialog:has(.preferences) .dialog-body {
+  padding: 0 0 8px;
+}
+.preferences {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.preferences [role='tablist'] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 2px 20px 13px;
+  gap: 8px;
+}
+.preferences [role='tab'] {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  grid-template-rows: auto auto;
+  gap: 1px 10px;
+  min-width: 0;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.preferences [role='tab'] > span {
+  grid-row: 1 / span 2;
+  display: flex;
+  justify-content: center;
+}
+.preferences [role='tab'] img {
+  width: 21px;
+  height: 21px;
+}
+.preferences [role='tab'] b {
+  color: var(--text);
+  font-size: 14px;
+}
+.preferences [role='tab'][aria-selected='true'] {
+  background: var(--selected);
+  border-color: #8272b4;
+}
+.preferences [role='tab'][aria-selected='true'] b {
+  color: #d3c6ff;
+}
+.preferences small {
+  color: var(--dim);
+  font-size: 12px;
+}
+.preferences small[data-status='已检测'],
+.preferences small[data-status='本机中转'] {
+  color: var(--blue);
+}
+.preferences small[data-status='未登录'],
+.preferences small[data-status='检测失败'] {
+  color: var(--gold);
+}
+.preferences [role='tabpanel'] {
+  padding: 0 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: min(90vh - 150px, 46vh + 67px);
+}
+.setting-account {
+  padding: 4px 0 14px;
+}
+.setting-account b {
+  font-size: 14px;
+}
+.setting-account .row {
+  gap: 9px;
+}
+.preferences .setting-account p {
+  margin: 4px 0 0;
+  color: var(--dim);
+}
+.setting-cli,
+.setting-section {
+  border-top: 1px solid var(--line);
+}
+.setting-cli {
+  padding: 9px 0 12px;
+}
+.setting-cli .row {
+  min-height: 33px;
+  gap: 7px;
+}
+.setting-cli button,
+.command-help button {
+  color: var(--blue);
+  padding-inline: 7px;
+  gap: 5px;
+}
+.setting-cli button:last-child {
+  margin-right: -6px;
+}
+.preferences code {
+  display: block;
+  user-select: text;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font:
+    12px/1.6 Consolas,
+    monospace;
+  color: var(--soft);
+}
+.setting-path {
+  margin: 4px 0 0;
+}
+.preferences summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  list-style: none;
+  border-radius: 5px;
+  color: var(--soft);
+}
+.preferences summary:hover {
+  color: var(--text);
+}
+.preferences summary svg:first-child {
+  color: var(--dim);
+}
+.preferences summary svg:last-child {
+  margin-left: auto;
+  color: var(--dim);
+}
+.preferences details[open] > summary svg:last-child {
+  transform: rotate(180deg);
+}
+.other-paths summary {
+  font-size: 12px;
+  min-height: 26px;
+  margin: 4px 0 -3px;
+  color: var(--blue);
+  width: fit-content;
+}
+.other-paths .setting-path {
+  color: var(--dim);
+}
+.command-help {
+  padding: 4px 12px 12px;
+  margin-bottom: 12px;
+  border-radius: 9px;
+  background: var(--navigation);
+}
+.preferences .setting-section form {
+  margin: 0 0 12px;
+}
+.preferences .setting-section form small {
+  display: block;
+  margin-bottom: 8px;
+}
+.preferences .setting-section form label {
+  margin-bottom: 8px;
+}
