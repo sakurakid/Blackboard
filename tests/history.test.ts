@@ -368,6 +368,38 @@ test('历史已写入但索引发布失败时，旧索引与分片仍配对，�
   assert.deepEqual(JSON.parse(fs.readFileSync(revision(t.id), 'utf8')).runs, t.runs)
 })
 
+test('步骤日志早于索引或随后丢失，不据此启动模型，仍按已提交的历史恢复', (ctx) => {
+  const { e, t, root } = setup(ctx)
+  const draft = '下一轮的指令'
+  t.draft = draft
+  e.save()
+  const attempt = entry({ state: '执行中', answer: '', prompt: draft })
+  t.runs.push(attempt)
+  t.draft = ''
+  const created: string[] = []
+  const sync = ctx.mock.method(fs, 'fsyncSync')
+  e.record(t, attempt, created)
+  assert.equal(sync.mock.callCount(), 0)
+  sync.mock.restore()
+  const copy = path.join(created[0], 'events.jsonl')
+  assert.equal(JSON.parse(fs.readFileSync(copy, 'utf8')).id, attempt.id)
+  // The event has been written but there is no matching checkpoint yet.
+  const prior = new Engine(root)
+  assert.equal(prior.db.tasks[0].draft, draft)
+  assert.equal(prior.db.tasks[0].runs.length, 0)
+  assert.equal(prior.stops.size, 0)
+  const flush = ctx.mock.method(fs, 'fsyncSync')
+  e.save()
+  assert.equal(flush.mock.callCount(), 2)
+  flush.mock.restore()
+  // Conversely, losing the diagnostic copy must not hide a committed run.
+  fs.unlinkSync(copy)
+  const later = new Engine(root)
+  assert.equal(later.db.tasks[0].runs[0].state, '已中断')
+  assert.equal(later.db.tasks[0].draft, draft)
+  assert.equal(later.stops.size, 0)
+})
+
 test('异常退出时一项执行记录损坏，其他任务仍可启动且不会将异常项显示为运行中', (ctx) => {
   const { e, t, root, revision } = setup(ctx)
   t.runs.push(entry({ state: '执行中' }))

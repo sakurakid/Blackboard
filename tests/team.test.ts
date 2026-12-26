@@ -148,6 +148,158 @@ function scenario(
   return { t, e, disk, act, send, done, called, stdin, calls, release, root }
 }
 
+// Inject failures only into this test's synthetic state. CLI fixtures record
+// every real process invocation before answering, including unexpected repeats.
+function blockIndex(ctx: TestContext, e: Engine, attempt: () => unknown) {
+  const original = fs.readFileSync(e.file)
+  const rename = fs.renameSync
+  let blocked = 0
+  const lock = ctx.mock.method(fs, 'renameSync', (from: fs.PathLike, to: fs.PathLike) => {
+    if (to === e.file) {
+      blocked++
+      throw Object.assign(Error('fixture busy'), { code: 'EBUSY' })
+    }
+    return rename(from, to)
+  })
+  try {
+    assert.throws(attempt, /未发送/)
+    assert.equal(blocked, 1)
+  } finally {
+    lock.mock.restore()
+  }
+  assert(fs.readFileSync(e.file).equals(original))
+}
+
+test('首次发送写不进索引时不启动进程，保留标题、图片、未读和草稿，手动发送一次', async (ctx) => {
+  const { e, t, root, act, done, calls } = scenario(ctx, { codex: [{ answer: '检查完成' }] })
+  t.title = '新对话'
+  t.untitled = true
+  t.unread = 'last'
+  t.archived = true
+  act('single', 'yes')
+  act('access', 'read')
+  act(
+    'attach',
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  )
+  const prompt = '确认这个小图标'
+  act('draft', prompt)
+  const prior = structuredClone(t)
+  const issue = () => act('send', prompt, hash(e.detail(t).context))
+  blockIndex(ctx, e, issue)
+  assert(!e.stops.has(t.id))
+  assert.deepEqual(t, prior)
+  const logs = path.join(root, 'tasks', t.id, 'runs')
+  assert.deepEqual(fs.existsSync(logs) ? fs.readdirSync(logs) : [], [])
+  const reloaded = new Engine(root).db.tasks[0]
+  assert.equal(reloaded.draft, prompt)
+  assert.equal(reloaded.runs.length, 0)
+  assert.deepEqual(reloaded.attachments, t.attachments)
+  assert.deepEqual(calls(), [])
+  const publish = ctx.mock.method(e, 'save')
+  issue()
+  assert.equal(publish.mock.callCount(), 1)
+  publish.mock.restore()
+  await done()
+  assert.equal(t.runs[0].state, '已完成')
+  assert.equal(t.runs[0].attachments?.[0].src, prior.attachments![0].src)
+  assert.equal(t.title, prompt)
+  assert.deepEqual(calls(), ['codex-0.txt'])
+})
+
+test('多人首波写第二份事件失败，两位接收者都不启动，重新确认后最多同时两路', async (ctx) => {
+  const { e, t, act, done, called, calls, release, root } = scenario(ctx, {
+    codex: [{ answer: '第一', gate: 'allow' }],
+    claude: [{ answer: '第二', gate: 'allow' }],
+    google: [{ answer: '第三' }],
+  })
+  act('access', 'read')
+  e.handle({
+    action: 'direct',
+    id: t.id,
+    value: 'compare',
+    recipients: ['codex', 'claude', 'google'],
+  })
+  const prompt = '从三个角度核对可行性'
+  act('draft', prompt)
+  const attempt = () =>
+    e.handle({
+      action: 'send',
+      id: t.id,
+      value: prompt,
+      directKey: directKey(t.direct),
+      version: hash(e.detail(t).context),
+    })
+  const prior = structuredClone(t)
+  const rename = fs.renameSync
+  let events = 0
+  const deny = ctx.mock.method(fs, 'renameSync', (from: fs.PathLike, to: fs.PathLike) => {
+    if (path.basename(String(to)) === 'events.jsonl' && ++events === 2)
+      throw Object.assign(Error('fixture disk full'), { code: 'ENOSPC' })
+    return rename(from, to)
+  })
+  try {
+    assert.throws(attempt, /未发送/)
+  } finally {
+    deny.mock.restore()
+  }
+  assert.equal(events, 2)
+  assert(!e.stops.has(t.id))
+  assert.deepEqual(t, prior)
+  assert.deepEqual(fs.readdirSync(path.join(root, 'tasks', t.id, 'runs')), [])
+  blockIndex(ctx, e, attempt)
+  assert.deepEqual(t, prior)
+  assert.deepEqual(calls(), [])
+  attempt()
+  await until(() => calls().length >= 2, '首波没有同时启动')
+  assert.equal(t.runs.length, 2)
+  assert(called('claude-0') && called('codex-0') && !called('google-0'))
+  release('allow')
+  await done()
+  assert.deepEqual(calls(), ['claude-0.txt', 'codex-0.txt', 'google-0.txt'])
+  assert(t.runs.every((r) => r.state === '已完成'))
+})
+
+test('改派前索引保存失败沿用原调度和成功步骤，不覆盖另一条草稿或重复请求', async (ctx) => {
+  const { e, t, send, act, done, calls, root } = scenario(ctx, {
+    codex: [
+      plan(step('first', 'claude'), step('last', 'google', 'first')),
+      { answer: '新答复' },
+    ],
+    claude: [{ answer: '已完成初步分析' }],
+    google: [{ answer: '', fail: true }],
+  })
+  act('access', 'read')
+  send('先比较方案，再复核结论')
+  await done()
+  assert.equal(t.runs.at(-1)?.state, '失败')
+  act('draft', '下一轮另外的事情')
+  const prior = structuredClone(t)
+  const [success, failed] = t.runs
+  const request = () =>
+    e.handle({
+      action: 'retry',
+      id: t.id,
+      value: failed.dispatch!.id,
+      provider: 'codex',
+      step: failed.id,
+      version: hash(e.detail(t).context),
+    })
+  blockIndex(ctx, e, request)
+  assert(!e.stops.has(t.id))
+  assert.deepEqual(t, prior)
+  assert.equal(t.runs[0], success)
+  assert.equal(t.runs[1], failed)
+  assert.equal(new Engine(root).db.tasks[0].runs.at(-1)?.id, failed.id)
+  assert.deepEqual(calls(), ['claude-0.txt', 'codex-0.txt', 'google-0.txt'])
+  request()
+  await done()
+  assert.equal(t.runs[0].id, success.id)
+  assert.equal(t.runs.at(-1)?.answer, '新答复')
+  assert.equal(t.draft, prior.draft)
+  assert.deepEqual(calls(), ['claude-0.txt', 'codex-0.txt', 'codex-1.txt', 'google-0.txt'])
+})
+
 test('自由讨论不继承示例文件、黑板或写入权限，独立保存，重启后仍能切回', async (ctx) => {
   const { e, t, root, disk, stdin } = scenario(ctx, { codex: [{ answer: '讨论完成' }] })
   const original = t.draft

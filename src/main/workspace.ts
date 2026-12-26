@@ -8,7 +8,11 @@ import { batchedPatches } from './diff-batch'
 import { rasterType } from './images'
 import { edits, type Change, type Project, type Task, type Proposal } from '../shared'
 export const hash = (s: string | Buffer) => createHash('sha256').update(s).digest('hex')
-export function atomic(file: string, content: string | Buffer) {
+export function atomic(
+  file: string,
+  content: string | Buffer,
+  mode: 'flush' | 'event-copy' = 'flush',
+) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   const tmp = file + '.' + randomUUID() + '.tmp'
   // Only clean up after a successful exclusive open. Never delete a file
@@ -17,7 +21,9 @@ export function atomic(file: string, content: string | Buffer) {
   let open = true
   try {
     fs.writeFileSync(fd, content)
-    fs.fsyncSync(fd)
+    // The event log mirrors the same entry persisted in the flushed revision
+    // and index. Neither recovery nor the UI replays this diagnostic copy.
+    if (mode === 'flush') fs.fsyncSync(fd)
     open = false
     fs.closeSync(fd)
     fs.renameSync(tmp, file)

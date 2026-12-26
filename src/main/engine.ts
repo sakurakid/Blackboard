@@ -1,7 +1,7 @@
 import { startMerge } from './branch-merge'
 import { undo } from './checkpoints'
 import { directKey, reviewRevision, synthesisPrompt } from '../direct'
-import { checkDirect, startTurn } from './turn'
+import { checkDirect, prepareTurn } from './turn'
 import { canWrite } from '../intent'
 import { thread, threadView } from './thread'
 import { History } from './history'
@@ -277,11 +277,21 @@ export class Engine {
     }
     return this.handle(c, true)
   }
-  record(t: Task, r: Run) {
+  record(t: Task, r: Run, opening?: string[]) {
     this.history.mark(t)
     const file = path.join(this.root, 'tasks', t.id, 'runs', r.id, 'events.jsonl')
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.appendFileSync(file, JSON.stringify({ eventTime: date(), ...r }) + '\n', { mode: 0o600 })
+    const entry = JSON.stringify({ eventTime: date(), ...r }) + '\n'
+    const dir = path.dirname(file)
+    if (opening) {
+      // Only new, exclusively created step folders belong to this attempt.
+      fs.mkdirSync(path.dirname(dir), { recursive: true, mode: 0o700 })
+      fs.mkdirSync(dir, { mode: 0o700 })
+      opening.push(dir)
+      atomic(file, entry, 'event-copy')
+      return
+    }
+    fs.mkdirSync(dir, { recursive: true })
+    fs.appendFileSync(file, entry, { mode: 0o600 })
   }
   private diffFile(t: Task, r: Pick<Run, 'id'>) {
     if (!/^[\w-]+$/.test(r.id)) throw Error('无效的步骤编号')
@@ -669,7 +679,7 @@ export class Engine {
     activity(t, (checkout ? '检出已有分支 · ' : '创建独立工作树 · ') + t.branch)
     this.save()
   }
-  send(
+  private send(
     t: Task,
     expected?: string,
     retry?: string,
@@ -710,43 +720,88 @@ export class Engine {
     } else if (!direct && t.branch && (t.closed || t.commit)) {
       resume(p, t)
     }
-    if (t.untitled && !retry) {
-      if (direct) checkDirect(this, t, direct, d.comparison)
-      t.title = Array.from(
-        redact(t.draft.trim()).split('\n')[0] ||
-          (direct?.kind === 'review' ? '审阅当前改动' : '图片讨论'),
-      )
-        .slice(0, 36)
-        .join('')
-      t.untitled = false
-    }
-    const original = this.detail(t, retry)
-    if (original.warning) throw Error(original.warning)
-    startTurn(
-      this,
-      t,
-      original,
-      () => {
-        if (!this.stops.has(t.id)) {
-          const error = lastError(t)
-          if (error?.state !== '已中断')
-            this.finished(
-              t,
-              error?.conflicts?.length || error?.recovery
-                ? '冲突待处理'
-                : error
-                  ? '执行失败'
-                  : '本轮完成',
-            )
+    // Keep the already prepared checkout. Only the arrays and dispatch records
+    // touched by this submission need a new identity, never the response text.
+    const previous = { ...t }
+    let wave: ReturnType<typeof prepareTurn> | undefined
+    let result: Snapshot
+    const created: string[] = []
+    try {
+      t.events = t.events.slice()
+      t.runs = retry
+        ? t.runs.map((r) =>
+            r.dispatch?.id === retry ? { ...r, dispatch: { ...r.dispatch } } : r,
+          )
+        : t.runs.slice()
+      if (t.untitled && !retry) {
+        if (direct) checkDirect(this, t, direct, d.comparison)
+        t.title = Array.from(
+          redact(t.draft.trim()).split('\n')[0] ||
+            (direct?.kind === 'review' ? '审阅当前改动' : '图片讨论'),
+        )
+          .slice(0, 36)
+          .join('')
+        t.untitled = false
+      }
+      const original = this.detail(t, retry)
+      if (original.warning) throw Error(original.warning)
+
+      wave = prepareTurn(this, t, original, () => this.publishTurn(t), retry, route)
+      for (const { run } of wave) this.record(t, run, created)
+      result = this.snapshot()
+      this.save()
+    } catch (error) {
+      this.stops.delete(t.id)
+      this.liveDetail = undefined
+      for (const key of Object.keys(t))
+        if (!Object.hasOwn(previous, key)) Reflect.deleteProperty(t, key)
+      Object.assign(t, previous)
+      for (const dir of created) {
+        try {
+          fs.unlinkSync(path.join(dir, 'events.jsonl'))
+        } catch {
+          /* Not published or still locked. */
         }
-        const log = thread(t)
-        this.save()
-        atomic(path.join(this.board(t), 'thread-log.md'), log)
-        this.notify()
-      },
-      retry,
-      route,
-    )
+        try {
+          fs.rmdirSync(dir)
+        } catch {
+          /* Leave nonempty directories alone. */
+        }
+      }
+      if (!wave) throw error
+      const code = (error as NodeJS.ErrnoException)?.code
+      const message =
+        code === 'ENOSPC'
+          ? '磁盘空间不足，请腾出空间后重试。'
+          : code === 'EBUSY'
+            ? '本地记录正被占用，请稍后重试。'
+            : error instanceof Error && error.message.startsWith('任务历史')
+              ? error.message
+              : '本地记录保存失败。请检查磁盘空间和目录权限后重试。'
+      throw Error('未发送，' + message, { cause: error })
+    }
+    // Execute outside the rollback block. Sending must never be reported as
+    // unattempted once even one CLI might have observed the request.
+    for (const { launch } of wave) launch()
+    return result
+  }
+  private publishTurn(t: Task) {
+    if (!this.stops.has(t.id)) {
+      const error = lastError(t)
+      if (error?.state !== '已中断')
+        this.finished(
+          t,
+          error?.conflicts?.length || error?.recovery
+            ? '冲突待处理'
+            : error
+              ? '执行失败'
+              : '本轮完成',
+        )
+    }
+    const log = thread(t)
+    this.save()
+    atomic(path.join(this.board(t), 'thread-log.md'), log)
+    this.notify()
   }
   onResult?: (id: string, label: string) => void
   // Called once per turn (after automatic tests) and once per manual test.
@@ -1213,14 +1268,12 @@ export class Engine {
           case 'retry':
             if (!v || t.runs.at(-1)?.dispatch?.id !== v) throw Error('记录已变化，无法继续')
             if (!!provider !== !!step) throw Error('请选择要改派的步骤和模型')
-            this.send(t, version, v, provider && step ? { provider, step } : undefined)
-            break
+            return this.send(t, version, v, provider && step ? { provider, step } : undefined)
           case 'send':
             if (expectedDirect !== directKey(t.direct))
               throw Error('接收模型已变化，请核对后重新发送')
             if (v && v !== t.draft) throw Error('草稿有变化，请重新发送')
-            this.send(t, version)
-            break
+            return this.send(t, version)
           case 'discard':
             if (!t.proposal) throw Error('没有待处理建议')
             t.proposal = undefined

@@ -113,7 +113,7 @@ export function checkDirect(
 }
 
 // A turn owns one stop handle, including while the planner gives way to the ready jobs.
-export function startTurn(
+export function prepareTurn(
   engine: Engine,
   t: Task,
   detail: Detail,
@@ -162,6 +162,9 @@ export function startTurn(
   }
   if (!retry && !direct) validate(leader)
   const active = new Map<string, () => void>()
+  // The first wave counts against the same two slots while Engine commits it.
+  // Subsequent steps run only after the initial request has been accepted.
+  let initial: { run: Run; launch: () => void }[] | undefined = []
   const group = retry || randomUUID()
   const runs = new Map<string, Run>()
   // Keep the patch source even when another recovery must finish first
@@ -295,7 +298,14 @@ export function startTurn(
   function start(r: Run, instructions: string, job?: Job) {
     t.runs.push(r)
     event((r.planning ? '理解需求' : '开始处理') + ' · ' + names[r.provider] + ' · ' + r.model)
+    if (initial) {
+      initial.push({ run: r, launch: () => launch(r, instructions, job) })
+      return
+    }
     engine.record(t, r)
+    launch(r, instructions, job)
+  }
+  function launch(r: Run, instructions: string, job?: Job) {
     // Keep the raw protocol (including partial JSON and base64) out of snapshots.
     const wire = { ...r }
     // Antigravity in print mode stops at an interactive permission request.
@@ -444,8 +454,12 @@ export function startTurn(
   }
   function launchReady() {
     for (const [index, job] of jobs.entries()) {
-      if (active.size >= 2) break
-      if (stopped || runs.has(job.id) || !job.after.every((id) => runs.get(id)?.state === '已完成'))
+      if (active.size + (initial?.length ?? 0) >= 2) break
+      if (
+        stopped ||
+        runs.has(job.id) ||
+        !job.after.every((id) => runs.get(id)?.state === '已完成')
+      )
         continue
       const deps = predecessors(jobs, job)
       const replies = deps.map((s) => {
@@ -677,4 +691,8 @@ export function startTurn(
   }
   if (retry || direct) launchReady()
   else start(root, coordinator(leader, available, single, instructions, readable))
+  const wave = initial
+  initial = undefined
+  if (!wave.length) throw Error('没有可执行的步骤，请核对后重新发送')
+  return wave
 }
