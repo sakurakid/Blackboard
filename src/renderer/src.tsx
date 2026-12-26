@@ -55,6 +55,7 @@ import {
   Search,
   Settings2,
   Square,
+  SquareCheck,
   SquarePen,
   X,
 } from 'lucide-react'
@@ -391,6 +392,8 @@ function App() {
       return snapshot
     } catch (e) {
       if (!lock && !current(currentId.current)) return
+      // A rejected mark often means the diff changed on disk. Re-read it before retrying.
+      if (c.action === 'mark') updates.request()
       setError((e as Error).message.replace(/^.*?Error: /, '').slice(0, 540))
     } finally {
       if (lock) {
@@ -581,6 +584,17 @@ function App() {
   const mergedView = comparable && !sourceView
   const files = (mergedView ? d?.integrated : history ? d?.committed : d?.changes) || [],
     f = files.find((x) => x.path === filePath) || files[0]
+  const reviewed =
+    t?.branch &&
+    filesChanged &&
+    files.length > 1 &&
+    !running &&
+    !t.proposal &&
+    !t.closed &&
+    !d?.warning
+      ? t.seen
+      : undefined
+  const fileReviewed = !!f && !!reviewed?.includes(f.key)
   const idx = files.indexOf(f)
   const stepFile = (offset: number) => {
     if (files.length) chooseFile(files[(idx + files.length + offset) % files.length].path)
@@ -1858,6 +1872,9 @@ function App() {
                           ? '工作树改动 · ' + files.length + ' 个文件'
                           : '目录现有改动 · 只读'}
                   </span>
+                  {!!reviewed?.length && (
+                    <span className="review-count">已看 {reviewed.length}</span>
+                  )}
                   {comparable && (
                     <button
                       className="compare-revision"
@@ -1882,8 +1899,7 @@ function App() {
                   <ChangeList
                     files={files}
                     active={f.path}
-                    seen={t.seen}
-                    history={history}
+                    seen={reviewed}
                     select={chooseFile}
                   />
                 )}
@@ -1911,6 +1927,20 @@ function App() {
                             ? '相对 ' + t.head.slice(0, 8)
                             : '相对 HEAD'}
                       </span>
+                      {reviewed && f.kind !== '?' && !f.omitted && f.diff && (
+                        <button
+                          className="mark-file"
+                          aria-pressed={fileReviewed}
+                          aria-disabled={busy}
+                          title={fileReviewed ? '取消已看' : '标为已看，内容变化后自动取消'}
+                          onClick={() => {
+                            if (!busy) void action('mark', f.key, d.version)
+                          }}
+                        >
+                          {fileReviewed ? <SquareCheck /> : <Square />}
+                          已看
+                        </button>
+                      )}
                       {files.length > 1 && (
                         <>
                           <button title="上一个文件" onClick={() => stepFile(-1)}>

@@ -15,17 +15,16 @@ export function FileLabel({ path }: { path: string }) {
 export const ChangeList = React.memo(function ChangeList({
   files,
   active,
-  history,
   seen,
   select,
 }: {
   files: Change[]
   active: string
-  history: boolean
-  seen: string[]
+  seen?: string[]
   select: (path: string) => void
 }) {
   const list = React.useRef<HTMLDivElement>(null)
+  const reviewed = new Set(seen)
   const current = files.findIndex((x) => x.path === active)
   React.useLayoutEffect(() => {
     const node = list.current?.querySelector<HTMLElement>('.file.active')
@@ -68,7 +67,11 @@ export const ChangeList = React.memo(function ChangeList({
           tabIndex={i === current ? 0 : -1}
           onClick={() => select(x.path)}
         >
-          <FileCode2 className="blue" />
+          {reviewed.has(x.key) ? (
+            <Check className="green" role="img" aria-label="已看" />
+          ) : (
+            <FileCode2 className="blue" />
+          )}
           <FileLabel path={x.path} />
           {x.omitted ? (
             <small>大文件</small>
@@ -80,13 +83,9 @@ export const ChangeList = React.memo(function ChangeList({
               <span className="stats red">−{x.minus}</span>
             </>
           )}
-          {history || seen.includes(x.key) ? (
-            <Check className="green" />
-          ) : (
-            <small className={x.kind === 'A' ? 'green' : 'gold'}>
-              {{ A: '新增', M: '修改', D: '删除', '?': '待核对' }[x.kind]}
-            </small>
-          )}
+          <small className={x.kind === 'A' ? 'green' : 'gold'}>
+            {{ A: '新增', M: '修改', D: '删除', '?': '待核对' }[x.kind]}
+          </small>
         </button>
       ))}
     </div>

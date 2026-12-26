@@ -107,6 +107,16 @@
 .review-panel .viewer button {
   padding: 4px 6px;
 }
+.mark-file {
+  line-height: 1;
+}
+.review-count,
+.mark-file[aria-pressed='true'] {
+  color: var(--mint);
+}
+.review-count {
+  flex: none;
+}
 .review-panel > .filetitle {
   padding: 6px 12px;
   gap: 4px;

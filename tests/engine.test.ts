@@ -185,14 +185,21 @@ test('主动停止 CLI 子树，重启保留草稿及中断标记', async () => 
   assert.equal(recovered.db.tasks[0].runs.at(-1)?.state, '已中断')
   assert.equal(recovered.db.tasks[0].draft, '保留草稿')
 })
-test('拒绝过期审阅，保留分支后清理，主分支不变', () => {
+test('重启保留已看标记，拒绝过期审阅，保留分支后清理，主分支不变', () => {
   const base = git(p.path, 'rev-parse', 'HEAD')
   git(p.path, 'config', 'user.name', 'Blackboard')
   git(p.path, 'config', 'user.email', 'example@localhost')
   const d = e.detail(t)
   act('mark', d.changes[0].key, d.version)
+  const restored = new Engine(dir)
+  assert.deepEqual(restored.snapshot().tasks.find((x) => x.id === t.id)?.seen, [d.changes[0].key])
   act('check', '', d.version)
   fs.appendFileSync(file, '// changed again\n')
+  assert.throws(
+    () => restored.handle({ action: 'mark', id, value: d.changes[0].key, version: d.version }),
+    /刷新/,
+  )
+  assert.deepEqual(restored.snapshot().tasks.find((x) => x.id === t.id)?.seen, [])
   assert.throws(() => act('commit', '', d.version), /刷新/)
   assert.equal(t.seen.length, 0)
   const next = e.detail(t)

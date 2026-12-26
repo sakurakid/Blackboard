@@ -235,6 +235,7 @@ async function run() {
     await p.locator('.streaming').getByText('复核进行中').waitFor()
     assert(await diff.isVisible())
     assert.equal(await diff.locator('.line-number').count(), 0)
+    assert.equal(await p.locator('.mark-file').count(), 0)
     await p.locator('.send.stopping').click()
     await added.first().waitFor()
     assert(!fs.existsSync(path.join(dir, 'unexpected-send')))

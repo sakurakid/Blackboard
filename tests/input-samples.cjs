@@ -38,11 +38,19 @@ async function measureInput(app, p, field, text, composition) {
   else assert.equal(samples.length, text.length)
   const v = samples.sort((a, b) => a - b)
   const ms = (n) => Math.round(n * 100) / 100
-  const appMiB = await app.evaluate(({ app }) =>
-    Math.round(app.getAppMetrics().reduce((n, x) => n + x.memory.privateBytes, 0) / 1024),
-  )
+  const memory = await app.evaluate(({ app }) => {
+    const processes = app.getAppMetrics()
+    const mib = (type) =>
+      Math.round(
+        processes.reduce(
+          (sum, x) => (!type || type === x.type ? sum + x.memory.privateBytes : sum),
+          0,
+        ) / 1024,
+      )
+    return { appMiB: mib(), gpuMiB: mib('GPU'), rendererMiB: mib('Tab') }
+  })
   return {
-    appMiB,
+    ...memory,
     count: v.length,
     median: ms(v[Math.floor(v.length / 2)]),
     p95: ms(v[Math.ceil(v.length * 0.95) - 1]),
