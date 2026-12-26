@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { selectedTask } from '../shared'
 import { desktopSnapshot } from './history'
 import { Engine } from './engine'
 import { protectWorker } from './worker-job'
@@ -95,7 +96,7 @@ port.on('message', async ({ data: { key, c, visibility } }) => {
     if (typeof value !== 'string' && value.detail)
       Object.assign(value.detail, {
         contextKey: hash(value.detail.context),
-        proposalKey: proposalKey(value.tasks.find((t) => t.id === value.current)?.proposal),
+        proposalKey: proposalKey(selectedTask(value)?.proposal),
       })
     port.postMessage({
       key,

@@ -142,4 +142,4 @@ async function sample(app, p, session, box, state) {
   }
 }
 
-module.exports = { inCopy, sample, composition }
+module.exports = { inCopy, sample, composition, switchTasks }

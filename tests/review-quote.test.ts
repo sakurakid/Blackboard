@@ -212,7 +212,7 @@ test('中断还原原引用，已有新草稿时它留在发送记录中，侧�
   assert(typeof another !== 'string')
   const sidebar = another.tasks.find((x) => x.id === t.id)!
   assert.equal(sidebar.summary?.hasDraft, true)
-  assert(!sidebar.quote)
+  assert(!('quote' in sidebar))
   act('select')
   act('draft', '第一次要求')
   e.handle(send())

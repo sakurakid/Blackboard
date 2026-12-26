@@ -189,7 +189,12 @@ async function run(copy) {
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 })
   }
 }
-const bench = tasks ? tasks.inCopy(run) : run()
+const bench =
+  tasks && process.argv.includes('--profile')
+    ? require('./sidebar-profile.cjs')()
+    : tasks
+      ? tasks.inCopy(run)
+      : run()
 bench.catch((e) => {
   console.error(e)
   process.exitCode = 1

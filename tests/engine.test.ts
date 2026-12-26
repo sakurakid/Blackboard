@@ -8,7 +8,13 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { Engine } from '../src/main/engine'
 import { hash, git } from '../src/main/workspace'
 import { args, usage } from '../src/main/providers'
-import type { Task, Profile, Provider, Command } from '../src/shared'
+import {
+  selectedTask,
+  type Task,
+  type Profile,
+  type Provider,
+  type Command,
+} from '../src/shared'
 const top = path.resolve('.local-data/checks')
 fs.mkdirSync(top, { recursive: true })
 const dir = fs.mkdtempSync(path.join(top, 'mac-'))
@@ -192,14 +198,15 @@ test('重启保留已看标记，拒绝过期审阅，保留分支后清理，�
   const d = e.detail(t)
   act('mark', d.changes[0].key, d.version)
   const restored = new Engine(dir)
-  assert.deepEqual(restored.snapshot().tasks.find((x) => x.id === t.id)?.seen, [d.changes[0].key])
+  assert.equal(restored.db.current, t.id)
+  assert.deepEqual(selectedTask(restored.snapshot())?.seen, [d.changes[0].key])
   act('check', '', d.version)
   fs.appendFileSync(file, '// changed again\n')
   assert.throws(
     () => restored.handle({ action: 'mark', id, value: d.changes[0].key, version: d.version }),
     /刷新/,
   )
-  assert.deepEqual(restored.snapshot().tasks.find((x) => x.id === t.id)?.seen, [])
+  assert.deepEqual(selectedTask(restored.snapshot())?.seen, [])
   assert.throws(() => act('commit', '', d.version), /刷新/)
   assert.equal(t.seen.length, 0)
   const next = e.detail(t)

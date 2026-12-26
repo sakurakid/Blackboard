@@ -120,7 +120,7 @@ test('流式回答只替换当前一步，保留其他模型、历史和未发�
     current: 'A',
     tasks: [
       { id: 'B', runs: [] },
-      { id: 'A', draft: '待发送', runs: [{ id: 'old' }, step, { id: 'peer' }] },
+      { id: 'A', dir: 'example', draft: '待发送', runs: [{ id: 'old' }, step, { id: 'peer' }] },
     ],
   } as Snapshot
   const frame = { task: 'A', root: 'root', run: 'live', sequence: 4, text: '先读完整，再检查' }
@@ -156,6 +156,7 @@ test('逐字答复保留列表引用，未读确认只影响相应版本且保�
     tasks: [
       {
         id: 'A',
+        dir: 'example',
         unread: 'two',
         runs: [
           { id: 'run', state: '执行中', mode: '讨论', preview: '起点', previewSequence: 1 },

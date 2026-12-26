@@ -274,11 +274,9 @@ export type Task = {
   includeOutput?: boolean
   ref: string
 }
-export const taskListVersion = ({
-  id,
-  title,
-  archived,
-}: Pick<Task, 'id' | 'title' | 'archived'>) => JSON.stringify([id, title, !!archived])
+export type TaskIdentity = Pick<Task, 'id' | 'title' | 'archived'>
+export const taskListVersion = ({ id, title, archived }: TaskIdentity) =>
+  JSON.stringify([id, title, !!archived])
 export const references = (t: Task) => t.refs ?? (t.ref ? [t.ref] : [])
 export type State = {
   startDraft?: string
@@ -315,7 +313,22 @@ export type Detail = {
   dirty: boolean
 }
 export type ReviewPreview = Pick<Detail, 'context' | 'reviewBasis'>
-export type Snapshot = State & {
+// A background row carries only the data used by navigation. A selection
+// always returns a complete task, including its own draft and run history.
+export type SidebarTask = TaskIdentity &
+  Pick<Task, 'pid' | 'branch' | 'provider' | 'unread'> & {
+    direct?: Pick<Direct, 'kind' | 'providers'>
+    summary: NonNullable<Task['summary']>
+    runs: []
+    draft: ''
+  }
+export type TaskListItem = Task | SidebarTask
+export function selectedTask(db: Snapshot | undefined) {
+  const row = db?.tasks.find((task) => task.id === db.current)
+  return row && 'dir' in row ? row : undefined
+}
+export type Snapshot = Omit<State, 'tasks'> & {
+  tasks: TaskListItem[]
   firstChoice?: Pick<Task, 'provider' | 'model' | 'modelId'> & { key: string }
   quoteKey?: string
   reviewKey?: string
@@ -411,7 +424,8 @@ export function needsAttention(
 ) {
   return !t.archived && !flags.running && (flags.blocked || !!t.unread)
 }
-export function status(t: Task) {
+export function status(t: TaskListItem) {
+  if (!('dir' in t)) return t.summary.status
   if (t.summary) return t.summary.status
   if (merging(t)) return '执行中'
   if (t.commit && t.integration?.source === t.commit && t.integration.state === '已中断')

@@ -110,6 +110,7 @@ import {
   type Direct,
   type Provider,
   type Snapshot,
+  selectedTask,
   type Task,
 } from '../shared'
 import { ContextPreview } from './context'
@@ -336,6 +337,7 @@ function App() {
         updates.request()
         return
       }
+      const chosen = selectedTask(snapshot)
       if (
         c.action === 'direct' &&
         (c.value === 'synthesis' ||
@@ -345,7 +347,7 @@ function App() {
       ) {
         // Preparation and cancellation also save the generated text. Preserve
         // any keystrokes entered while the worker was validating the source.
-        setDraft(snapshot.tasks.find((task) => task.id === c.id)?.draft || '')
+        setDraft(chosen?.draft || '')
       }
       if (lock) setError('')
       acceptedRuns.current = savedRuns(snapshot)
@@ -363,12 +365,7 @@ function App() {
         currentId.current = snapshot.current
         if (sent) setFilter((current) => (current === '待查看' ? current : '全部'))
         else if (['quick', 'talk', 'new', 'sample'].includes(c.action)) setFilter('全部')
-        setDraft((old) =>
-          sent && old !== draft
-            ? old
-            : snapshot.tasks.find((t) => t.id === snapshot.current)?.draft || '',
-        )
-        const chosen = snapshot.tasks.find((x) => x.id === snapshot.current)
+        setDraft((old) => (sent && old !== draft ? old : chosen?.draft || ''))
         if (!sent) chooseFile(noteBook.lastFile(snapshot.current))
         setSourceView(false)
 
@@ -380,11 +377,10 @@ function App() {
       } else if (
         c.action === 'get' &&
         editRevision.current === before &&
-        snapshot.tasks.some((t) => t.id === snapshot.current && lastError(t))
+        chosen &&
+        lastError(chosen)
       ) {
-        setDraft(
-          (old) => old || snapshot.tasks.find((t) => t.id === snapshot.current)?.draft || '',
-        )
+        setDraft((old) => old || chosen.draft || '')
       }
       return snapshot
     } catch (e) {
@@ -461,7 +457,7 @@ function App() {
       window.removeEventListener('resize', update)
     }
   }, [])
-  const t = db?.tasks.find((x) => x.id === db.current),
+  const t = selectedTask(db),
     d = db?.detail,
     p = db?.projects.find((x) => x.id === t?.pid)
   const { paused, atEnd, latest, remember } = useReadingPosition(
@@ -926,7 +922,7 @@ function App() {
     if (!t && first) {
       const next = await act({ action: 'talk', firstKey: first.key, value: draft })
       if (!next || next.saveIssue || currentId.current !== next.current) return
-      const opened = next.tasks.find((x) => x.id === next.current)
+      const opened = selectedTask(next)
       if (
         !opened ||
         opened.draft !== draft ||
@@ -1257,7 +1253,7 @@ function App() {
     const reload = async () => {
       const snapshot = await window.desk.invoke({ action: 'reconnect' })
       if (!snapshot || generation !== session.current.generation) throw Error('未能载入记录')
-      const chosen = snapshot.tasks.find((task) => task.id === snapshot.current)
+      const chosen = selectedTask(snapshot)
       const text = !t && draft === snapshot.startDraft ? '' : recoveryText(t, draft, chosen)
       if (text) {
         const copy = (t?.title || '首页') + '\n\n' + text
@@ -1352,7 +1348,7 @@ function App() {
           const origin = document.activeElement
           const before = editRevision.current
           const fresh = await act({ action: 'get' })
-          const target = fresh?.tasks.find((row) => row.id === t.id)
+          const target = fresh?.current === t.id ? selectedTask(fresh) : undefined
           if (
             !fresh?.detail ||
             fresh.detail.warning ||

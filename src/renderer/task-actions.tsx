@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useState } from 'react'
 import { Archive, ArchiveRestore, MoreHorizontal, SquarePen } from 'lucide-react'
-import { taskListVersion, type Task } from '../shared'
+import { taskListVersion, type TaskIdentity } from '../shared'
 import { Rename } from './collaboration'
 import { Floating, type Act } from './pickers'
 
@@ -15,7 +15,7 @@ export function TaskEntry({
   open,
   children,
 }: {
-  task: Pick<Task, 'id' | 'title' | 'archived'>
+  task: TaskIdentity
   hint?: string
   expanded: boolean
   open: (anchor: HTMLElement, target: RowTarget) => void
@@ -71,7 +71,7 @@ export function TaskActions({
 }: {
   anchor: HTMLElement
   target: RowTarget
-  task?: Task
+  task?: TaskIdentity
   running: boolean
   saving: boolean
   act: Act

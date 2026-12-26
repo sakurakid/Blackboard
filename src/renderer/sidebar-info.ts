@@ -1,8 +1,8 @@
-import { names, type Task } from '../shared'
+import { names, type TaskListItem } from '../shared'
 import { searchText } from './project-labels'
 
 // The next explicit recipient takes precedence over the previous reply.
-export function taskAgent(task: Task) {
+export function taskAgent(task: TaskListItem) {
   const last = task.runs.at(-1)
   const compared = task.direct
     ? task.direct.kind === 'compare'
@@ -18,8 +18,8 @@ export function taskAgent(task: Task) {
 
 // Keep equal names distinct even when live filtering removes one of them.
 // Normal rows need neither a second line nor a provider badge.
-export function taskHints(tasks: readonly Task[]) {
-  const groups = new Map<string, Task[]>()
+export function taskHints(tasks: readonly TaskListItem[]) {
+  const groups = new Map<string, TaskListItem[]>()
   const hints = new Map<string, string>()
   for (const task of tasks) {
     const key = [task.pid, !!task.archived, searchText(task.title)].join('\0')
@@ -46,8 +46,8 @@ export function taskHints(tasks: readonly Task[]) {
 
 // A single ellipsis can make two long titles look identical. Reserve room for
 // their first differing word, or a late search hit. Do not measure the DOM.
-export function titleOffsets(tasks: readonly Task[], terms: readonly string[]) {
-  const groups = new Map<string, Task[]>()
+export function titleOffsets(tasks: readonly TaskListItem[], terms: readonly string[]) {
+  const groups = new Map<string, TaskListItem[]>()
   const offsets = new Map<string, number>()
   for (const t of tasks) {
     if (t.title.length <= 7) continue

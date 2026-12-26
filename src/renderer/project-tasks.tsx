@@ -8,7 +8,14 @@ import {
   MessageCircle,
   Plus,
 } from 'lucide-react'
-import { names, needsAttention, status, type Project, type Task } from '../shared'
+import {
+  names,
+  needsAttention,
+  status,
+  type Project,
+  type TaskListItem,
+  type TaskIdentity,
+} from '../shared'
 import { projectLabel, searchText } from './project-labels'
 import { taskAgent, taskHints, titleOffsets, titleCut } from './sidebar-info'
 import { attentionSummary } from './attention'
@@ -34,7 +41,7 @@ export function useTaskCommands(commands: Commands) {
 }
 
 export function useTaskList(
-  tasks: Task[] | undefined,
+  tasks: TaskListItem[] | undefined,
   folders: Project[] | undefined,
   current: string | undefined,
   warning: boolean,
@@ -62,10 +69,10 @@ export function useTaskList(
         ),
       ]),
     )
-    const blocked = (item: Task) => states.get(item.id)!.blocked
-    const inFlight = (item: Task) => states.get(item.id)!.running
-    const live = (item: Task) => inFlight(item) || blocked(item)
-    const attention = (item: Task) => needsAttention(item, states.get(item.id)!)
+    const blocked = (item: TaskListItem) => states.get(item.id)!.blocked
+    const inFlight = (item: TaskListItem) => states.get(item.id)!.running
+    const live = (item: TaskListItem) => inFlight(item) || blocked(item)
+    const attention = (item: TaskListItem) => needsAttention(item, states.get(item.id)!)
     const visibleTasks = taskRows.filter((item) => !item.archived)
     const archived = taskRows.length - visibleTasks.length
     let issues = 0
@@ -102,7 +109,7 @@ export function useTaskList(
         {
           project,
           hidden: collapsed.includes(project.id) && !fixedGroups,
-          items: [] as Task[],
+          items: [] as TaskListItem[],
           issues: 0,
           active: 0,
           unread: false,
@@ -325,7 +332,7 @@ export const ProjectTasks = memo(function ProjectTasks({
 // Full snapshots cross IPC as new objects. Only the displayed values and the
 // fields used to guard task actions should cause an unchanged row to render.
 type RowProps = ReturnType<typeof taskIndicator> &
-  Pick<Task, 'id' | 'title' | 'archived'> & {
+  TaskIdentity & {
     archivedHere: boolean
     retained: boolean
     hint: string

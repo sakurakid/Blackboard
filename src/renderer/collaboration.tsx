@@ -20,6 +20,7 @@ import {
 import {
   names,
   taskListVersion,
+  type TaskIdentity,
   providers,
   type Detail,
   type Provider,
@@ -341,7 +342,15 @@ export function Board({
   )
 }
 
-export function Rename({ task, act, close }: { task: Task; act: Act; close: () => void }) {
+export function Rename({
+  task,
+  act,
+  close,
+}: {
+  task: TaskIdentity
+  act: Act
+  close: () => void
+}) {
   const [name, setName] = useState(task.title)
   const [version] = useState(() => taskListVersion(task))
   const composing = React.useRef(false)

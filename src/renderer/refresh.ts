@@ -1,4 +1,10 @@
-import { turnRoot, type PreviewFrame, type Snapshot, type Task } from '../shared'
+import {
+  turnRoot,
+  selectedTask,
+  type PreviewFrame,
+  type Snapshot,
+  type TaskListItem,
+} from '../shared'
 
 export type SavedRuns = {
   task: string
@@ -10,7 +16,7 @@ export type SavedRuns = {
 export function savedRuns(db: Snapshot): SavedRuns | undefined {
   const revision = db.runRevision
   if (!revision || !db.detail || db.detail.customLog) return
-  const task = db.tasks.find((t) => t.id === db.current)
+  const task = selectedTask(db)
   if (task?.runs.length) return { task: task.id, revision, log: db.detail.log, runs: task.runs }
 }
 
@@ -20,13 +26,13 @@ export function savedRuns(db: Snapshot): SavedRuns | undefined {
 export function restoreRuns(db: Snapshot, prior?: SavedRuns): Snapshot | undefined {
   if (!db.reuseRuns) return db
   if (!prior || prior.task !== db.current || prior.revision !== db.runRevision) return
-  const t = db.tasks.find((row) => row.id === db.current)
+  const t = selectedTask(db)
   if (!t || t.runs.length || !db.detail || db.detail.customLog || db.detail.log) return
   const { reuseRuns, ...snapshot } = db
   return {
     ...snapshot,
     detail: { ...db.detail, log: prior.log },
-    tasks: snapshot.tasks.map((row) => (row === t ? { ...row, runs: prior.runs } : row)),
+    tasks: snapshot.tasks.map((row) => (row === t ? { ...t, runs: prior.runs } : row)),
   }
 }
 
@@ -37,6 +43,7 @@ export function applyPreview(db: Snapshot | undefined, frame: PreviewFrame) {
   const i = db.tasks.findIndex((t) => t.id === frame.task)
   if (i < 0) return db
   const task = db.tasks[i]
+  if (!('dir' in task)) return db
   const j = task.runs.findIndex((r) => r.id === frame.run)
   const run = task.runs[j]
   if (
@@ -58,7 +65,7 @@ export function applyPreview(db: Snapshot | undefined, frame: PreviewFrame) {
 
 // Stream frames can change reply text but never menu targets, unread flags,
 // titles or status. Share the accepted task array until any such data changes.
-export type WorkspaceView = { db: Snapshot; rows: Task[] }
+export type WorkspaceView = { db: Snapshot; rows: TaskListItem[] }
 export function workspaceView(db: Snapshot): WorkspaceView {
   return { db, rows: db.tasks }
 }
@@ -69,7 +76,7 @@ export function previewView(view: WorkspaceView | undefined, frame: PreviewFrame
 export function markViewRead(
   view: WorkspaceView | undefined,
   id: string,
-  version: Task['unread'],
+  version: TaskListItem['unread'],
 ) {
   const db = view?.db
   if (!db || !version || !db.tasks.some((t) => t.id === id && t.unread === version)) return view

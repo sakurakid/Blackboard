@@ -21,6 +21,7 @@ import {
   names,
   type Provider,
   type Snapshot,
+  selectedTask,
   type Command,
 } from '../shared'
 import {
@@ -207,7 +208,7 @@ export function Picker({
   canReview?: boolean
   reviewers?: Provider[]
 }) {
-  const t = db.tasks.find((t) => t.id === db.current)
+  const t = selectedTask(db)
   const [p, setP] = useState<Provider>(reviewers?.[0] || t?.provider || 'codex')
   const [page, setPage] = useState(kind)
   const [filter, search] = useState('')

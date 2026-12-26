@@ -5,6 +5,7 @@ import {
   providers,
   status,
   type Task,
+  type SidebarTask,
   type Run,
   type State,
   type Snapshot,
@@ -25,7 +26,7 @@ export function desktopSnapshot(value: Snapshot, knownRuns?: string): Snapshot {
     ...value,
     ...(reuse ? { reuseRuns: true as const, detail: { ...value.detail!, log: '' } } : {}),
     tasks: value.tasks.map((t) =>
-      t.id === value.current && t.runs.length
+      t.id === value.current && 'dir' in t && t.runs.length
         ? { ...t, runs: reuse ? [] : t.runs.map((run) => ({ ...run, context: '' })) }
         : t,
     ),
@@ -37,11 +38,11 @@ type Index = Summary & { digest?: string }
 
 function metadata(t: Task) {
   // Object spread would invoke the lazy runs getter even when it is overwritten.
-  return Object.fromEntries(
-    Object.keys(t)
-      .filter((key) => key !== 'runs')
-      .map((key) => [key, Reflect.get(t, key)]),
-  ) as Omit<Task, 'runs'>
+  const fields: Record<string, unknown> = Object.create(null)
+  for (const key of Object.keys(t)) {
+    if (key !== 'runs') fields[key] = Reflect.get(t, key)
+  }
+  return fields as Omit<Task, 'runs'>
 }
 
 function checkRuns(runs: unknown): asserts runs is Run[] {
@@ -195,27 +196,35 @@ export class History {
     }
   }
 
-  summaryView(t: Task): Task {
+  private visibleSummary(t: Task) {
     const summary = this.summary(t)
     if (t.draft.trim() || t.quote) summary.hasDraft = true
     // Keep the on-disk status for crash recovery if the file is restored.
     if (this.unreadable.has(t)) summary.status = '待核对'
-    return { ...metadata(t), runs: [], summary }
+    return summary
   }
 
-  sidebar(t: Task): Task {
-    return {
-      ...this.summaryView(t),
-      earlierWrites: undefined,
-      quote: undefined,
+  summaryView(t: Task): Task {
+    return { ...metadata(t), runs: [], summary: this.visibleSummary(t) }
+  }
+
+  sidebar(t: Task): SidebarTask {
+    // Only the selected task can expose its references, attachments, test
+    // output or pending instructions. Keep cold histories asleep.
+    const row: SidebarTask = {
+      id: t.id,
+      pid: t.pid,
+      title: t.title,
+      branch: t.branch,
+      provider: t.provider,
+      summary: this.visibleSummary(t),
       draft: '',
-      board: '',
-      events: [],
-      original: [],
-      seen: [],
-      proposal: undefined,
-      test: t.test && { ...t.test, output: '' },
+      runs: [],
     }
+    if (t.archived) row.archived = true
+    if (t.unread) row.unread = t.unread
+    if (t.direct) row.direct = { kind: t.direct.kind, providers: t.direct.providers }
+    return row
   }
 
   // A retry may follow a long pause while the user frees space. Never
@@ -269,7 +278,7 @@ export class History {
       }
       const history = { ...this.summary(t), digest }
       next.set(t, history)
-      return { ...metadata(t), history }
+      return Object.assign(metadata(t), { history })
     })
     const contents = Buffer.from(JSON.stringify({ ...db, historyVersion: 1, tasks }))
     this.attempted = hash(contents)

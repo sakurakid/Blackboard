@@ -8,7 +8,7 @@ import { savedRuns, restoreRuns } from '../src/renderer/refresh'
 import { desktopSnapshot } from '../src/main/history'
 import { Engine } from '../src/main/engine'
 import { hash } from '../src/main/workspace'
-import { status, type Run, type Task } from '../src/shared'
+import { selectedTask, status, type Run, type Task } from '../src/shared'
 
 function setup(ctx: TestContext) {
   const top = path.resolve('.local-data/checks')
@@ -100,6 +100,64 @@ test('断开副本只包含本轮可见问题、草稿与回复，不带上文�
   assert.doesNotMatch(extra, /刚打|已保存字样|整理行程|先核对/)
   assert.equal(recoveryText(saved, saved.draft, saved), '')
   assert.equal(recoveryText(saved, '新文字', saved), '草稿\n新文字')
+})
+
+test('后台只提供侧栏字段，切换与保存时仍保留完整任务、附加字段和冷历史', (ctx) => {
+  const { e, t, root, index } = setup(ctx)
+  t.runs.push(entry())
+  t.draft = '后台草稿'
+  t.ref = 'private-ref.md'
+  t.refs = [t.ref]
+  t.attachments = [{ name: 'private-image.png', src: 'preview-path' }]
+  t.test = {
+    state: '失败',
+    command: 'private-command',
+    output: 'private-history',
+    version: 'base',
+  }
+  t.direct = { kind: 'compare', providers: ['claude', 'google'], revision: 'private-revision' }
+  t.unread = 'saved-result'
+  Object.defineProperty(t, 'futureOption', {
+    value: { text: 'private-future' },
+    enumerable: true,
+  })
+  Object.defineProperty(t, '__proto__', { value: { archived: true }, enumerable: true })
+  const active = e.newTask(t.pid, '另一件事', '', '')
+  e.save()
+  const opened = new Engine(root)
+  const idle = opened.db.tasks.find((row) => row.id === t.id)!
+  const rows = opened.snapshot().tasks
+  const row = rows.find((item) => item.id === t.id)!
+  assert(lazy(idle))
+  assert.equal(row.archived, undefined)
+  assert.equal(row.title, t.title)
+  assert(!('dir' in row))
+  assert(!('test' in row))
+  assert(!('attachments' in row))
+  assert.equal(row.unread, t.unread)
+  assert.equal(row.summary?.hasDraft, true)
+  assert.equal(row.summary?.runs, 1)
+  assert.equal(status(row), '测试失败')
+  assert.deepEqual(row.direct, { kind: 'compare', providers: ['claude', 'google'] })
+  assert.doesNotMatch(JSON.stringify(row), /private-|后台草稿|preview-path|上轮答复/)
+  opened.handle({ action: 'select', id: active.id })
+  assert(lazy(idle))
+  const stored = index().tasks.find((item: Task) => item.id === t.id)
+  assert.deepEqual(stored.test, t.test)
+  assert.deepEqual(stored.futureOption, { text: 'private-future' })
+  assert(Object.hasOwn(stored, '__proto__'))
+  assert.deepEqual(stored.__proto__, { archived: true })
+  assert.equal(stored.archived, undefined)
+  opened.handle({ action: 'select', id: t.id })
+  const full = selectedTask(opened.snapshot())!
+  assert.equal(full.id, t.id)
+  assert.equal(full.draft, t.draft)
+  assert.deepEqual(full.attachments, t.attachments)
+  assert.deepEqual(full.refs, t.refs)
+  assert.deepEqual(full.direct, t.direct)
+  // On selection the saved command is checked against the actual project's test plan.
+  assert.deepEqual(full.test, { ...t.test, state: '已过期' })
+  assert.deepEqual(full.runs, t.runs)
 })
 
 test('旧索引保留逐字备份，按任务懒读，草稿和切换不触碰已有历史文件', async (ctx) => {
@@ -550,7 +608,7 @@ test('版本命中仅省去历史和自动日志，其他字段仍更新，恢�
   assert(packet.reuseRuns)
   assert.equal(packet.tasks[0].runs.length, 0)
   assert.equal(packet.detail?.log, '')
-  assert.equal(packet.tasks[0].single, true)
+  assert.equal(selectedTask(packet)?.single, true)
   assert.equal(packet.tasks[0].draft, t.draft)
   assert.equal(packet.tasks[0].unread, t.unread)
   assert(packet.detail?.context.includes(t.board))
