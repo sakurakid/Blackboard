@@ -349,7 +349,7 @@ function App() {
       if (currentId.current !== snapshot.current || sent || c.action === 'sample') {
         setUnsent('')
         currentId.current = snapshot.current
-        if (sent) setFilter((current) => (current === '待处理' ? current : '全部'))
+        if (sent) setFilter((current) => (current === '待查看' ? current : '全部'))
         else if (['quick', 'talk', 'new', 'sample'].includes(c.action)) setFilter('全部')
         setDraft((old) =>
           sent && old !== draft
@@ -774,14 +774,14 @@ function App() {
     hide()
     const selected = await act({ action: 'select', id, value: next ? 'attention' : undefined })
     if (selected?.current !== id) return
-    if (next || filter === '待处理') {
+    if (next || filter === '待查看') {
       const round =
         next && nav.restart ? refreshPass(undefined, pendingIds) : q && pass ? pass : nav.round
       setPass(visit(round, id, t?.id || ''))
     }
     if (next) {
       setLeft(true)
-      setFilter('待处理')
+      setFilter('待查看')
     }
     setQ('')
     requestAnimationFrame(() => {
@@ -961,7 +961,7 @@ function App() {
         !t ||
         searching ||
         q ||
-        !['全部', '待处理'].includes(filter) ||
+        !['全部', '待查看'].includes(filter) ||
         document.querySelector('.line-editor,.thread-find') ||
         (e.target !== input.current &&
           (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable]'))
@@ -1064,7 +1064,7 @@ function App() {
     visibleTasks,
     shown,
     activeCount,
-    pendingCount,
+    attentionCounts,
     pendingIds,
     archived,
     inFlight,
@@ -1077,7 +1077,7 @@ function App() {
     [pass, pendingIds, db?.current],
   )
   React.useLayoutEffect(() => {
-    if (filter !== '待处理') {
+    if (filter !== '待查看') {
       if (pass) setPass(undefined)
     } else if (!q && nav.round !== pass) setPass(nav.round)
   }, [filter, q, nav.round, pass])
@@ -1102,7 +1102,7 @@ function App() {
     }
     if (!nav.next) {
       setLeft(true)
-      setFilter('待处理')
+      setFilter('待查看')
       return
     }
     void choose(nav.next, true)
@@ -1168,7 +1168,7 @@ function App() {
         const tree = node.closest('.tree')
         if (tree) tree.scrollTop = 0
       }
-      if (filter === '待处理' && !searching) {
+      if (filter === '待查看' && !searching) {
         const header = node.closest('section')?.querySelector('.project')
         const tree = node.closest('.tree')
         if (
@@ -1734,16 +1734,21 @@ function App() {
                 {[
                   { name: '全部', count: undefined, title: '显示未归档任务' },
                   {
-                    name: '待处理',
-                    count: pendingCount,
-                    title: '有新结果、失败或需要确认 · F8 下一条',
+                    name: '待查看',
+                    count: attentionCounts.total,
+                    title: attentionCounts.exact + ' · F8 下一条',
+                    detail: attentionCounts.exact,
                   },
                   { name: '进行中', count: activeCount, title: '正在执行、测试或合并' },
-                ].map(({ name, count, title }) => (
+                ].map(({ name, count, title, detail }) => (
                   <button
                     key={name}
                     title={count === undefined ? title : title + ' · ' + count + ' 个任务'}
-                    aria-label={count === undefined ? name : name + ' ' + count}
+                    aria-label={
+                      count === undefined
+                        ? name
+                        : name + ' ' + count + (detail ? '，' + detail : '')
+                    }
                     aria-pressed={filter === name}
                     className={filter === name ? 'active' : ''}
                     onClick={() => setFilter(name)}
@@ -1757,10 +1762,10 @@ function App() {
               </div>
             </div>
           )}
-          {filter === '待处理' && !q && (
+          {filter === '待查看' && !q && (
             <AttentionBar
               plan={nav}
-              count={pendingCount}
+              counts={attentionCounts}
               blocked={steppingBlocked}
               advance={advance}
               reset={() => setFilter('全部')}
@@ -1778,7 +1783,7 @@ function App() {
                 无匹配任务 · 清除搜索
               </button>
             )}
-            {!shown.length && filter !== '全部' && (filter !== '待处理' || q) && (
+            {!shown.length && filter !== '全部' && (filter !== '待查看' || q) && (
               <button className="empty-list" onClick={() => setFilter('全部')}>
                 暂无{filter}任务 · 查看全部
               </button>

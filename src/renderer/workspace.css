@@ -106,6 +106,20 @@ aside .brand {
   gap: 4px;
   min-height: 29px;
 }
+.next-task .advance-slot {
+  display: flex;
+  justify-content: flex-end;
+  container: advance / inline-size;
+}
+@container advance (max-width: 81px) {
+  .next-task kbd {
+    display: none;
+  }
+}
+.next-task small,
+.next-task button {
+  white-space: nowrap;
+}
 .next-task small {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -115,7 +129,7 @@ aside .brand {
   color: var(--blue);
   font-size: 12.5px;
   min-height: 28px;
-  padding: 4px 7px;
+  padding: 4px 5px;
 }
 .next-task kbd {
   color: var(--soft);

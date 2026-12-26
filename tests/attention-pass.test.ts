@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { needsAttention, taskFlags } from '../src/shared'
-import { nextAttention, refreshPass, visit } from '../src/renderer/attention'
+import { attentionSummary, nextAttention, refreshPass, visit } from '../src/renderer/attention'
 
-test('待处理按状态识别，未读不掩盖失败，执行中和归档不入列', () => {
+test('待查看按状态识别，未读不掩盖失败，执行中和归档不入列', () => {
   for (const state of ['失败', '测试失败', '待核对', '待写入', '已中断']) {
     const flags = taskFlags(state)
     assert(needsAttention({}, flags))
@@ -18,7 +18,23 @@ test('待处理按状态识别，未读不掩盖失败，执行中和归档不�
   }
 })
 
-test('待处理固定本轮顺序，跳过消失的任务，迟到的任务接在末尾，拒绝切换不消费目标', () => {
+test('待查看区分待处理和仅未读，大数保留精确读数', () => {
+  assert.deepEqual(attentionSummary(0, 0), {
+    total: 0,
+    exact: '暂无待查看任务',
+    text: '暂无待查看任务',
+  })
+  assert.equal(attentionSummary(0, 4).text, '未读 4')
+  assert.equal(attentionSummary(2, 0).text, '待处理 2')
+  assert.equal(attentionSummary(1, 1).text, '待处理 1 · 仅未读 1')
+  assert.deepEqual(attentionSummary(101, 145), {
+    total: 246,
+    exact: '待处理 101 · 仅未读 145',
+    text: '待处理 99+ · 仅未读 99+',
+  })
+})
+
+test('待查看固定本轮顺序，跳过消失的任务，迟到的任务接在末尾，拒绝切换不消费目标', () => {
   const ids = ['issue', 'first', 'remove', 'last']
   const initial = nextAttention(undefined, ids, 'start')
   assert.equal(initial.next, 'issue')

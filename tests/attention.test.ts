@@ -140,13 +140,13 @@ test('前往待处理前复核归档、运行和已读。保存失败不切任�
   e.save()
   const select = () => e.handle({ action: 'select', id: other.id, value: 'attention' })
   other.archived = true
-  assert.throws(select, /待处理任务已变化/)
+  assert.throws(select, /待查看任务已变化/)
   delete other.archived
   e.stops.set(other.id, () => {})
-  assert.throws(select, /待处理任务已变化/)
+  assert.throws(select, /待查看任务已变化/)
   e.stops.delete(other.id)
   delete other.unread
-  assert.throws(select, /待处理任务已变化/)
+  assert.throws(select, /待查看任务已变化/)
   other.unread = 'v2'
   const lock = () => {
     const rename = fs.renameSync

@@ -11,6 +11,7 @@ import {
 import { names, needsAttention, status, type Project, type Task } from '../shared'
 import { projectLabel, searchText } from './project-labels'
 import { taskAgent, taskHints, titleOffsets, titleCut } from './sidebar-info'
+import { attentionSummary } from './attention'
 import { taskIndicator } from './task-indicator'
 import { TaskEntry, type RowTarget } from './task-actions'
 import { TaskLine } from './task-line'
@@ -67,12 +68,22 @@ export function useTaskList(
     const attention = (item: Task) => needsAttention(item, states.get(item.id)!)
     const visibleTasks = taskRows.filter((item) => !item.archived)
     const archived = taskRows.length - visibleTasks.length
-    const pendingCount = visibleTasks.filter(attention).length
-    const activeCount = visibleTasks.filter(inFlight).length
+    let issues = 0
+    let unread = 0
+    let activeCount = 0
+    for (const item of visibleTasks) {
+      const flags = states.get(item.id)!
+      if (flags.running) activeCount++
+      else if (needsAttention(item, flags)) {
+        if (flags.blocked) issues++
+        else unread++
+      }
+    }
+    const attentionCounts = attentionSummary(issues, unread)
     // Keep the selected row in place as its unread dot clears. It is no
     // longer counted, and disappears when the user moves on.
     const retained =
-      filter === '待处理' && t && t.id === selected && !t.archived && !attention(t)
+      filter === '待查看' && t && t.id === selected && !t.archived && !attention(t)
         ? t
         : undefined
     const shown =
@@ -80,7 +91,7 @@ export function useTaskList(
         ? taskRows.filter((x) => x.archived)
         : filter === '进行中'
           ? visibleTasks.filter(inFlight)
-          : filter === '待处理'
+          : filter === '待查看'
             ? visibleTasks.filter((item) => item === retained || attention(item))
             : t?.archived && !q
               ? taskRows.filter((item) => !item.archived || item === t)
@@ -123,7 +134,7 @@ export function useTaskList(
     const groups = [...projects.values()]
     const priority: string[] = []
     const replies: string[] = []
-    if (pendingCount && !q && (filter === '待处理' || filter === '全部')) {
+    if (attentionCounts.total && !q && (filter === '待查看' || filter === '全部')) {
       for (const group of groups)
         for (const item of group.items) {
           if (!attention(item)) continue
@@ -141,7 +152,7 @@ export function useTaskList(
       visibleTasks,
       shown,
       activeCount,
-      pendingCount,
+      attentionCounts,
       pendingIds: priority.concat(replies),
       retained,
       archived,

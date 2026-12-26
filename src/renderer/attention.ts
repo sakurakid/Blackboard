@@ -1,3 +1,18 @@
+// A failed task can also have unread output. Count it once as an issue and
+// keep the unread dot independent. The navigation pass has its own progress.
+export function attentionSummary(issues: number, unread: number) {
+  const total = issues + unread
+  const label = (n: number, compact: boolean) => (compact && n > 99 ? '99+' : n)
+  const describe = (compact: boolean) =>
+    [
+      issues && '待处理 ' + label(issues, compact),
+      unread && (issues ? '仅未读 ' : '未读 ') + label(unread, compact),
+    ]
+      .filter(Boolean)
+      .join(' · ') || '暂无待查看任务'
+  return { total, exact: describe(false), text: describe(true) }
+}
+
 // A pass belongs to one workspace window. Keep only identifiers so it cannot
 // retain old conversations or accidentally acknowledge a newer result.
 export type AttentionPass = {

@@ -55,7 +55,24 @@ async function run() {
   const box = p.locator('.compose textarea')
   const status = p.locator('.next-task [role=status]')
   const next = p.locator('.next-task button')
-  const pending = p.locator('.filters button').filter({ hasText: '待处理' })
+  const pending = p.locator('.filters button').filter({ hasText: '待查看' })
+  const breakdown = async (text, progress) => {
+    assert.equal(await status.innerText(), text)
+    assert.equal(await status.getAttribute('aria-label'), text + '。' + progress)
+    assert((await status.getAttribute('title')).includes(progress))
+    const fits = await status.evaluate((el) => {
+      const button = el.parentElement.querySelector('button')
+      const a = el.getBoundingClientRect(),
+        b = button.getBoundingClientRect()
+      return (
+        a.right <= b.left &&
+        a.height < 24 &&
+        el.scrollWidth <= el.clientWidth + 1 &&
+        b.right <= el.closest('aside').getBoundingClientRect().right
+      )
+    })
+    assert(fits, 'Overlapping task total: ' + text)
+  }
   const shot = (name) =>
     p.screenshot({ path: path.join(screens, 'attention-' + name + '.png'), scale: 'css' })
   const release = (name) => fs.writeFileSync(path.join(dir, name), 'go')
@@ -132,7 +149,7 @@ async function run() {
     await p.reload()
     await active('C2')
     await box.focus()
-    assert.equal(await pending.getAttribute('aria-label'), '待处理 7')
+    assert.equal(await pending.getAttribute('aria-label'), '待查看 7，待处理 2 · 仅未读 5')
     const current = async (key) => assert.equal((await state()).current, ids[key])
     for (const params of [
       { isComposing: true },
@@ -169,7 +186,8 @@ async function run() {
     await active('A1')
     assert.equal(await pending.getAttribute('aria-pressed'), 'true')
     await status.waitFor()
-    assert.equal(await status.innerText(), '本轮还剩 6 条')
+    await breakdown('待处理 2 · 仅未读 5', '本轮还剩 6 条')
+    assert(await next.locator('kbd').isVisible())
     await p.mouse.move(270, 130)
     const inView = (key) =>
       row(key).evaluate((el) => {
@@ -207,7 +225,7 @@ async function run() {
     await row('C0').waitFor()
     await current('A1')
     assert(await box.evaluate((el) => el === document.activeElement))
-    assert.equal(await status.innerText(), '本轮还剩 6 条')
+    await breakdown('待处理 3 · 仅未读 4', '本轮还剩 6 条')
     assert.equal((await state()).tasks.find((t) => t.id === late).summary.status, '失败')
     await next.click()
     await active('B2')
@@ -236,17 +254,17 @@ async function run() {
     await active('C1')
     release('D1')
     await row('A2').locator('.unread-dot').waitFor()
-    assert.equal(await status.innerText(), '本轮还剩 1 条')
+    await breakdown('待处理 3 · 仅未读 1', '本轮还剩 1 条')
     await p.keyboard.press('F8')
     await active('C0')
-    assert.equal(await status.innerText(), '已到最后一条')
+    await breakdown('待处理 3 · 仅未读 1', '已到最后一条')
     assert.match(await next.innerText(), /再看一轮/)
     await shot('end')
     const after = await state()
     assert(after.tasks.find((t) => t.id === ids.B1).summary.hasDraft)
     assert(after.tasks.find((t) => t.id === ids.A1).summary.hasDraft)
     assert(after.tasks.find((t) => t.id === ids.B0).unread)
-    assert.equal(await pending.getAttribute('aria-label'), '待处理 4')
+    assert.equal(await pending.getAttribute('aria-label'), '待查看 4，待处理 3 · 仅未读 1')
     const layout = await p.locator('.next-task').evaluate((bar) => {
       const { width } = bar.getBoundingClientRect()
       const row = bar.querySelector('button')
@@ -277,8 +295,9 @@ async function run() {
     await row('A2').getByText('当前', { exact: true }).waitFor()
     await p.keyboard.press('F8')
     await active('C0')
+    await breakdown('待处理 1', '仅当前任务')
     await archive('C0')
-    assert.equal(await status.innerText(), '暂无待处理')
+    await breakdown('暂无待查看任务', '查看全部')
     await p.keyboard.press('F8')
     await current('C0')
     await next.click()
@@ -294,6 +313,60 @@ async function run() {
     await active('C2')
     assert.equal(await p.locator('.next-task').count(), 0)
     assert.equal(fs.readdirSync(dir).filter((name) => name.endsWith('.started')).length, 9)
+    // Inflate only the final read-only view. Reuse actual sidebar summaries
+    // without creating hundreds of fake histories or starting extra models.
+    await app.evaluate(({ ipcMain }) => {
+      const original = ipcMain._invokeHandlers.get('desk')
+      ipcMain.removeHandler('desk')
+      ipcMain.handle('desk', async (e, c) => {
+        const result = await original(e, c)
+        if (c.action !== 'get' || !result?.tasks) return result
+        const source = result.tasks.find((row) => !row.archived && row.summary)
+        const rows = Array.from({ length: 246 }, (_, i) => ({
+          ...source,
+          id: 'preview-' + i,
+          title: '侧栏示例 ' + (i + 1),
+          unread: 'new',
+          summary: { ...source.summary, status: i < 101 ? '待写入' : '已回复' },
+        }))
+        return { ...result, tasks: [...result.tasks, ...rows] }
+      })
+    })
+    await p.reload()
+    await pending.waitFor()
+    assert.equal(
+      await pending.getAttribute('aria-label'),
+      '待查看 246，待处理 101 · 仅未读 145',
+    )
+    assert.equal(await pending.locator('.filter-count').innerText(), '99+')
+    await pending.click()
+    assert.equal(await status.innerText(), '待处理 99+ · 仅未读 99+')
+    assert.match(await status.getAttribute('title'), /待处理 101 · 仅未读 145/)
+    const large = await p.locator('.next-task').evaluate((bar) => {
+      const width = bar.getBoundingClientRect().width
+      const x = bar.querySelector('small')
+      const action = bar.querySelector('button')
+      const a = x.getBoundingClientRect(),
+        b = action.getBoundingClientRect()
+      return {
+        width,
+        used: bar.scrollWidth,
+        legend: a.width,
+        next: b.width,
+        fits:
+          bar.scrollWidth <= width + 1 &&
+          x.scrollWidth <= x.clientWidth + 1 &&
+          a.right <= b.left &&
+          a.height < 24 &&
+          b.right <= bar.closest('aside').getBoundingClientRect().right &&
+          Array.from(document.querySelectorAll('.filters button')).every(
+            (el) => el.scrollWidth <= el.clientWidth + 1,
+          ),
+      }
+    })
+    console.log('Attention totals with 101 unresolved and 145 unread only', large)
+    assert(large.fits, JSON.stringify(large))
+    await shot('large')
     assert.deepEqual(errors, [])
     console.log(
       'Attention: 3 projects, 9 tasks, one pass, gated interruption, late arrival, identical names, archive, empty and focus OK',

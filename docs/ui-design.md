@@ -18,7 +18,9 @@
 
 参考 [Linear 的导航调整](https://linear.app/changelog/2026-03-12-ui-refresh)、[Zed 的项目分组](https://zed.dev/docs/ai/parallel-agents)和 [Orca 用户对分组状态的反馈](https://github.com/stablyai/orca/issues/23549)，项目与自由讨论分别用文件夹和对话图标。[执行、测试和草稿](previews/windows/running.png)共用任务左侧的固定位置。未读用蓝点，失败与待核对保留文字。普通行只显示标题，[相似标题](previews/windows/task-titles.png)优先显示差异或搜索命中，完全重名时补充分支或模型。悬停可看完整信息。筛选和搜索时展开结果，结束后恢复原有折叠状态。
 
-在「全部」或「待处理」按 F8 可以[接着看下一条](previews/windows/attention.png)。入口只在「待处理」筛选下显示，和键盘走同一条路径。淡紫底是当前项，蓝点是未读，失败和中断依旧显示文字。读到末尾后，让当前行留在原处并标明「当前」，换到下一条才收起。能放下项目名和当前项时，两者一起滚入可见区域。参考 [Codex 的窗口内导航](https://learn.chatgpt.com/docs/app/commands)和 [Orca 对等待和完成状态的区分](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/model/agents-sessions.mdx)。
+「待查看」覆盖需要处理的任务和普通未读。两类同时出现时，显示「待处理 2 · 仅未读 4」。同一任务只计一次。蓝点单独保留。数量超过 99 时显示 99+，悬停可看精确数字，读屏也能读出原值。分开呈现状态与阅读进度，参考 [Linear 收件箱](https://linear.app/docs/inbox)和 [GitHub 的通知筛选](https://docs.github.com/en/subscriptions-and-notifications/reference/inbox-filters)。
+
+在「全部」或「待查看」按 F8 可以[接着看下一条](previews/windows/attention.png)。入口只在「待查看」筛选下显示，和键盘走同一条路径。淡紫底是当前项，蓝点是未读，失败和中断依旧显示文字。读到末尾后，让当前行留在原处并标明「当前」，换到下一条才收起。能放下项目名和当前项时，两者一起滚入可见区域。参考 [Codex 的窗口内导航](https://learn.chatgpt.com/docs/app/commands)和 [Orca 对等待和完成状态的区分](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/model/agents-sessions.mdx)。
 
 [右下角额度](previews/windows/quota-summary.png)借鉴 [Orca 状态栏](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/agents/usage-tracking.mdx)并排展示各家的做法。[窗口标注的反馈](https://github.com/stablyai/orca/issues/68408)指出同一百分比可能来自 5 小时或一周。这里把时段放在短横条前面，悬停可读完整含义，点开[详情](previews/windows/quota.png)按厂商查看账号、型号、各时段余量和重置时间。按 Esc 返回入口。
 
@@ -106,7 +108,7 @@ Ctrl+K 空搜索先显示相同的最近任务，输入后再用空格组合项�
 
 输入栏图层旁显示实际附带的上下文文本大小，不含当前草稿和图片。可点开核对具体内容。
 
-后台任务有新结果时，左栏标出未读点。聚焦主窗口并读到对应任务底部时清除。需要时出现「待处理」和「进行中」筛选。应用在后台时尝试发送静默系统通知，通知中不含任务标题、路径、账号或代码。点击可回到对应任务。任务菜单可归档，左栏「已归档」可恢复。
+后台任务有新结果时，左栏标出未读点。聚焦主窗口并读到对应任务底部时清除。需要时出现「待查看」和「进行中」筛选。应用在后台时尝试发送静默系统通知，通知中不含任务标题、路径、账号或代码。点击可回到对应任务。任务菜单可归档，左栏「已归档」可恢复。
 
 在「进展」中点击步骤查看详情。按住 Alt（macOS 用 Option）点击可定位原回复。正文显示 Markdown、表格、公式和支持的本地图片。代码块可单独复制。回复头只保留厂商和必要操作，账号信息留在账号与额度入口。
 

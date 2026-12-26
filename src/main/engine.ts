@@ -1414,7 +1414,7 @@ export class Engine {
         if (v === 'attention') {
           this.checkStorage('next')
           if (this.stops.has(t.id) || !needsAttention(t, taskFlags(this.taskSummary(t).status)))
-            throw Error('待处理任务已变化，请再试一次')
+            throw Error('待查看任务已变化，请再试一次')
         }
         void t.runs
         const previous = db.current
