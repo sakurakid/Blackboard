@@ -64,6 +64,21 @@
   padding-block: 4px;
   margin: 2px 0;
 }
+.review-panel .caption .add-notes {
+  flex: none;
+  margin-block: -3px;
+  color: var(--accent);
+  background: var(--selected);
+  padding: 3px 7px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  border-radius: 6px;
+}
+.review-panel .caption .add-notes:hover:not(:disabled) {
+  background: #383244;
+  color: #e0d6ff;
+}
 .change-list {
   flex: none;
   max-height: clamp(108px, 22vh, 216px);

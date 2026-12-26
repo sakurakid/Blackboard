@@ -114,12 +114,13 @@ export const ChangeList = React.memo(function ChangeList({
   )
 })
 
-type Append = (instruction: string, unchanged: () => boolean) => Promise<string>
+export type Append = (notes: readonly Note[], unchanged: () => boolean) => Promise<string>
 type Props = {
   diff: string
   omitted?: boolean
   file?: string
   append?: Append
+  multiple?: boolean
   book?: ReviewNotes
   task?: string
   version?: string
@@ -141,8 +142,42 @@ export function Diff({ append, ...props }: Props) {
     <DiffLines
       key={append ? 'editable' : 'readonly'}
       {...props}
+      saved={props.task && props.file ? props.book?.find(props.task, props.file) : undefined}
       append={append ? appendCurrent : undefined}
     />
+  )
+}
+
+export function AddNotes({
+  notes,
+  append,
+  notify,
+}: {
+  notes: readonly Note[]
+  append: Append
+  notify: (message: string) => void
+}) {
+  const [checking, setChecking] = useState(false)
+  return (
+    <button
+      className="add-notes"
+      aria-label={'将 ' + notes.length + ' 条批注加入草稿'}
+      title="按文件顺序追加到当前草稿，保留旧批注，不会发送"
+      disabled={checking}
+      onClick={async (e) => {
+        const button = e.currentTarget
+        if (checking) return
+        setChecking(true)
+        try {
+          const message = await append(notes, () => button.isConnected)
+          if (message) notify(message)
+        } finally {
+          setChecking(false)
+        }
+      }}
+    >
+      {checking ? '核对中…' : notes.length + ' 条批注加入草稿'}
+    </button>
   )
 }
 
@@ -191,6 +226,7 @@ export function OlderNotes({ notes, book }: { notes: readonly Note[]; book: Revi
 
 function LineEditor({
   note,
+  multiple,
   book,
   append,
   input,
@@ -199,6 +235,7 @@ function LineEditor({
   close,
 }: {
   note: Note
+  multiple?: boolean
   book: ReviewNotes
   append: Append
   input: React.RefObject<HTMLTextAreaElement | null>
@@ -206,7 +243,7 @@ function LineEditor({
   setError: (message: string) => void
   close: () => void
 }) {
-  const { line, file } = note
+  const { line } = note
   const [text, setText] = useState(() => book.read(note))
   React.useLayoutEffect(() => {
     input.current
@@ -230,17 +267,8 @@ function LineEditor({
       book.read(note) === text
     setChecking(true)
     try {
-      const message = await append(
-        '请修改 ' +
-          file +
-          ':' +
-          line.number +
-          (line.label.startsWith('旧版') ? '（旧版已删除行）' : '') +
-          '，' +
-          text.trim(),
-        unchanged,
-      )
-      if (!message) discard()
+      const message = await append([note], unchanged)
+      if (!message) close()
       else if (unchanged()) setError(message)
     } finally {
       setChecking(false)
@@ -291,7 +319,7 @@ function LineEditor({
           {error || '关窗前请加入草稿 · 不会发送'}
         </small>
         <button className="primary" disabled={!text.trim() || checking} onClick={add}>
-          {checking ? '核对中…' : '加入草稿'}
+          {checking ? '核对中…' : multiple ? '本条加入草稿' : '加入草稿'}
         </button>
       </div>
     </section>
@@ -303,11 +331,12 @@ const DiffLines = React.memo(function DiffLines({
   omitted,
   file,
   append,
+  multiple,
   book,
   task,
   version,
-}: Props) {
-  const saved = task && file ? book?.find(task, file) : undefined
+  saved,
+}: Props & { saved?: Note }) {
   const restore = saved?.version === version ? saved : undefined
   const [note, setNote] = useState<Note | undefined>(() => (append ? restore : undefined))
   const line = note?.line
@@ -317,6 +346,11 @@ const DiffLines = React.memo(function DiffLines({
     setNote(undefined)
     setError('')
   }
+  // An external batch can consume this editor while it is open. A user
+  // clearing the field, however, should be able to keep typing on this line.
+  React.useLayoutEffect(() => {
+    if (!saved && input.current?.value.trim()) close()
+  }, [saved])
   function open(target: Line) {
     if (!book || !task || !file || !version) return
     const pending = book.find(task, file)
@@ -421,6 +455,7 @@ const DiffLines = React.memo(function DiffLines({
                 <LineEditor
                   input={input}
                   note={note}
+                  multiple={multiple}
                   book={book}
                   append={append}
                   error={error}

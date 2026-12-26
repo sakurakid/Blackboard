@@ -1,6 +1,12 @@
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
-import { noteLength, noteLimit, ReviewNotes, type Note } from '../src/renderer/review-notes'
+import {
+  groupNotes,
+  noteLength,
+  noteLimit,
+  ReviewNotes,
+  type Note,
+} from '../src/renderer/review-notes'
 
 const make = (task = 'a', file = 'src/hello.ts', version = 'v1'): Note => ({
   task,
@@ -73,4 +79,63 @@ test('满额时保留全部已有意见，允许继续编辑或主动释放位�
   assert(book.write(another, '新批注'))
   assert.equal(book.read(notes[0]), '续写')
   assert.equal(book.snapshot().length, noteLimit)
+})
+
+test('批注按文件顺序整理，保留删除行和多行内容，改名、改版和不可核对的条目留在原处', () => {
+  const book = new ReviewNotes()
+  const a = make(),
+    b = make('a', 'test/hello.ts')
+  b.line = { index: 5, label: '第 3 行', number: 3 }
+  const changed = make('a', '更新.md')
+  const renamed = make('a', '旧名.md')
+  const missing = make('a', '找不到.ts')
+  const other = make('b')
+  for (const note of [b, changed, a, renamed, missing, other]) assert(book.write(note, '保留'))
+  book.write(b, '  第一行\n第二行 ')
+  book.write(a, '兼容旧版')
+  const files = [a, b, changed, renamed, missing].map((note) => ({
+    path: note === renamed ? '新名.md' : note.file,
+    key: note === changed ? 'v2' : 'v1',
+    kind: note === missing ? ('?' as const) : ('M' as const),
+  }))
+  const { ready, old } = groupNotes(
+    book.snapshot().filter((n) => n.task === 'a'),
+    files,
+  )
+  assert.deepEqual(ready, [a, b])
+  assert.deepEqual(old, [changed, renamed, missing])
+  const prepared = book.capture('a', ready)!
+  assert.equal(
+    prepared.instruction,
+    '请修改 src/hello.ts:11（旧版已删除行），兼容旧版\n请修改 test/hello.ts:3，第一行\n第二行',
+  )
+  assert(prepared.current())
+  assert.equal(book.capture('a', [a, other]), undefined)
+  let updates = 0
+  book.subscribe(() => updates++)
+  book.discard(...ready)
+  assert.equal(updates, 1)
+  assert(!prepared.current())
+  assert.equal(book.read(other), '保留')
+  for (const note of old) assert.equal(book.read(note), '保留')
+  assert(!book.capture('a', ready))
+})
+
+test('核对批注期间即使编辑后改回原文也需用户再确认，输入不会重绘文件列表', () => {
+  const book = new ReviewNotes()
+  const a = make(),
+    b = make('a', 'test.ts')
+  book.write(a, '原文')
+  book.write(b, '下一条')
+  const snapshot = book.snapshot()
+  const saved = book.capture('a', snapshot)!
+  book.write(b, '用户正在输入')
+  book.write(b, '下一条')
+  assert(!saved.current())
+  assert.equal(book.snapshot(), snapshot)
+  const next = book.capture('a', snapshot)!
+  assert(next.current())
+  book.discard(a)
+  assert(!next.current())
+  assert.equal(book.read(b), '下一条')
 })

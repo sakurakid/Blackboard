@@ -163,7 +163,43 @@ async function checkFiles(app, p, task) {
   await marked(true).waitFor()
   await count(1)
   await shot('review-mark')
+  const batch = p.locator('.add-notes')
+  const activeY = (await list.boundingBox()).y
   await file('74').click()
+  await line.click()
+  await note.fill('同名文件的第二条意见')
+  await batch.waitFor()
+  const local = preview.getByRole('button', { name: '本条加入草稿', exact: true })
+  await local.waitFor()
+  assert(
+    await local.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth + 1 &&
+        el.parentElement.scrollWidth <= el.parentElement.clientWidth + 1,
+    ),
+  )
+  const caption = await batch.evaluate((el) => {
+    const row = el.closest('.caption')
+    const rect = el.getBoundingClientRect()
+    return {
+      top: rect.top,
+      height: rect.height,
+      width: rect.width,
+      overflow: row.scrollWidth - row.clientWidth,
+      clipped: el.scrollWidth - el.clientWidth,
+      label: el.innerText,
+      reviewed: row.querySelector('.review-count')?.textContent,
+    }
+  })
+  assert.equal(caption.reviewed, '已看 1')
+  assert(caption.overflow <= 1 && caption.clipped <= 1 && caption.height >= 24)
+  assert(Math.abs((await list.boundingBox()).y - activeY) < 1, '批注按钮不能挤动文件列表')
+  await shot('review-collect-small')
+  console.log('Compact batch action', JSON.stringify(caption))
+  await preview.getByTitle('取消批注').click()
+  await batch.waitFor({ state: 'detached' })
+  assert(Math.abs((await list.boundingBox()).y - activeY) < 1)
+
   assert.equal(await note.count(), 0)
   await file('73').click()
   assert.equal(await note.inputValue(), '这一条属于第 73 份文件')

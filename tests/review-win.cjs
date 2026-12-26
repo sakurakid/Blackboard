@@ -321,11 +321,15 @@ async function run() {
     await added.first().waitFor()
     await file(other).locator('.file-note-dot').waitFor()
     assert.equal(await note.inputValue(), '最近编辑的第二份文件')
-    await discard()
-    await file(primary).click()
-    assert.equal(await note.inputValue(), '旧任务的批注')
-    assert.equal(await box.inputValue(), done)
-    await discard()
+    await require('./review-collect.cjs').collect({
+      p,
+      task: t,
+      primary,
+      other,
+      original: done,
+      shot,
+      state,
+    })
     await box.fill('a'.repeat(39999))
     await added.nth(2).click()
     await note.fill('太长时保留全部内容')

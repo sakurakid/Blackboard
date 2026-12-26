@@ -24,8 +24,17 @@ import {
   type SavedRuns,
 } from './refresh'
 import { Mark, ProjectGreeting, Starters, Welcome } from './start'
-import { Diff, FileLabel, ChangeList, ChangeKind, FileNote, OlderNotes } from './review'
-import { ReviewNotes } from './review-notes'
+import {
+  Diff,
+  FileLabel,
+  ChangeList,
+  ChangeKind,
+  FileNote,
+  OlderNotes,
+  AddNotes,
+  type Append,
+} from './review'
+import { ReviewNotes, groupNotes, matchesNote } from './review-notes'
 import { editPermission } from '../intent'
 import { OutputLink } from './outputs'
 import { partnerProblem } from '../partner'
@@ -702,8 +711,9 @@ function App() {
     () => allNotes.filter((note) => note.task === t?.id),
     [allNotes, t?.id],
   )
-  const olderNotes = taskNotes.filter(
-    (note) => !files.some((file) => file.path === note.file && file.key === note.version),
+  const { ready: readyNotes, old: olderNotes } = React.useMemo(
+    () => groupNotes(taskNotes, files),
+    [taskNotes, files],
   )
   const staleNote = olderNotes.some((note) => note.file === f?.path)
   const idx = files.indexOf(f)
@@ -913,7 +923,7 @@ function App() {
       generation !== session.current.generation ||
       !editingCurrentTask()
     )
-      return
+      return false
     editRevision.current++
     if (unsent) setUnsent('')
     setDraft(value)
@@ -922,6 +932,7 @@ function App() {
       .catch((e) => {
         if (generation === session.current.generation) setError(e.message)
       })
+    return true
   }
   async function pin(id: string) {
     const updated = await action('pinAnswer', id)
@@ -1031,7 +1042,7 @@ function App() {
     return () => window.removeEventListener('keydown', key)
   }, [])
   const warning = error && (
-    <div className="error row">
+    <div className="error row" role="alert">
       <span className="grow">{error}</span>
       <button aria-label="关闭提示" onClick={() => setError('')}>
         <X />
@@ -1271,6 +1282,59 @@ function App() {
     setUndoRequest({ task: t.id, id: t.undo.id, file })
     setPop({ el: e.currentTarget, kind: 'undo' })
   }
+  const appendNotes: Append | undefined =
+    t && !mergedView && !running && !t.closed && !t.proposal && !d?.warning && !db.saveIssue
+      ? async (notes, unchanged) => {
+          if (pending.current) return '请稍后再试'
+          const captured = noteBook.capture(t.id, notes)
+          if (!captured) return '批注已变化，请核对后重试'
+          const next =
+            draft + (draft && !draft.endsWith('\n') ? '\n' : '') + captured.instruction
+          if (next.length > 40000) return '草稿过长，请先缩短内容'
+          // A file can change in another editor after the last refresh.
+          // Check the whole selection in one snapshot before moving any text.
+          const origin = document.activeElement
+          const before = editRevision.current
+          const fresh = await act({ action: 'get' })
+          const target = fresh?.tasks.find((row) => row.id === t.id)
+          if (
+            !fresh?.detail ||
+            fresh.detail.warning ||
+            fresh.saveIssue ||
+            !target ||
+            target.closed ||
+            target.proposal ||
+            merging(target) ||
+            target.test?.state === '测试中' ||
+            target.runs.some((item) => item.state === '执行中')
+          )
+            return '无法核对文件，请刷新后再试'
+          const changes = fresh.detail.changes.length
+            ? fresh.detail.changes
+            : fresh.detail.committed
+          if (!notes.every((note) => changes?.some((file) => matchesNote(note, file))))
+            return '文件已变化，未加入草稿。请核对旧批注'
+          if (
+            pending.current ||
+            currentId.current !== t.id ||
+            fresh.current !== t.id ||
+            editRevision.current !== before ||
+            draft !== target.draft ||
+            input.current?.value !== draft.replace(/\r\n?/g, '\n') ||
+            !captured.current() ||
+            !unchanged()
+          )
+            return '草稿或任务已变化，请核对后重试'
+          if (!updateDraft(next)) return '草稿或任务已变化，请核对后重试'
+          noteBook.discard(...notes)
+          if (notes.length > 1) {
+            setError('')
+            if (document.activeElement === origin || document.activeElement === document.body)
+              input.current?.focus({ preventScroll: true })
+          }
+          return ''
+        }
+      : undefined
   const review = f && (
     <Diff
       key={t?.id + ':' + mergedView + ':' + f.key}
@@ -1280,52 +1344,8 @@ function App() {
       book={noteBook}
       task={t?.id}
       version={f.key}
-      append={
-        t &&
-        !mergedView &&
-        !staleNote &&
-        !running &&
-        !t.closed &&
-        !t.proposal &&
-        f.kind !== '?' &&
-        !d?.warning
-          ? async (instruction, unchanged) => {
-              const next = draft + (draft && !draft.endsWith('\n') ? '\n' : '') + instruction
-              if (next.length > 40000) return '草稿过长，请先缩短内容'
-              if (pending.current) return '请稍后再试'
-              // A local editor may have changed the file since the last
-              // refresh. Check only on explicit append, never while typing.
-              const before = editRevision.current
-              const fresh = await act({ action: 'get' })
-              const target = fresh?.tasks.find((row) => row.id === t.id)
-              if (
-                !fresh?.detail ||
-                fresh.detail.warning ||
-                !target ||
-                target.closed ||
-                target.proposal
-              )
-                return '无法核对文件，请刷新后再试'
-              const changes = fresh.detail.changes.length
-                ? fresh.detail.changes
-                : fresh.detail.committed
-              if (!changes?.some((row) => row.path === f.path && row.key === f.key))
-                return '文件已变化，请刷新后核对旧批注'
-              if (
-                pending.current ||
-                currentId.current !== t.id ||
-                fresh.current !== t.id ||
-                editRevision.current !== before ||
-                draft !== target.draft ||
-                input.current?.value !== draft ||
-                !unchanged()
-              )
-                return '草稿或任务已变化，请核对后重试'
-              updateDraft(next)
-              return ''
-            }
-          : undefined
-      }
+      multiple={readyNotes.length >= 2}
+      append={!staleNote && f.kind !== '?' ? appendNotes : undefined}
     />
   )
   const changes = (
@@ -2553,6 +2573,20 @@ function App() {
                       <Undo2 />
                       撤回本轮
                     </button>
+                  )}
+                  {appendNotes && readyNotes.length >= 2 && (
+                    <AddNotes
+                      key={t.id}
+                      notes={readyNotes}
+                      append={appendNotes}
+                      notify={(message) => {
+                        if (
+                          currentId.current === t.id &&
+                          generation === session.current.generation
+                        )
+                          setError(message)
+                      }}
+                    />
                   )}
                 </div>
                 {d.warning && <p className="gold">{d.warning}</p>}
