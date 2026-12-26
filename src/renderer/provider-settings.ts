@@ -1,4 +1,22 @@
-import type { Profile, Provider, Tool } from '../shared'
+import type { Profile, Provider, Snapshot, Tool } from '../shared'
+
+export function current(db: Pick<Snapshot, 'tools'>, p: Provider) {
+  const tool = db.tools[p]
+  return tool.profiles.find((a) => a.name === tool.account)!
+}
+
+// Use the same local evidence in the status bar and recipient picker. The CLI
+// catalog cannot guarantee permission for any particular request.
+export function available(db: Pick<Snapshot, 'tools'>, p: Provider) {
+  const tool = db.tools[p]
+  const profile = current(db, p)
+  return (
+    !!tool.version &&
+    !!profile &&
+    !profile.info?.signedOut &&
+    (p !== 'google' || !!tool.catalog?.length)
+  )
+}
 
 // A path or a CLI version alone says nothing about the account. Only use
 // information already returned by the existing discovery and account reads.

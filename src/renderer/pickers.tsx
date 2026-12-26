@@ -25,23 +25,19 @@ import {
   type Provider,
   type Profile,
   type Snapshot,
-  type Task,
   type Command,
 } from '../shared'
 import codex from './codex.svg'
 import claude from './claude.svg'
 import agy from './antigravity.svg'
-import { freshQuota, quotaTarget } from './sidebar-info'
-import { active, providerStatus } from './provider-settings'
+import { quotaEntries, quotaName, quotaModels } from './quota-info'
+import { active, current, providerStatus } from './provider-settings'
 import { activeChoice, modelChoices, moveChoice, namedProvider } from './model-choices'
 import './model-picker.css'
 export type Act = (c: Command) => Promise<Snapshot | undefined>
-export { providers }
+export { providers, current }
 export function Logo({ p }: { p: Provider }) {
   return <img width={16} height={16} src={{ codex, claude, google: agy }[p]} alt={names[p]} />
-}
-export function current(db: Snapshot, p: Provider) {
-  return db.tools[p].profiles.find((a) => a.name === db.tools[p].account)!
 }
 export function accountName(a: Profile, compact = false) {
   if (!a.native) return a.name
@@ -81,41 +77,78 @@ function Bar({ pct }: { pct: string }) {
     </span>
   )
 }
-export function Usage({ db, task }: { db: Snapshot; task?: Task }) {
-  const { providers: targets, account: frozen } = quotaTarget(task)
-  const count = targets.length
-  const provider = count === 1 ? targets[0] : undefined
-  const account =
-    provider && db.tools[provider].version && (!frozen || frozen === db.tools[provider].account)
-      ? current(db, provider)
-      : undefined
-  const pct = account && freshQuota(account)
+export function Usage({
+  db,
+  open,
+  toggle,
+}: {
+  db: Snapshot
+  open: boolean
+  toggle: React.MouseEventHandler<HTMLButtonElement>
+}) {
+  const entries = quotaEntries(db)
+  const info = entries.map((entry) => entry.name + ' ' + entry.description)
   return (
-    <>
-      {provider && pct !== undefined ? (
-        <>
-          <svg
-            className={'quota-ring' + (pct <= 20 ? ' low' : '')}
-            viewBox="0 0 20 20"
-            aria-hidden="true"
+    <button
+      title="账号与剩余额度"
+      aria-label={['账号与剩余额度', ...info].join('，')}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      className="quota-entry"
+      onClick={toggle}
+    >
+      {!entries.length && <Gauge />}
+      <span className="quota-caption">{entries.length ? '剩余' : '模型与额度'}</span>
+      {entries.map(({ provider, name, value, window, source, description }) => {
+        const low = value !== undefined && value <= 20
+        return (
+          <span
+            key={provider}
+            className="quota-item"
+            data-provider={provider}
+            title={name + ' · ' + description}
           >
-            <circle cx="10" cy="10" r="7.5" />
-            <circle cx="10" cy="10" r="7.5" pathLength="100" strokeDasharray={pct + ' 100'} />
-          </svg>
-          <span>{names[provider]}</span>
-          <span className={'quota-value' + (pct <= 20 ? ' low' : '')}>
-            {account?.manual ? '记录' : '剩余'} {pct}%
+            <span aria-hidden="true">
+              <Logo p={provider} />
+            </span>
+            <span className="quota-name">{name}</span>
+            {source && <span className="quota-source">{source}</span>}
+            {value !== undefined && (
+              <>
+                <span className="quota-window">{window}</span>
+                <span className={'quota-track' + (low ? ' low' : '')} aria-hidden="true">
+                  <i style={{ width: value + '%' }} />
+                </span>
+                <span className={'quota-value' + (low ? ' low' : '')}>
+                  {low && (
+                    <span aria-label="额度偏低" role="img">
+                      !
+                    </span>
+                  )}
+                  {value}%
+                </span>
+              </>
+            )}
           </span>
-        </>
-      ) : (
-        <>
-          <Gauge className="quota-symbol" />
-          <span>模型与额度</span>
-          {count > 1 && <small>{count} 家</small>}
-        </>
-      )}
+        )
+      })}
       <ChevronUp className="quota-toggle" />
-    </>
+    </button>
+  )
+}
+
+function Catalog({ names }: { names: string[] }) {
+  if (!names.length) return null
+  const labels = names.join(' · ')
+  return (
+    <details className="quota-models">
+      <summary>
+        <ChevronRight />
+        <span>{names.length} 个型号</span>
+        <span className="ellipsis">{labels}</span>
+      </summary>
+      <p>{labels}</p>
+    </details>
   )
 }
 function Meters({ account: a }: { account: Profile }) {
@@ -153,9 +186,9 @@ function Meters({ account: a }: { account: Profile }) {
           </span>
         </div>
       ))}
-      {!a.native && (
+      {!a.info?.cached && (!a.native || (a.updated && Date.now() - a.updated >= 300000)) && (
         <small>
-          {a.manual ? '手动记录' : 'CLI 返回'} ·{' '}
+          {a.manual && !a.info?.windows.length ? '手动记录' : '上次读取'} ·{' '}
           {new Date(a.updated!).toLocaleTimeString('zh-CN')}
         </small>
       )}
@@ -196,10 +229,11 @@ export function Floating({
           10,
           Math.min(
             innerWidth - panel.offsetWidth - 10,
-            anchor.matches('main header button') ? r.right - panel.offsetWidth : r.left,
+            anchor.matches('main header button, .quota-entry')
+              ? r.right - panel.offsetWidth
+              : r.left,
           ),
         ) + 'px'
-      if (anchor.closest('aside .usage')) panel.style.left = '12px'
       panel.style.top = (up ? r.top - panel.offsetHeight - 8 : r.bottom + 8) + 'px'
     }
     const observer = new ResizeObserver(update)
@@ -255,7 +289,7 @@ export function Floating({
     <div
       className="float"
       role={menuLabel ? 'menu' : 'dialog'}
-      aria-label={menuLabel}
+      aria-label={menuLabel ?? (anchor.matches('.quota-entry') ? '账号与剩余额度' : undefined)}
       ref={ref}
     >
       {children}
@@ -403,14 +437,12 @@ export function Picker({
                 ) : (
                   <Logo p={k} />
                 )}
-                <b>{k === 'google' ? 'Google' : names[k]}</b>
+                <b>{quotaName(k)}</b>
                 <small className="grow ellipsis">
-                  {k === 'google' ? 'Gemini' : acct.info?.plan}
+                  {k === 'google' ? 'Antigravity' : acct.info?.plan}
                 </small>
                 {k === 'google' ? (
-                  <span className="account-id ellipsis">
-                    {acct.info?.identity || 'Antigravity'}
-                  </span>
+                  <span className="account-id ellipsis">{acct.info?.identity}</span>
                 ) : (
                   <button className="account-id" title="选择账号" onClick={() => accounts(k)}>
                     <span className="ellipsis">{accountName(acct)}</span>
@@ -418,6 +450,9 @@ export function Picker({
                   </button>
                 )}
               </div>
+              {!!db.tools[k].version && !acct.info?.signedOut && (
+                <Catalog names={quotaModels(db.tools[k])} />
+              )}
               {!db.tools[k].version && !acct.manual ? (
                 <p className="muted">{db.tools[k].path ? 'CLI 检测失败' : '未找到本机 CLI'}</p>
               ) : acct.native && !acct.info && !db.refreshing ? (
@@ -431,7 +466,7 @@ export function Picker({
           )
         })}
         <div className="row border">
-          <small className="grow">底栏显示当前模型的最低余量</small>
+          <small className="grow">底栏显示各家最低剩余比例</small>
           <button onClick={() => settings()}>额度设置</button>
         </div>
       </div>

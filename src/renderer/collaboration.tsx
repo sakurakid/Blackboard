@@ -20,17 +20,11 @@ import {
   type Snapshot,
   type Task,
 } from '../shared'
-import { current, Floating, Logo, type Act } from './pickers'
+import { available } from './provider-settings'
+import { Floating, Logo, type Act } from './pickers'
 import { taskAgent } from './sidebar-info'
 import { Rich } from './outputs'
 import './collaboration.css'
-
-function available(db: Snapshot, p: Provider) {
-  const tool = db.tools[p]
-  return (
-    !!tool.version && !current(db, p)?.info?.signedOut && (p !== 'google' || !!tool.catalog?.length)
-  )
-}
 
 export function shortcuts(db: Snapshot, task: Task) {
   const choices = providers.filter(

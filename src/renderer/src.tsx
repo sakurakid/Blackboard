@@ -1529,42 +1529,11 @@ function App() {
               已归档 <span>{archived}</span>
             </button>
           )}
-          <div className="usage row">
-            <button
-              title="账号与剩余额度"
-              aria-haspopup="dialog"
-              aria-expanded={pop?.kind === 'usage'}
-              className="quota-entry grow"
-              onClick={picker('usage')}
-            >
-              <Usage db={db} task={t} />
-            </button>
-            <button
-              className="sidebar-settings"
-              title="设置"
-              aria-label="设置"
-              onClick={() => show('prefs')}
-            >
-              <Settings />
-            </button>
-          </div>
         </aside>
       )}
       <main className={starting ? 'starting' : undefined}>
         {home ? (
-          <header className="home-head row">
-            {brand}
-            <div className="usage row">
-              <button title="账号与剩余额度" onClick={picker('usage')}>
-                <Layers />
-                模型与额度
-              </button>
-              <button title="设置" onClick={() => show('prefs')}>
-                <Settings2 />
-                设置
-              </button>
-            </div>
-          </header>
+          <header className="home-head row">{brand}</header>
         ) : (
           <header className="row">
             {!left && (
@@ -2260,6 +2229,13 @@ function App() {
           </div>
         </section>
       )}
+      <footer className="usage row">
+        <button title="设置" onClick={() => show('prefs')}>
+          <Settings />
+          设置
+        </button>
+        <Usage db={db} open={pop?.kind === 'usage'} toggle={picker('usage')} />
+      </footer>
       {pop?.row && (
         <TaskActions
           key={pop.row.id}

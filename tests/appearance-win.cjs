@@ -47,7 +47,9 @@ function inspect(selectors) {
     return [selector, (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)]
   })
   const controls = Array.from(
-    document.querySelectorAll('main button,aside button, .foot select,.preferences button'),
+    document.querySelectorAll(
+      'main button,aside button, footer button, .foot select,.preferences button',
+    ),
   ).filter((el) => !el.disabled && el.checkVisibility() && el.getClientRects().length)
   const bounds = controls.map((el) => el.getBoundingClientRect())
   const bad = controls
@@ -64,7 +66,7 @@ function inspect(selectors) {
     .map((el) => el.title || el.textContent)
   const overflow = Array.from(
     document.querySelectorAll(
-      '.tools,.foot,.box,.usage,.home-head,.starters,.project,.tab,.find,.sidebar-actions,.filters .seg,.task,.preferences,.preferences [role=tabpanel]',
+      '.tools,.foot,.box,.usage,.quota-entry,.home-head,.starters,.project,.tab,.find,.sidebar-actions,.filters .seg,.task,.preferences,.preferences [role=tabpanel]',
     ),
   )
     .filter((el) => el.scrollWidth > el.clientWidth + 1)

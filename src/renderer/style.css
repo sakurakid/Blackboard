@@ -203,6 +203,9 @@ pre,
   }
 }
 .app {
+  --status-height: 34px;
+  position: relative;
+  padding-bottom: var(--status-height);
   display: flex;
   height: 100vh;
   overflow: hidden;
@@ -269,11 +272,6 @@ header b {
 header small svg.lucide {
   width: 13px;
   height: 13px;
-}
-.usage {
-  border-top: 1px solid var(--line);
-  padding: 6px 8px;
-  gap: 2px;
 }
 .rail {
   height: 6px;
@@ -955,6 +953,9 @@ details form {
 .account-overview .rail i {
   background: var(--accent);
 }
+.account-overview [data-provider='google'] .rail i {
+  background: var(--blue);
+}
 .account-overview .meter {
   grid-template-columns: 48px 1fr 36px 114px;
   color: var(--dim);
@@ -998,6 +999,20 @@ details form {
 .account-overview .account-id svg {
   width: 13px;
   height: 13px;
+}
+@media (max-height: 580px) {
+  .account-overview {
+    padding-block: 8px;
+  }
+  .account-overview .panel-head {
+    margin-bottom: 5px;
+  }
+  .account-overview > section {
+    padding-block: 7px;
+  }
+  .account-overview .meter {
+    margin: 5px 0;
+  }
 }
 .login-note {
   padding: 2px 8px 6px;

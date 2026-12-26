@@ -1,5 +1,4 @@
-import { names, type Profile, type Task } from '../shared'
-import { active } from './provider-settings'
+import { names, type Task } from '../shared'
 import { searchText } from './project-labels'
 
 // The next explicit recipient takes precedence over the previous reply.
@@ -43,45 +42,4 @@ export function taskHints(tasks: readonly Task[]) {
     }
   }
   return hints
-}
-
-// The composer clears its recipient list on send. Use the frozen plan while
-// its steps run, even if only one of several providers is still responding.
-export function quotaTarget(task?: Task) {
-  const running = task?.runs.find((r) => r.state === '执行中')
-  if (!running) return { providers: task?.direct?.providers ?? (task ? [task.provider] : []) }
-  const plan = running.dispatch
-  const providers = plan?.direct?.providers ?? [
-    ...new Set([
-      running.provider,
-      ...(plan?.steps.map((step) => step.provider) ?? []),
-      ...(plan?.planner ? [plan.planner.provider] : []),
-    ]),
-  ]
-  return { providers, account: running.account }
-}
-
-// The footer must never present stale, unavailable or cached data as live.
-// The detailed panel still explains where a cached/manual reading came from.
-export function freshQuota(account: Profile, now = Date.now()) {
-  const { info, updated } = account
-  if (
-    !updated ||
-    updated > now ||
-    now - updated >= 300000 ||
-    info?.signedOut ||
-    info?.cached ||
-    info?.relay ||
-    (account.native && !info)
-  )
-    return
-  const windows = active(account, now)
-  if (
-    !windows.length ||
-    windows.some(
-      ({ remaining }) => !Number.isFinite(remaining) || remaining < 0 || remaining > 100,
-    )
-  )
-    return
-  return Math.min(...windows.map((w) => w.remaining))
 }

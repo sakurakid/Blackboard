@@ -56,9 +56,13 @@ const { _electron } = require('playwright-core'),
         await p.locator('img').evaluateAll((imgs) => imgs.every((i) => i.naturalWidth > 0)),
         'broken logo',
       )
-      const quotaEntry = p.locator('aside .quota-entry')
-      assert.equal(await quotaEntry.innerText(), '模型与额度')
-      assert.equal(await quotaEntry.locator('img,.quota-ring').count(), 0)
+      const quotaEntry = p.locator('footer .quota-entry')
+      assert.deepEqual(await quotaEntry.locator('.quota-name').allTextContents(), [
+        'Codex',
+        'Claude',
+      ])
+      assert.equal(await quotaEntry.locator('.quota-value').count(), 0)
+      assert.equal(await quotaEntry.locator('.quota-source').first().innerText(), '未知')
       await title('账号与剩余额度')
       assert.equal(await quotaEntry.getAttribute('aria-expanded'), 'true')
       await shot('usage')
@@ -80,12 +84,11 @@ const { _electron } = require('playwright-core'),
       }
       await click('保存记录')
       await p.locator('dialog details[open]').first().waitFor({ state: 'hidden' })
-      await quotaEntry.locator('.quota-value').filter({ hasText: '记录 46%' }).waitFor()
+      await quotaEntry.locator('.quota-value').filter({ hasText: '46%' }).waitFor()
+      assert.equal(await quotaEntry.locator('.quota-window').innerText(), '5h')
       assert.equal(
-        await quotaEntry
-          .locator('.quota-ring circle:last-child')
-          .getAttribute('stroke-dasharray'),
-        '46 100',
+        await quotaEntry.locator('[data-provider=codex] .quota-source').innerText(),
+        '记录',
       )
       await p.keyboard.press('Escape')
       await title('账号与剩余额度')
@@ -100,7 +103,12 @@ const { _electron } = require('playwright-core'),
       await p.screenshot({
         path: path.join(output, 'quota-detail.png'),
         scale: 'css',
-        clip: { x: 0, y: panel.y - 12, width: panel.width + 24, height: panel.height + 66 },
+        clip: {
+          x: panel.x - 12,
+          y: panel.y - 12,
+          width: panel.width + 22,
+          height: panel.height + 52,
+        },
       })
       await p.keyboard.press('Escape')
       assert.equal(await quotaEntry.getAttribute('aria-expanded'), 'false')

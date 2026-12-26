@@ -169,13 +169,15 @@ async function exercise(count, pair = false) {
     const label = count === 2 ? '两家分别回答' : '三家分别回答'
     await p.locator('.starters').getByText(label).click()
     await p.locator('.direct-recipients').waitFor()
-    assert.equal(await p.locator('aside .quota-entry small').textContent(), count + ' 家')
-    assert.equal(await p.locator('aside .quota-ring').count(), 0)
+    const names = count === 2 ? ['Codex', 'Claude'] : ['Codex', 'Gemini', 'Claude']
+    const footer = p.locator('footer .quota-entry .quota-name')
+    assert.deepEqual(await footer.allTextContents(), names)
     await p.locator('.task.active .compared').waitFor()
     assert.equal(await box.inputValue(), '')
     await box.fill('预约冲突如何处理？请比较可靠性和用户体验。')
     await p.getByTitle('取消本轮指定').click()
     await p.locator('.direct-recipients').waitFor({ state: 'hidden' })
+    assert.deepEqual(await footer.allTextContents(), names)
     assert.match(await box.inputValue(), /预约冲突/)
     await p.getByTitle('添加附件', { exact: true }).click()
     await p.locator('.attachment-menu').getByText(label).click()

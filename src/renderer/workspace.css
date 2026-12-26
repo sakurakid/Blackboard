@@ -339,71 +339,152 @@ main header > button:not(:hover),
 aside header button:not(:hover) {
   color: var(--dim);
 }
+/* A single status bar spans the workspace even when either rail is closed. */
 .usage {
-  min-height: 46px;
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--status-height);
+  justify-content: space-between;
+  background: var(--navigation);
+  border-top: 1px solid var(--line);
+  padding-inline: 8px;
+  font-family: 'Segoe UI Variable Text', 'Noto Sans SC', var(--ui);
+  font-variant-numeric: tabular-nums;
 }
 .usage button {
-  min-height: 32px;
+  height: 28px;
+  font-size: 13px;
+  border-radius: 6px;
+  padding: 0 8px;
+  color: var(--dim);
 }
-aside .usage {
-  min-height: 56px;
-  border-top: 1px solid var(--line);
-  margin-inline: 12px;
-  padding: 8px 0;
-  gap: 6px;
-}
-aside .usage button {
-  padding: 8px;
-  height: 36px;
-  border-radius: 8px;
+.usage svg.lucide,
+.usage img {
+  width: 15px;
+  height: 15px;
 }
 .quota-entry {
-  gap: 8px;
-  font-size: 14px;
+  gap: 13px;
 }
 .quota-entry[aria-expanded='true'] {
   background: var(--hover);
   color: var(--text);
 }
-.quota-symbol.lucide,
-.quota-ring {
-  width: 18px;
-  height: 18px;
-  color: var(--accent);
+.quota-item,
+.quota-item > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
-.quota-toggle.lucide {
-  margin-left: auto;
-  width: 14px;
-  height: 14px;
-  color: var(--dim);
+.quota-item {
+  gap: 7px;
 }
-.quota-entry[aria-expanded='true'] .quota-toggle {
-  transform: rotate(180deg);
+.quota-item + .quota-item {
+  border-left: 1px solid var(--stroke);
+  padding-left: 14px;
 }
-.quota-ring {
-  transform: rotate(-90deg);
-  fill: transparent;
-  stroke: currentColor;
-  stroke-width: 2.7;
-}
-.quota-ring circle:first-child {
-  stroke: #41414f;
+.quota-name {
+  color: var(--soft);
 }
 .quota-value {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  font-weight: 600;
+}
+.quota-source ~ .quota-value {
   color: var(--soft);
 }
 .quota-entry .low {
   color: var(--gold);
 }
-.sidebar-settings {
-  width: 36px;
+.quota-window,
+.quota-source {
+  font-size: 12px;
+}
+.quota-item .quota-track {
+  width: 32px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #3b3e4b;
+  color: var(--accent);
+}
+.quota-item[data-provider='google'] .quota-track {
+  color: var(--blue);
+}
+.quota-item .quota-track.low {
+  color: var(--gold);
+}
+.quota-track i {
+  height: 100%;
+  background: currentColor;
+  border-radius: inherit;
+}
+.quota-source ~ .quota-track:not(.low) {
   color: var(--dim);
 }
-.sidebar-settings svg.lucide {
-  width: 18px;
-  height: 18px;
+.quota-toggle.lucide {
+  width: 13px;
+  height: 13px;
+}
+.quota-entry[aria-expanded='true'] .quota-toggle {
+  transform: rotate(180deg);
+}
+.quota-models {
+  color: var(--dim);
+  font-size: 12px;
+  margin: 0 0 5px;
+  padding-left: 20px;
+}
+.quota-models summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 25px;
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.quota-models summary:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.quota-models summary span:first-of-type {
+  flex: none;
+  color: var(--blue);
+}
+.quota-models svg.lucide {
+  width: 12px;
+  height: 12px;
+}
+.quota-models[open] svg.lucide {
+  transform: rotate(90deg);
+}
+.quota-models[open] .ellipsis {
+  display: none;
+}
+.account-overview .quota-models p {
+  padding: 2px 4px 4px 22px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .quota-entry {
+    gap: 9px;
+  }
+  .quota-item + .quota-item {
+    padding-left: 10px;
+  }
+}
+@media (max-width: 790px) {
+  .quota-item .quota-track {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  .quota-item .quota-name {
+    position: absolute;
+    clip-path: inset(50%);
+  }
 }
 .box .tools button:not(.send) {
   min-height: 30px;
@@ -490,13 +571,6 @@ aside .usage button {
   height: 64px;
   padding-inline: 25px 19px;
   border: 0;
-}
-.home-head .usage {
-  border: 0;
-  padding-inline: 0;
-}
-.home-head button {
-  padding-inline: 12px;
 }
 .welcome {
   display: grid;
