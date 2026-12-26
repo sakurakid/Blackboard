@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import fs from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
-import { directKey, reviewRevision } from '../src/direct'
+import { directKey, recipientState, reviewRevision } from '../src/direct'
 import { Engine } from '../src/main/engine'
 import { hash, git } from '../src/main/workspace'
 import { providers, status, type Provider } from '../src/shared'
@@ -1205,6 +1205,44 @@ test('取消附带差异后仍防止在外部已改动的工作树上复用旧�
   assert.throws(() => act('retry', t.runs[0].dispatch!.id, hash(original)), /变化/)
   assert.equal(fs.readFileSync(path.join(t.dir, 'value.js'), 'utf8'), 'xyz')
   assert.equal(calls().length, 3)
+})
+
+test('三选二的按钮保持工具顺序和下限，新出现的第三家须显式加入', () => {
+  const pair: Provider[] = ['codex', 'claude']
+  const target = { kind: 'compare', providers: pair } as const
+  const state = recipientState(target, [...providers])
+  assert.deepEqual(recipientState(target, pair).toggles, [])
+  assert.deepEqual(
+    state.toggles.map((t) => t.chosen),
+    [true, false, true],
+  )
+  assert.deepEqual(
+    state.toggles.map((t) => t.next),
+    [undefined, providers, undefined],
+  )
+  assert.deepEqual(target.providers, pair)
+  const all = recipientState({ kind: 'compare', providers: [...providers] }, [...providers])
+  for (const { provider, next } of all.toggles) {
+    assert.deepEqual(
+      next,
+      providers.filter((p) => p !== provider),
+    )
+  }
+})
+
+test('已选工具掉线时保留原接收者，只有具备两个可用工具时才提供手动替换', () => {
+  const target = { kind: 'compare' as const, providers: ['google', 'claude'] as Provider[] }
+  const stale = recipientState(target, ['codex', 'claude'])
+  assert.deepEqual(stale.missing, ['google'])
+  assert.deepEqual(stale.replacement, ['codex', 'claude'])
+  assert.deepEqual(stale.toggles, [])
+  assert.equal(recipientState(target, ['codex']).replacement, undefined)
+  assert.deepEqual(recipientState(target, []).missing, ['google', 'claude'])
+  assert.deepEqual(target.providers, ['google', 'claude'])
+  const review = recipientState({ kind: 'review', providers: ['google'] }, ['codex', 'claude'])
+  assert.deepEqual(review.missing, ['google'])
+  assert.equal(review.replacement, undefined)
+  assert.deepEqual(review.toggles, [])
 })
 
 test('分别回答只启动指定的两家，禁写且不派规划者，失败只补缺失并保留下一条草稿', async (ctx) => {

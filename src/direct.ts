@@ -25,6 +25,27 @@ export function reviewers(t: Task, available: Provider[]) {
   return alternatives.sort((a, b) => Number(b === t.provider) - Number(a === t.provider))
 }
 
+// A refresh may offer another participant, but must never enrol one.
+// Keep the CLI order stable when a participant is removed then restored.
+export function recipientState(target: Direct, available: Provider[]) {
+  const selected = target.providers
+  const missing = selected.filter((p) => !available.includes(p))
+  const compare = target.kind === 'compare'
+  const toggles =
+    compare && !missing.length && available.length > 2
+      ? available.map((provider) => {
+          const chosen = selected.includes(provider)
+          const next = available.filter((p) =>
+            p === provider ? !chosen : selected.includes(p),
+          )
+          return { provider, chosen, next: next.length >= 2 ? next : undefined }
+        })
+      : []
+  const replacement =
+    compare && missing.length && available.length === 2 ? available : undefined
+  return { missing, toggles, replacement }
+}
+
 export function reviewRevision(t: Task, d?: Detail) {
   if (t.closed || !d || d.warning || !(d.changes.length || d.committed?.length)) return
   return d.version + '/' + (t.commit || '')

@@ -11,12 +11,20 @@ const path = require('node:path')
 const fs = require('node:fs')
 const name = path.basename(process.argv[1])
 const args = process.argv.slice(2)
+if (args.includes('--version') && name === 'claude' && fs.existsSync(path.join(__dirname, 'unavailable')) &&
+    fs.readFileSync(path.join(__dirname, 'unavailable'), 'utf8') === 'yes') process.exit(1)
 if (args.includes('--version')) { console.log('fixture'); process.exit() }
 if (args[0] === 'models') { console.log('gemini-local Gemini Local'); process.exit() }
 if (args[0] === 'login') { console.log('Logged in'); process.exit() }
 if (args[0] === 'usage' || args[0] === 'auth') { console.log('{"loggedIn":true}'); process.exit() }
 if (args[0] === 'app-server') process.exit()
 const raw = fs.readFileSync(0, 'utf8')
+if (fs.existsSync(path.join(__dirname,'pairing'))) {
+  const record = path.join(__dirname, name + '.pair')
+  const first = !fs.existsSync(record)
+  fs.appendFileSync(record, 'x')
+  if (name === 'claude' && first) process.exit(1)
+}
 const text = name === 'agy' ? JSON.parse(raw).message.content : raw
 if (text.includes('两个 Git 恢复方案')) {
   if (name==='claude' && !fs.existsSync(path.join(__dirname,'last-ready')))process.exit(1)
@@ -109,7 +117,7 @@ async function earlyEnter(choice, mode = 'normal') {
   )
 }
 
-async function exercise(count) {
+async function exercise(count, pair = false) {
   const base = path.resolve('.local-data/checks')
   const screens = path.resolve('.local-data/screens')
   fs.mkdirSync(base, { recursive: true })
@@ -166,6 +174,27 @@ async function exercise(count) {
     const initial = (await state()).tasks[0]
     assert.equal(initial.runs.length, 0)
     assert.equal(initial.direct.providers.length, count)
+    if (count === 2) {
+      assert.equal(await p.locator('.direct-recipients [aria-pressed]').count(), 0)
+      assert.match(await p.locator('.direct-recipients').textContent(), /Codex · Claude/)
+    }
+    if (pair) {
+      await require('./compare-pair.cjs')({
+        p,
+        app,
+        box,
+        readyAgain,
+        checkNote,
+        state,
+        shot,
+        initial,
+        root,
+        bins,
+        earlyEnter,
+      })
+      assert.deepEqual(errors, [])
+      return
+    }
     await shot('direct-' + count)
     await box.press('Enter')
     await p
@@ -457,6 +486,7 @@ async function exercise(count) {
 }
 exercise(2)
   .then(() => exercise(3))
+  .then(() => exercise(3, true))
   .then(() =>
     console.log(
       'Two and three independent answers, review-only permissions and original draft OK',

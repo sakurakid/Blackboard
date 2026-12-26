@@ -466,25 +466,100 @@ aside .usage button > small {
 }
 
 .direct-recipients {
+  position: relative;
+  container-type: inline-size;
   margin: 8px 10px 0;
-  padding: 3px 4px 3px 10px;
-  background: #212b3d;
-  border-radius: 8px;
-  gap: 10px;
-  font-size: 12px;
+  padding: 5px 5px 5px 10px;
+  background: #16171e;
+  border-radius: 10px;
+  color: var(--soft);
+  font-size: 13px;
 }
 .direct-recipients b {
   color: var(--blue);
+  font-size: 12px;
   white-space: nowrap;
 }
 .direct-recipients select {
   border: 0;
-  background: #212b3d;
+  width: auto;
+  background: var(--surface);
   color: inherit;
   font: inherit;
+  padding: 4px 6px;
 }
-.direct-recipients button {
-  padding: 5px;
+.direct-recipients .cancel-recipients {
+  padding: 6px;
+  color: var(--dim);
+  margin-left: auto;
+}
+.recipients-list {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.recipients-list button,
+.recipient-warning button {
+  padding: 3px 9px;
+  min-height: 28px;
+  gap: 4px;
+  border: 1px solid var(--stroke);
+  color: var(--dim);
+}
+.recipients-list svg.lucide {
+  height: 14px;
+  width: 14px;
+  stroke-width: 2.25;
+}
+.recipients-list button[aria-pressed='true'] {
+  border-color: #564971;
+  color: #d9cdff;
+  background: #30283f;
+}
+.recipients-list button[aria-pressed='true']:hover:not(:disabled) {
+  background: #413655;
+  border-color: var(--accent);
+}
+.recipient-warning {
+  margin-top: 4px;
+  flex-wrap: wrap;
+  color: var(--gold);
+  font-size: 12px;
+}
+.recipient-warning button {
+  color: var(--blue);
+  font-size: 12px;
+}
+.recipient-tip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 5px);
+  padding: 5px 10px;
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  background: var(--floating);
+  box-shadow: 0 3px 8px #0003;
+  font-size: 12px;
+  pointer-events: none;
+}
+@container (max-width: 380px) {
+  .recipients-list {
+    gap: 4px;
+  }
+  .recipients-list button {
+    padding-inline: 5px;
+    gap: 3px;
+    font-size: 12px;
+  }
+}
+@container (max-width: 310px) {
+  .direct-recipients > .row:has(.recipients-list) {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .recipients-list {
+    order: 1;
+    width: 100%;
+  }
 }
 
 /* The keyboard picker lives above the workspace only while Ctrl is held. */

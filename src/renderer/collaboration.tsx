@@ -1,4 +1,4 @@
-import { reviewers, reviewRevision } from '../direct'
+import { recipientState, reviewers, reviewRevision } from '../direct'
 import React, { useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -31,12 +31,19 @@ function available(db: Snapshot, p: Provider) {
 }
 
 export function shortcuts(db: Snapshot, task: Task) {
-  const choices = providers.filter((p) => available(db, p))
+  const choices = providers.filter(
+    (p) =>
+      available(db, p) &&
+      (p !== 'google' ||
+        task.provider !== p ||
+        db.tools[p].catalog?.some((model) => model.id === task.modelId)),
+  )
   const others = reviewers(task, choices)
   const revision = reviewRevision(task, db.detail)
   const allowed = !task.closed && !task.single && task.access !== 'write'
   return {
     reviewers: others,
+    recipients: task.direct && recipientState(task.direct, choices),
     review: allowed && revision ? others[0] : undefined,
     compare: allowed && choices.length >= 2 ? choices : undefined,
     revision,
@@ -45,8 +52,11 @@ export function shortcuts(db: Snapshot, task: Task) {
 
 export function TaskLogo({ task, detail }: { task: Task; detail?: 'branch' | 'model' }) {
   const last = task.runs.at(-1)
-  const compared = task.summary?.compared || last?.dispatch?.direct?.kind === 'compare'
+  const compared = task.direct
+    ? task.direct.kind === 'compare'
+    : task.summary?.compared || last?.dispatch?.direct?.kind === 'compare'
   const provider =
+    task.direct?.providers[0] ||
     task.summary?.provider ||
     last?.dispatch?.planner?.provider ||
     last?.provider ||

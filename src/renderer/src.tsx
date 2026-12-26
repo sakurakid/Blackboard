@@ -12,6 +12,7 @@ import { Diff, FileLabel, ChangeList, OlderNotes } from './review'
 import { ReviewNotes } from './review-notes'
 import { canWrite, restrictEdits } from '../intent'
 import { OutputLink } from './outputs'
+import { RecipientBar } from './recipients'
 import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
 import { Turns, PreviewImage, commitAnchor } from './turns'
 import { RunWindow } from './run-window'
@@ -457,13 +458,14 @@ function App() {
     if (phaseTab) setTab((old) => (old === '黑板' ? old : phaseTab))
   }, [phaseId, phaseTab])
   const options = t && db ? shortcuts(db, t) : undefined
-  const chooseDirect = async (reviewer?: Provider) => {
-    if (!options || !t || (!reviewer && !options.compare)) return
+  const missingRecipient = !!options?.recipients?.missing.length
+  const chooseDirect = async (reviewer?: Provider, recipients = options?.compare) => {
+    if (!options || !t || (!reviewer && !recipients)) return
     await act({
       action: 'direct',
       id: t.id,
       value: reviewer ? 'review' : 'compare',
-      recipients: reviewer ? [reviewer] : options.compare,
+      recipients: reviewer ? [reviewer] : recipients,
       version: reviewer ? options.revision : undefined,
     })
   }
@@ -695,6 +697,7 @@ function App() {
       t.proposal ||
       signedOut ||
       needsModel ||
+      missingRecipient ||
       toolMissing
     )
       return
@@ -1694,37 +1697,16 @@ function App() {
                 className={'box ' + (pictures.dragging ? 'dragging' : '')}
                 {...pictures.handlers}
               >
-                {direct && (
-                  <div className="direct-recipients row">
-                    <b>{direct.kind === 'review' ? '审阅改动' : '分别回答'}</b>
-                    {direct.kind === 'review' && options && options.reviewers.length > 1 ? (
-                      <select
-                        aria-label="审阅模型"
-                        disabled={busy}
-                        value={direct.providers[0]}
-                        onChange={(event) => chooseDirect(event.target.value as Provider)}
-                      >
-                        {options.reviewers.map((p) => (
-                          <option key={p} value={p}>
-                            {names[p]}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="ellipsis">
-                        {direct.providers.map((p) => names[p]).join(' · ')}
-                      </span>
-                    )}
-                    <span className="grow" />
-                    <button
-                      title="取消本轮指定"
-                      aria-label="取消本轮指定"
-                      disabled={busy}
-                      onClick={() => action('direct', '')}
-                    >
-                      <X />
-                    </button>
-                  </div>
+                {direct && options?.recipients && (
+                  <RecipientBar
+                    key={t.id + directKey(direct)}
+                    target={direct}
+                    reviewers={options.reviewers}
+                    state={options.recipients}
+                    busy={busy}
+                    choose={chooseDirect}
+                    cancel={() => action('direct', '')}
+                  />
                 )}
                 {pictures.dragging && <div className="dropzone">松开添加图片</div>}
                 {(!!t.attachments?.length || pictures.uploading) && (
@@ -1847,6 +1829,7 @@ function App() {
                           !!t.proposal ||
                           signedOut ||
                           needsModel ||
+                          missingRecipient ||
                           toolMissing ||
                           !hasMessage))
                     }

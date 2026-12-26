@@ -1,0 +1,118 @@
+import React, { useState } from 'react'
+import { Check, Plus, X } from 'lucide-react'
+import type { recipientState } from '../direct'
+import { names, type Direct, type Provider } from '../shared'
+
+const list = (providers: Provider[]) => providers.map((p) => names[p]).join(' · ')
+
+export function RecipientBar({
+  target,
+  reviewers,
+  state,
+  busy,
+  choose,
+  cancel,
+}: {
+  target: Direct
+  reviewers: Provider[]
+  state: ReturnType<typeof recipientState>
+  busy: boolean
+  choose: (reviewer?: Provider, recipients?: Provider[]) => void
+  cancel: () => void
+}) {
+  const [minimum, showMinimum] = useState(false)
+  const { missing, toggles, replacement } = state
+  const review = target.kind === 'review'
+  const switchReview =
+    review && (reviewers.length > 1 || (!!missing.length && !!reviewers.length))
+  return (
+    <div className="direct-recipients">
+      <div className="row">
+        <b>{review ? '审阅改动' : '分别回答'}</b>
+        {switchReview ? (
+          <select
+            aria-label="审阅模型"
+            disabled={busy}
+            value={target.providers[0]}
+            onChange={(event) => choose(event.target.value as Provider)}
+          >
+            {!!missing.length && (
+              <option disabled value={missing[0]}>
+                {names[missing[0]]}
+              </option>
+            )}
+            {reviewers.map((p) => (
+              <option key={p} value={p}>
+                {names[p]}
+              </option>
+            ))}
+          </select>
+        ) : toggles.length ? (
+          <div role="group" aria-label="本轮接收者，至少选两家" className="row recipients-list">
+            {toggles.map(({ provider, chosen, next }) => (
+              <button
+                type="button"
+                key={provider}
+                disabled={busy}
+                aria-pressed={chosen}
+                title={
+                  next
+                    ? (chosen ? '本轮不问 ' : '本轮加入 ') + names[provider]
+                    : '至少选两家，可先加入另一家'
+                }
+                onBlur={() => showMinimum(false)}
+                onKeyDown={(e) => {
+                  if (
+                    (e.key === 'Enter' || e.key === ' ') &&
+                    (e.repeat || e.nativeEvent.isComposing || e.keyCode === 229)
+                  )
+                    e.preventDefault()
+                }}
+                onClick={() => (next ? choose(undefined, next) : showMinimum(true))}
+              >
+                {chosen ? <Check /> : <Plus />}
+                {names[provider]}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span>{list(target.providers)}</span>
+        )}
+        <button
+          type="button"
+          className="cancel-recipients"
+          title="取消本轮指定"
+          aria-label="取消本轮指定"
+          disabled={busy}
+          onClick={cancel}
+        >
+          <X />
+        </button>
+      </div>
+      {!!missing.length ? (
+        <div role="status" className="row recipient-warning">
+          <span>
+            {list(missing)} 暂不可用，
+            {replacement || switchReview ? '请换人或取消' : '请恢复后再发或取消指定'}
+          </span>
+          {replacement && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => choose(undefined, replacement)}
+            >
+              改为 {list(replacement)}
+            </button>
+          )}
+        </div>
+      ) : (
+        minimum &&
+        toggles.length > 0 && (
+          <div role="status" className="recipient-tip">
+            至少选两家，可先加入另一家
+          </div>
+        )
+      )}
+    </div>
+  )
+}
