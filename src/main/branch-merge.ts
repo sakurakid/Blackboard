@@ -6,6 +6,7 @@ import type { Engine } from './engine'
 import { atIndex } from './checkpoints'
 import {
   date,
+  emptyTestLabel,
   merging,
   names,
   type Integration,
@@ -293,12 +294,9 @@ async function validate(
   c.cancel = undefined
   c.signal.throwIfAborted()
   const label = plan.command.startsWith('JUnit 4 ') ? 'JVM 单测' : plan.command
-  const count = result.output.match(/^OK \(([1-9]\d*) tests?\)\s*$/m)?.[1]
+  const count = result.evidence?.counts
   job.test =
-    label +
-    ' · ' +
-    result.state +
-    (count && result.state === '通过' ? ' ' + count + '/' + count : '')
+    label + ' · ' + (emptyTestLabel(result) || result.state) + (count ? ' ' + count : '')
   if (result.state === '仅命令成功')
     throw Error('命令执行成功，但无法确认执行了用例。未更新基准分支，请手动核对。')
   if (result.state !== '通过')

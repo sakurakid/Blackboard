@@ -33,6 +33,7 @@ import { runTests, testPlan, testPlanKey } from './project-tests'
 import { z } from 'zod'
 import {
   date,
+  emptyTestLabel,
   turnRoot,
   taskListVersion,
   taskFlags,
@@ -1255,7 +1256,10 @@ export class Engine {
       this.stops.delete(t.id)
       const after = this.detail(t)
       if (after.warning || after.version !== version) result.state = '已过期'
-      activity(t, '项目测试 · ' + result.command + ' · ' + result.state)
+      activity(
+        t,
+        '项目测试 · ' + result.command + ' · ' + (emptyTestLabel(result) || result.state),
+      )
       if (followUp?.(result, after)) return
       this.publishResult(
         t,
@@ -1263,7 +1267,7 @@ export class Engine {
           ? undefined
           : result.state === '仅命令成功'
             ? result.state
-            : '测试' + result.state,
+            : emptyTestLabel(result) || '测试' + result.state,
       )
     }
     const controller = new AbortController()

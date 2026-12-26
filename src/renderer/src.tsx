@@ -42,7 +42,7 @@ import { partnerProblem } from '../partner'
 import { turnScope } from '../turn-options'
 import { FollowBar, PairBar, PartnerBar, RecipientBar } from './recipients'
 import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
-import { quoteLimit } from '../shared'
+import { emptyTestLabel, quoteLimit } from '../shared'
 import { Opinion, Quoting, QuoteSelection, selectedOpinion } from './review-quote'
 import { Turns, PreviewImage, commitAnchor } from './turns'
 import { RunWindow } from './run-window'
@@ -126,13 +126,6 @@ import './review.css'
 import './workspace.css'
 import './quota.css'
 import './composer.css'
-function testCounts(output = '') {
-  const junit = output.match(/^OK \(([1-9]\d*) tests?\)\s*$/m)?.[1]
-  if (junit) return junit + '/' + junit
-  const total = output.match(/^(?:ℹ|#) tests (\d+)$/m)?.[1]
-  const passed = output.match(/^(?:ℹ|#) pass (\d+)$/m)?.[1]
-  return total && passed ? passed + '/' + total : ''
-}
 const mac = navigator.platform.includes('Mac')
 function Modal({
   title,
@@ -673,23 +666,26 @@ function App() {
   const needsDeps = t?.test?.state === '失败' && !!t.test.missingDependency
   const testCommand = d?.testPlan?.command || t?.test?.command
   const junit = testCommand?.startsWith('JUnit 4 ')
-  const testStatus = needsDeps
-    ? '未运行 · 缺少依赖'
-    : !t?.test
-      ? t?.restored?.retest
-        ? '需重测'
-        : junit
-          ? '运行 JVM 单测'
-          : '运行测试'
-      : testing
-        ? '测试中'
-        : t.test.state === '已过期'
+  const emptyTest = emptyTestLabel(t?.test)
+  const testStatus =
+    emptyTest ||
+    (needsDeps
+      ? '未运行 · 缺少依赖'
+      : !t?.test
+        ? t?.restored?.retest
           ? '需重测'
-          : t.test.state === '仅命令成功' || t.test.state === '人工确认'
-            ? t.test.state
-            : (junit ? 'JVM 单测' : '测试') + t.test.state
+          : junit
+            ? '运行 JVM 单测'
+            : '运行测试'
+        : testing
+          ? '测试中'
+          : t.test.state === '已过期'
+            ? '需重测'
+            : t.test.state === '仅命令成功' || t.test.state === '人工确认'
+              ? t.test.state
+              : (junit ? 'JVM 单测' : '测试') + t.test.state)
   const counts =
-    !needsDeps && (passed || t?.test?.state === '失败') ? testCounts(t?.test?.output) : ''
+    !needsDeps && (passed || t?.test?.state === '失败') ? t?.test?.evidence?.counts : ''
   const testLabel = testStatus + (counts ? ' · ' + counts : '')
   const manual = t?.test?.state === '人工确认'
   const needsTest = (d?.testPlan || t?.test) && !passed && !manual
@@ -725,7 +721,11 @@ function App() {
       <button
         className="fix-tests"
         disabled={busy}
-        title="把修复要求和失败日志填入草稿，确认后自行发送"
+        title={
+          emptyTest
+            ? '把排查要求和测试日志填入草稿，确认后自行发送'
+            : '把修复要求和失败日志填入草稿，确认后自行发送'
+        }
         onClick={async () => {
           const next = await action('fixTests', draft, d.version)
           if (!next) return
@@ -741,7 +741,7 @@ function App() {
         }}
       >
         <Wrench />
-        带日志修复
+        {emptyTest ? '带日志排查' : '带日志修复'}
       </button>
     )
   const history = !!t?.commit && !filesChanged && !!d?.committed
@@ -2101,12 +2101,14 @@ function App() {
                     恢复任务
                   </button>
                 )}
-                {live(t) && !running && !(testButton && label(t) === '测试失败') && (
-                  <small className="row">
-                    {marks(t)}
-                    {label(t)}
-                  </small>
-                )}
+                {live(t) &&
+                  !running &&
+                  !(testButton && (label(t) === '测试失败' || emptyTest)) && (
+                    <small className="row">
+                      {marks(t)}
+                      {label(t)}
+                    </small>
+                  )}
                 {!discussing && canChoose && (
                   <button
                     className="branch-link"
@@ -3130,7 +3132,7 @@ function App() {
                       </div>
                     )}
                     {t.test?.state === '已过期' && (
-                      <p className="gold">文件有变化，以下为上次结果。</p>
+                      <p className="gold">上次结果已过期，请重新测试。</p>
                     )}
                     {t.test && (
                       <pre className="document">

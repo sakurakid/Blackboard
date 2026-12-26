@@ -1,30 +1,207 @@
-// Interpret test-runner summaries, never the npm command banner or exit code alone.
-// An unknown runner is still usable via explicit, version-bound acknowledgement.
-export function testEvidence(log: string) {
-  const text = log.replace(/\r/g, '').trim()
-  const failed =
-    /^(?:(?:ℹ|#) (?:fail|cancelled) [1-9]\d*|not ok \d+\b|FAIL(?:\s|$)|test result: FAILED\b|FAILURES!!!)/m.test(
-      text,
-    ) ||
-    /^(?:=+\s*|\s*Tests?:?\s+|Test Suites:\s+|\s*|test result: .*?)(?:.*?[,;]\s*)?[1-9]\d* (?:failed|errors?|failing)\b/im.test(
-      text,
-    )
-  if (failed) return 'failed'
-  const pass =
-    /^(?:ℹ|#) pass [1-9]\d*\s*$/m.test(text) ||
-    /^ok\s+\S+\s+(?:\d+(?:\.\d+)?s|\(cached\))\s*$/m.test(text) ||
-    /^test result: ok\. [1-9]\d* passed; 0 failed/m.test(text) ||
-    /^\s*(?:=+\s*|Tests?:?\s+)?(?:\d+ (?:skipped|deselected|warnings?),\s*)*[1-9]\d* passed\b/im.test(
-      text,
-    ) ||
-    /^\s*[1-9]\d* passing \(\d+[^)]*\)\s*$/m.test(text) ||
-    /^OK \([1-9]\d* tests?\)$/m.test(text)
-  if (pass) return 'passed'
+import { stripVTControlCharacters } from 'node:util'
+import type { TestResult } from '../shared'
+
+// Exit status alone cannot tell a test run from a successful build or an empty
+// suite. Recognise common runner summaries, never a loose "1 passed" in a log.
+const keys = ['tests', 'suites', 'pass', 'fail', 'cancelled', 'skipped', 'todo']
+type Block = { prefix: string; values: number[]; last: number }
+
+function failedLine(line: string) {
   if (
-    /^(?:(?:ℹ |# )?(?:tests?|pass)[: ]+0\s*$|1\.\.0\b|running 0 tests|test result: ok\. 0 passed|.*\[no test files\]|No tests found\b|(?:=+\s*)?(?:no tests ran|(?:\d+ skipped|\d+ deselected).* in \d)|\s*Tests?:?\s+.*\d+ skipped)/im.test(
-      text,
+    /^(?:not ok \d+\b|Bail out!|FAIL(?:\s|$)|test result: FAILED\b|FAILURES!!!|!+ Interrupted\b)/i.test(
+      line,
     )
   )
-    return 'empty'
-  return 'unknown'
+    return true
+  // Summary counters can appear in any order. Do not scan test names or stack traces.
+  return (
+    /^(?:=+|Tests?(?: Suites| Files)?:?\s|test result: |\d+ )/i.test(line) &&
+    /(?:^|[,;|\s])[1-9]\d* (?:failed|errors?|failing)\b/i.test(line)
+  )
+}
+
+export class TestReport {
+  private tail = ''
+  private overlong = false
+  private block?: Block
+  private failed = false
+  private invalid = false
+  private empty = false
+  private auxiliary = false
+  private uncounted = false
+  private pass = 0
+  private total = 0
+
+  // Keep only the current line and counters. A failure must survive trimming
+  // the user-visible log. Never parse the suffix of a discarded long line.
+  append(chunk: string) {
+    let start = 0
+    while (start < chunk.length) {
+      const end = chunk.indexOf('\n', start)
+      const next = end < 0 ? chunk.length : end
+      if (!this.overlong) {
+        const limit = start + 4096 - this.tail.length
+        this.tail += chunk.slice(start, Math.min(limit, next))
+        this.overlong = next > limit
+      }
+      if (end < 0) break
+      this.flush()
+      start = end + 1
+    }
+  }
+
+  private flush() {
+    const text = stripVTControlCharacters(this.tail).trim()
+    if (this.overlong && failedLine(text)) this.failed = true
+    const line = this.overlong ? '' : text
+    this.tail = ''
+    this.overlong = false
+    const metric = /^([ℹ#]) (tests|suites|pass|fail|cancelled|skipped|todo) (\d+)$/.exec(line)
+    if (metric) {
+      const [, prefix, name, raw] = metric
+      const n = Number(raw)
+      if ((name === 'fail' || name === 'cancelled') && n > 0) this.failed = true
+      if (name === 'tests') {
+        this.closeBlock()
+        this.block = { prefix, values: [n], last: 0 }
+      } else if (this.block) {
+        const i = keys.indexOf(name)
+        if (prefix !== this.block.prefix || i <= this.block.last) this.invalid = true
+        this.block.values[i] = n
+        this.block.last = i
+      } else if (name === 'pass' && !n) this.auxiliary = true
+      return
+    }
+    this.closeBlock()
+    if (line) this.summary(line)
+  }
+
+  private closeBlock() {
+    if (!this.block) return
+    const [total, , pass, fail, cancelled = 0, skipped = 0, todo = 0] = this.block.values
+    this.block = undefined
+    if (!total) this.empty = true
+    if (pass + fail + cancelled + skipped + todo !== total) this.invalid = true
+    else this.count(pass, total)
+  }
+
+  private count(passed: number, total: number) {
+    if (!passed && !this.failed) this.empty = true
+    this.pass += passed
+    this.total += total
+    if (passed > total || !Number.isSafeInteger(this.total)) this.invalid = true
+  }
+
+  private summary(line: string) {
+    if (failedLine(line)) {
+      this.failed = true
+      return
+    }
+    if (
+      /^(?:1\.\.0\b|No tests found\b|(?:=+\s*)?no tests ran\b|tests?[: ]+0$|0 passing\b)/i.test(
+        line,
+      )
+    ) {
+      this.empty = true
+      return
+    }
+    // Go and Cargo frequently print a separate empty package / doc-test
+    // result alongside a non-empty main suite.
+    if (
+      /^(?:running 0 tests$|\?\s+\S+\s+\[no test files\]$|ok\s+\S+\s+.+\[no tests to run\]$)/.test(
+        line,
+      )
+    ) {
+      this.auxiliary = true
+      return
+    }
+    const cargo =
+      /^test result: ok\. (\d+) passed; 0 failed(?:; \d+ (?:ignored|measured|filtered out))*(?:; finished in \d+(?:\.\d+)?s)?$/.exec(
+        line,
+      )
+    if (cargo) {
+      if (Number(cargo[1])) this.uncounted = true
+      else this.auxiliary = true
+      return
+    }
+    if (
+      /^ok\s+\S+\s+(?:\d+(?:\.\d+)?s|\(cached\))$/.test(line) ||
+      /^[1-9]\d* passing \(\d+(?:\.\d+)?(?:ms|s|m)\)$/.test(line)
+    ) {
+      this.uncounted = true
+      return
+    }
+    const junit = /^OK \((\d+) tests?\)$/.exec(line)
+    if (junit) return this.count(Number(junit[1]), Number(junit[1]))
+
+    // Jest and Vitest include a total. pytest includes an elapsed time.
+    const tests =
+      /^Tests:\s+(.+), (\d+) total$/.exec(line) || /^Tests\s+(.+) \((\d+)\)$/.exec(line)
+    const pytest = /^(?:=+\s*)?(\d+ .+) in \d+(?:\.\d+)?s(?: \([\d:]+\))?(?:\s*=+)?$/.exec(line)
+    const fields = tests?.[1] || pytest?.[1]
+    if (!fields) return
+    let pass = 0,
+      sum = 0
+    const seen = new Set<string>()
+    for (const field of fields.split(/, |\s+\|\s+/)) {
+      const part =
+        /^(\d+) (passed|skipped|todo|pending|deselected|xfailed|xpassed|warnings?)$/.exec(field)
+      if (!part || seen.has(part[2])) {
+        this.invalid = true
+        return
+      }
+      seen.add(part[2])
+      const n = Number(part[1])
+      if (part[2] === 'passed') pass = n
+      if (!part[2].startsWith('warning')) sum += n
+    }
+    if (tests && Number(tests[2]) !== sum) this.invalid = true
+    else this.count(pass, sum)
+  }
+
+  private verdict() {
+    if (this.failed) return 'failed'
+    if (this.empty) return 'empty'
+    if (this.invalid) return 'unknown'
+    if (this.pass || this.uncounted) return 'passed'
+    return this.auxiliary ? 'empty' : 'unknown'
+  }
+
+  finish() {
+    this.flush()
+    this.closeBlock()
+    const state = this.verdict()
+    const counts =
+      this.total &&
+      !this.invalid &&
+      !this.uncounted &&
+      !(this.empty && this.pass) &&
+      (!this.failed || this.pass !== this.total)
+        ? this.pass + '/' + this.total
+        : undefined
+    const empty = this.pass || this.uncounted ? ('partial' as const) : ('all' as const)
+    return state === 'empty' ? { state, counts, empty } : { state, counts }
+  }
+}
+
+function report(log: string) {
+  const result = new TestReport()
+  result.append(log)
+  return result.finish()
+}
+
+export const testEvidence = (log: string) => report(log).state
+
+// Older versions kept only the last 16k characters. A truncated tail may
+// conceal an earlier failure. Keep the log and any existing commit intact.
+export function recheckTest(test?: TestResult) {
+  if (test?.state !== '通过' || test.evidence?.version === 1) return
+  if (test.exitCode === 0 && typeof test.output === 'string' && test.output.length < 16000) {
+    const prior = report(test.output)
+    if (prior.state === 'passed') {
+      test.evidence = { version: 1, counts: prior.counts }
+      return
+    }
+  }
+  test.state = '已过期'
 }

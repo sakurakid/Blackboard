@@ -205,6 +205,7 @@ export type Proposal = Edit & { more?: Edit[] }
 export const edits = (proposal?: Proposal): Edit[] =>
   proposal ? [proposal, ...(proposal.more || [])] : []
 export type TestResult = {
+  evidence?: { version: 1; counts?: string; empty?: 'all' | 'partial' }
   missingDependency?: string
   localDependencies?: true
   command: string
@@ -214,6 +215,10 @@ export type TestResult = {
   output: string
   duration?: number
   exitCode?: number | null
+}
+export function emptyTestLabel(test?: TestResult) {
+  if (test?.state !== '失败' || !test.evidence?.empty) return ''
+  return test.evidence.empty === 'partial' ? '部分未实测' : '无有效用例'
 }
 export type Integration = {
   before?: string
@@ -426,7 +431,9 @@ export function lastError(t: Task) {
   return latest.find((r) => r.state === '失败') || latest.find((r) => r.state === '已中断')
 }
 export function taskFlags(state: string) {
-  const failed = state === '失败' || state === '测试失败' || state === '复核未完成'
+  const failed =
+    state === '失败' || state === '测试失败' || state === '复核未完成' ||
+    state === '无有效用例' || state === '部分未实测'
   const blocked = failed || state === '待复核' || state === '待核对' || state === '待写入' || state === '已中断'
   const running = state === '执行中' || state === '测试中'
   return { failed, blocked, running }
@@ -451,7 +458,7 @@ export function status(t: TaskListItem) {
   if (t.test?.state === '测试中') return '测试中'
   if (!t.commit && t.test?.state === '仅命令成功') return '待核对'
   if (!t.commit && t.test?.state === '已中断') return '已中断'
-  if (!t.commit && t.test?.state === '失败') return '测试失败'
+  if (!t.commit && t.test?.state === '失败') return emptyTestLabel(t.test) || '测试失败'
   if (!t.commit && r?.dispatch?.direct?.kind === 'pair') {
     if (r.dispatch.index === 1 && r.state !== '已完成') return '复核未完成'
     if (r.dispatch.index === 0 && r.state === '已完成') return '待复核'

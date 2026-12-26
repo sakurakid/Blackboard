@@ -269,6 +269,22 @@ test('同名忽略文件不会被合并覆盖', async (ctx) => {
   assert.equal(run('status', '--porcelain'), '')
 })
 
+test('合并后 npm test 仅打印通过字样，保留原提交且基准分支不前进', async (ctx) => {
+  const { target, advance, merge, done, t } = await setup(ctx)
+  const base = advance(
+    'package.json',
+    JSON.stringify({ scripts: { test: 'node -e "console.log(\'1 passed\')"' } }),
+  )
+  merge()
+  const job = await done()
+  assert.equal(job.state, '失败')
+  assert.equal(job.test, 'npm test · 仅命令成功')
+  assert.match(job.message!, /无法确认/)
+  assert.equal(t.test?.state, '通过')
+  assert.equal(t.test?.evidence?.counts, '2/2')
+  assert.equal(target(), base)
+})
+
 test('任务提交通过但合并后基准新增的真实 Node 断言失败，只影响合并结果', async (ctx) => {
   const { repo, run, target, advance, merge, done, t } = await setup(ctx)
   const base = advance(

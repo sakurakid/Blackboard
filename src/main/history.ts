@@ -13,6 +13,7 @@ import {
 } from '../shared'
 import { atomic, hash } from './workspace'
 import { sender } from '../partner'
+import { recheckTest } from './test-evidence'
 
 // Historical contexts include repeated thread logs, references and diffs.
 // Keep those exact bytes on the worker until the user inspects one step.
@@ -111,6 +112,7 @@ export class History {
       if (typeof t.id !== 'string' || !/^[\w-]+$/.test(t.id) || ids.has(t.id))
         throw Error('任务编号无效或重复')
       ids.add(t.id)
+      if (!readOnly) recheckTest(t.test)
       if (!historyVersion) {
         checkRuns(t.runs)
         continue
@@ -128,6 +130,7 @@ export class History {
           : ref.digest !== undefined)
       )
         throw Error('任务历史索引异常，已停止保存')
+      if (t.test?.state === '已过期' && ref.status === '测试通过') ref.status = '有改动'
       delete t.history
       this.index.set(t, ref)
       if (!ref.runs) t.runs = []

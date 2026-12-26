@@ -7,7 +7,7 @@ import { inheritedDependency } from './local-dependencies'
 import { jvmPlan, runJvmTests } from './jvm-tests'
 import { redact } from './providers'
 import { hash, readProjectText } from './workspace'
-import { testEvidence } from './test-evidence'
+import { TestReport } from './test-evidence'
 
 type Plan = NonNullable<Detail['testPlan']>
 export const testPlanKey = (plan: Plan) => hash(JSON.stringify([plan.command, plan.script]))
@@ -122,13 +122,11 @@ export function runTests(dir: string, result: TestResult, done: () => void, tool
   })
   let stopped = '',
     output = ''
-  let failedEarlier = false
+  const report = new TestReport()
   function append(chunk: string) {
+    report.append(chunk)
     output += chunk
-    if (output.length > 48000) {
-      if (testEvidence(stripVTControlCharacters(output)) === 'failed') failedEarlier = true
-      output = output.slice(-24000)
-    }
+    if (output.length > 48000) output = output.slice(-24000)
   }
   child.stdout.setEncoding('utf8').on('data', append)
   child.stderr.setEncoding('utf8').on('data', append)
@@ -148,13 +146,18 @@ export function runTests(dir: string, result: TestResult, done: () => void, tool
   child.once('close', (code) => {
     clearTimeout(timer)
     const plain = stripVTControlCharacters(output).trim()
-    const evidence = failedEarlier ? 'failed' : testEvidence(plain)
-    const empty = evidence === 'empty'
+    const { state: evidence, counts, empty } = report.finish()
+    if (!stopped && (code === 0 || evidence === 'failed' || empty))
+      result.evidence = { version: 1, counts, empty }
+    const note =
+      empty === 'partial'
+        ? '有一批未执行有效用例，请检查测试范围和跳过条件。'
+        : empty
+          ? '未执行有效用例，请检查测试范围和跳过条件。'
+          : ''
     result.exitCode = code
     result.duration = Date.now() - start
-    result.output = redact(
-      [plain, stopped || (empty ? '没有发现测试用例' : '')].filter(Boolean).join('\n'),
-    )
+    result.output = redact([plain, stopped || note].filter(Boolean).join('\n'))
       .replaceAll(dir, '.')
       .slice(-16000)
     result.state = stopped

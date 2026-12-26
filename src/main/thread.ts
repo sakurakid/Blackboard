@@ -3,6 +3,7 @@ import { hash } from './workspace'
 import { pathKey } from '../reviewers'
 import {
   names,
+  emptyTestLabel,
   providers,
   turnRoot,
   type AnswerSource,
@@ -33,7 +34,10 @@ export function projectEvidence(
       ? '项目测试 ' +
         test.command +
         ' · ' +
-        state +
+        ((state === test.state && emptyTestLabel(test)) || state) +
+        ((state === '通过' || state === '失败') && test.evidence?.counts
+          ? ' ' + test.evidence.counts
+          : '') +
         (includeOutput && test.output && state !== '已过期'
           ? '\n测试输出（最近 4000 字）\n' + test.output.slice(-4000)
           : '')

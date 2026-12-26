@@ -17,7 +17,9 @@ module.exports = async function checkDelivery({ app, p, dir, box, shot, draft, r
   const add = (name, content) => fs.writeFileSync(path.join(dir, name), content, { flag: 'wx' })
   add('index.html', '<title>发布页</title>')
   add('batch.test.cjs', code(true))
-  for (let n = 1; n <= 77; n++) add('说明-' + n + '.md', '一次发布记录。\n'.repeat(70))
+  const sum = path.join(dir, 'sum.test.mjs')
+  fs.appendFileSync(sum, '// second test file\n')
+  for (let n = 1; n <= 76; n++) add('说明-' + n + '.md', '一次发布记录。\n'.repeat(70))
   await refresh.click()
   await row.locator('.test-link').filter({ hasText: '需重测' }).waitFor()
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(860, 600))
@@ -95,4 +97,30 @@ module.exports = async function checkDelivery({ app, p, dir, box, shot, draft, r
     .waitFor()
   await p.keyboard.press('Escape')
   assert.equal(await box.inputValue(), draft)
+  await count.click()
+  await p.locator('.side .filetitle').waitFor()
+  // Real spec output includes misleading application logs before its summary.
+  fs.writeFileSync(
+    plan,
+    "console.log('1 passed previously');require('node:test').skip('x',()=>{})\n",
+  )
+  fs.writeFileSync(sum, "import test from 'node:test';test.skip('sum',()=>{})\n")
+  await refresh.click()
+  await row.locator('.test-link').filter({ hasText: '需重测' }).waitFor()
+  await run('无有效用例')
+  assert.match(await row.locator('.fix-tests').innerText(), /排查/)
+  assert.equal(await row.locator('.commit-work').count(), 0)
+  assert.equal(await row.locator('.test-total').getAttribute('title'), '0/2')
+  assert.equal(await box.inputValue(), draft)
+  await row.locator('.test-link').click()
+  const detail = p.locator('dialog[open] .test-detail')
+  await detail.getByText(/未执行有效用例/).waitFor()
+  assert.match(await detail.innerText(), /退出码 0/)
+  await shot('delivery-skipped')
+  await detail.locator('.fix-tests').click()
+  await detail.waitFor({ state: 'detached' })
+  await p.waitForFunction(() =>
+    document.querySelector('.compose textarea').value.includes('排查测试范围'),
+  )
+  assert((await box.inputValue()).startsWith(draft))
 }

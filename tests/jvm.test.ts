@@ -65,6 +65,7 @@ test('JUnit 实际编译与运行多个测试，拒绝伪成功，支持取消�
   assert.equal(plan.command, 'JUnit 4 ' + other + ' ' + spec)
   const ok = await execute(dir, plan.command)
   assert.equal(ok.state, '通过', ok.output)
+  assert.equal(ok.evidence?.counts, '2/2')
   assert.match(ok.output, /OK \(2 tests\)/)
   assert.equal((await execute(dir, plan.command, true)).state, '已停止')
   write(

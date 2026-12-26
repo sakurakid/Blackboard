@@ -222,8 +222,11 @@ export function runJvmTests(dir: string, result: TestResult, done: () => void): 
       ...p.classes,
     ])
     if (result.exitCode === 0) {
-      if (/(?:^|\n)OK \([1-9]\d* tests?\)\s*$/.test(out)) passed = true
-      else append('\n没有发现可确认的测试用例')
+      const count = /(?:^|\n)OK \(([1-9]\d*) tests?\)\s*$/.exec(out)?.[1]
+      if (count && Number.isSafeInteger(Number(count))) {
+        result.evidence = { version: 1, counts: count + '/' + count }
+        passed = true
+      } else append('\n没有发现可确认的测试用例')
     }
   }
   void Promise.resolve()
