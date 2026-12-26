@@ -7,6 +7,7 @@ const { execFileSync } = require('node:child_process')
 const assert = require('node:assert/strict')
 const { _electron } = require('playwright-core')
 const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+const { entries } = require('../scripts/copy-tree.cjs')
 const { inventory } = require('../scripts/portable.cjs')
 const { version } = require('../package.json')
 
@@ -130,13 +131,10 @@ async function check() {
     await delay(400)
     const record = path.join(upgrade, '.local-data', 'desktop', 'state.json')
     const before = fs.readFileSync(record)
-    for (const file of fs.readdirSync(current, { recursive: true })) {
-      const source = path.join(current, file)
+    for (const { source, file, directory } of entries(current)) {
       const dest = path.join(upgrade, file)
-      const stat = fs.lstatSync(source)
-      if (stat.isDirectory()) fs.mkdirSync(dest, { recursive: true })
+      if (directory) fs.mkdirSync(dest, { recursive: true })
       else {
-        assert(stat.isFile())
         // Windows can release Electron subprocess handles just after the main window exits.
         const deadline = Date.now() + 5000
         for (;;) {

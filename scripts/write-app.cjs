@@ -1,10 +1,11 @@
 const fs = require('node:fs')
 const path = require('node:path')
+const { copyTree } = require('./copy-tree.cjs')
 module.exports = function writeApp(resources) {
   const dir = path.join(resources, 'app')
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'blackboard-build'), 'local')
-  fs.cpSync('out', path.join(dir, 'out'), { recursive: true })
+  copyTree('out', path.join(dir, 'out'))
   fs.unlinkSync(path.join(resources, 'default_app.asar'))
   const { name, productName, version, main } = require('../package.json')
   fs.writeFileSync(

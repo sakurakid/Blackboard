@@ -381,3 +381,45 @@ test('分块校验与旧版构建指纹一致，覆盖非整块文件及末尾�
   fs.writeFileSync(exe, binary)
   assert.notEqual(fingerprint(root), previous)
 })
+
+test('构建逐文件复制中文空格和空目录，保留字节及权限，拒绝覆盖和递归复制自身', (ctx) => {
+  const { copyTree } = require('../scripts/copy-tree.cjs')
+  const root = temp(ctx)
+  const source = path.join(root, '原始 文件')
+  const target = path.join(root, '输出 文件')
+  fs.mkdirSync(path.join(source, '空 目录'), { recursive: true })
+  const name = '图表 🖥️.bin'
+  const data = Buffer.from([0, 13, 10, 0x80, 0xff])
+  fs.writeFileSync(path.join(source, name), data, { mode: 0o755 })
+  copyTree(source, target)
+  assert.deepEqual(fs.readdirSync(root).sort(), ['原始 文件', '输出 文件'].sort())
+  assert.deepEqual(fs.readdirSync(path.join(target, '空 目录')), [])
+  assert.deepEqual(fs.readFileSync(path.join(target, name)), data)
+  assert.equal(
+    fs.statSync(path.join(target, name)).mode,
+    fs.statSync(path.join(source, name)).mode,
+  )
+  assert.throws(() => copyTree(source, target), /不覆盖/)
+  assert.throws(() => copyTree(source, path.join(source, '嵌套')), /源目录内/)
+  assert(!fs.existsSync(path.join(source, '嵌套')))
+})
+
+test('构建只复制普通独立文件，不沿目录链接或硬链接带入外部内容', (ctx) => {
+  const { copyTree } = require('../scripts/copy-tree.cjs')
+  const root = temp(ctx)
+  const external = path.join(root, 'outside')
+  const source = path.join(root, 'source')
+  fs.mkdirSync(source)
+  fs.mkdirSync(external)
+  fs.writeFileSync(path.join(external, 'private'), 'private')
+  fs.linkSync(path.join(external, 'private'), path.join(source, 'linked'))
+  assert.throws(() => copyTree(source, path.join(root, 'output')), /链接/)
+  fs.unlinkSync(path.join(source, 'linked'))
+  fs.symlinkSync(
+    external,
+    path.join(source, 'alias'),
+    process.platform === 'win32' ? 'junction' : 'dir',
+  )
+  assert.throws(() => copyTree(source, path.join(root, 'output')), /链接/)
+  assert.deepEqual(fs.readdirSync(path.join(root, 'output')), [])
+})

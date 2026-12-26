@@ -192,7 +192,7 @@ try {
 Codex 回环覆盖无项目讨论、只读评审和工作树开发，检查本机 CLI 发给模拟服务的请求及完成事件。只在临时目录里使用测试数据。缺少的 CLI 会跳过，其他 Windows 桌面测试继续使用模拟 CLI。
 
 - macOS 上运行 `npm run mac`。本地签名和校验成功后替换 `dist` 内的应用，保留最近一份可识别的旧版备份。无法验证的旧包会保留。当前未做发行签名或公证。
-- Windows 上运行 `npm run win` 再执行 `npm run smoke:win`。这组测试使用本地模拟 CLI，覆盖打包应用的九个桌面流程。真实模型登录和计费调用需另行验证。
+- Windows 上运行 `npm run win` 再执行 `npm run smoke:win`。这组测试使用本地模拟 CLI，覆盖打包应用的十个桌面流程。真实模型登录和计费调用需另行验证。
 - `npm run clean:qa` 只预览可清理的缓存数量。`npm run clean:qa -- --apply` 仅清理已退出桌面测试实例的浏览器缓存，保留任务、工作树、测试记录和 `.local-data/desktop`。
 
 [架构](docs/architecture-design.md) · [生命周期](docs/task-lifecycle-spec.md) · [界面规范](docs/ui-design.md)

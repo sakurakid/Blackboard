@@ -23,6 +23,7 @@ for (const test of [
   'outputs-smoke',
   'collaboration-smoke',
   'dependencies-smoke',
+  'windows-path-smoke',
 ]) {
   execFileSync(process.execPath, [path.join(__dirname, test + '.cjs')], { env, stdio: 'inherit' })
 }

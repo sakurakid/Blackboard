@@ -8,7 +8,7 @@ const { execFileSync } = require('node:child_process')
   const base = path.resolve('.local-data/checks')
   fs.mkdirSync(base, { recursive: true })
   const evidence = fs.mkdtempSync(path.join(base, 'dependency-ui-'))
-  const repo = path.join(evidence, 'compare-text')
+  const repo = path.join(evidence, '差异对比 compare-text')
   fs.mkdirSync(repo)
   const git = (...args) =>
     execFileSync(
@@ -48,7 +48,10 @@ const { execFileSync } = require('node:child_process')
   )
   git('add', '.')
   git('commit', '-m', 'initial')
-  fs.cpSync('node_modules/diff', path.join(repo, 'node_modules/diff'), { recursive: true })
+  require('../scripts/copy-tree.cjs').copyTree(
+    'node_modules/diff',
+    path.join(repo, 'node_modules/diff'),
+  )
   fs.writeFileSync(path.join(repo, '.env.local'), 'EXAMPLE=fake')
   let stateFile
   const app = await _electron.launch({
