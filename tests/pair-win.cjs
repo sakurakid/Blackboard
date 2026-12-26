@@ -208,7 +208,6 @@ if(index===0&&name==='claude'&&process.argv.includes('acceptEdits')){
       .waitFor()
     await page.getByText('取消', { exact: true }).click()
     assert.deepEqual(calls(), ['claude', 'codex'])
-    assert.deepEqual(calls(), ['claude', 'codex'])
     assert.equal(await text.inputValue(), next)
     await retry.click()
     await page.getByText(/缺少升级前的备份步骤/).waitFor()
@@ -230,7 +229,33 @@ if(index===0&&name==='claude'&&process.argv.includes('acceptEdits')){
     assert(!first.includes(next))
     assert.equal(first, fs.readFileSync(path.join(dir, 'request-2'), 'utf8'))
     assert.equal(await page.locator('article .question').count(), 1)
-    assert.equal(await page.locator('.message:visible .pair-role').innerText(), '只读复核')
+    const badge = page.locator('.message:visible .review-badge')
+    const inspect = async (label, keyboard) => {
+      await badge.filter({ hasText: label }).waitFor()
+      assert.equal(await badge.innerText(), label)
+      assert.match(await badge.getAttribute('title'), /查看复核要求和资料/)
+      assert.equal(
+        await badge.evaluate(
+          (b) =>
+            b.scrollWidth <= b.clientWidth + 1 &&
+            b.closest('.by').scrollWidth <= b.closest('.by').clientWidth + 1,
+        ),
+        true,
+      )
+      if (keyboard) await badge.press('Enter')
+      else await badge.click()
+      const data = await page.locator('dialog[open] pre.document').innerText()
+      assert(data.includes(request))
+      assert(data.includes('在设置里选择升级'))
+      assert(!data.includes('所有旧版本都已验证'))
+      assert(!data.includes('请在安装前先备份。'))
+      assert(!data.includes(next))
+      await page.keyboard.press('Escape')
+      await page.locator('dialog[open]').waitFor({ state: 'hidden' })
+    }
+    await inspect('只读复核', true)
+    assert.equal(await text.inputValue(), next)
+    assert.deepEqual(calls(), ['claude', 'codex', 'codex'])
     assert.equal(
       await page.locator('.work-summary summary').innerText(),
       '查看 Claude 的执行记录',
@@ -239,10 +264,16 @@ if(index===0&&name==='claude'&&process.argv.includes('acceptEdits')){
     await shot('review')
     fs.appendFileSync(path.join(state.dir, '升级说明.md'), '请在安装前先备份。')
     await page.reload()
+    await inspect('复核针对旧版', false)
+    assert.equal(await page.locator('.turn-note.review-wait').count(), 0)
+    await commit.click()
     await page
-      .locator('.turn-note.review-wait')
-      .filter({ hasText: /上次复核对应旧版本/ })
+      .locator('dialog[open]')
+      .getByText(/上次复核对应旧版本/)
       .waitFor()
+    await page.getByText('取消', { exact: true }).click()
+    assert.equal(await text.inputValue(), next)
+    assert.deepEqual(calls(), ['claude', 'codex', 'codex'])
     assert(!(await commit.evaluate((el) => el.classList.contains('primary'))))
     assert.equal(await retry.count(), 0)
     await shot('changed')
@@ -262,6 +293,10 @@ if(index===0&&name==='claude'&&process.argv.includes('acceptEdits')){
     await active.getByText('待复核', { exact: true }).waitFor()
     assert.deepEqual(calls(), ['claude', 'codex', 'codex', 'codex'])
     await shot('waiting')
+    await inspect('复核针对旧版', true)
+    await page.reload()
+    await inspect('复核针对旧版', false)
+    assert.deepEqual(calls(), ['claude', 'codex', 'codex', 'codex'])
     assert.deepEqual(errors, [])
     console.log('Pair draft, swap, stale Enter, retry only review and missing files OK')
   } catch (e) {

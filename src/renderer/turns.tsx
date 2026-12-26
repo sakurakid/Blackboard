@@ -1,3 +1,4 @@
+import { reviewRole, reviewStatus } from '../direct'
 import { sender } from '../partner'
 import React, { useEffect, useRef, useState } from 'react'
 import {
@@ -244,22 +245,24 @@ function FollowAnswer({ run }: { run: Run }) {
 const needsNavigation = (r: Run) =>
   r.answer.length >= 720 || r.answer.split('\n', 13).length === 13
 
-const CurrentVersion = React.createContext<string | undefined>(undefined)
+const ReviewSnapshot = React.createContext<string | undefined>(undefined)
 function ReviewBadge({ run, show }: { run: Run; show: (id: string) => void }) {
-  const version = React.useContext(CurrentVersion)
-  const stale = !!run.reviewedVersion && !!version && run.reviewedVersion !== version
+  const snapshot = React.useContext(ReviewSnapshot)
+  const role = reviewRole(run)
+  if (!role) return <span className="role pair-role">执行</span>
+  const state = reviewStatus(run, snapshot)
   return (
     <button
-      className={'review-badge role ' + (stale ? 'review-wait' : 'pair-role')}
-      title={'查看审查要求和资料 · ' + run.model}
+      className={'review-badge role ' + (state === 'current' ? 'pair-role' : 'review-wait')}
+      title={'查看' + role + '要求和资料 · ' + run.model}
       onClick={() => show(run.id)}
     >
       <ScanEye aria-hidden="true" />
-      {stale
-        ? '审查针对旧版'
-        : !version || !run.reviewedVersion
-          ? '审查 · 版本未确认'
-          : '只读审查'}
+      {state === 'stale'
+        ? role + '针对旧版'
+        : state === 'unknown'
+          ? role + ' · 版本未确认'
+          : '只读' + role}
     </button>
   )
 }
@@ -300,11 +303,8 @@ function Answer({
         <b className="ellipsis" title={run.model}>
           {displaySender(run)}
         </b>
-        {run.dispatch?.direct?.kind === 'review' && <ReviewBadge run={run} show={show} />}
-        {run.dispatch?.direct?.kind === 'pair' && (
-          <span className="role pair-role">
-            {run.dispatch.index === 1 ? '只读复核' : '执行'}
-          </span>
+        {(run.dispatch?.direct?.kind === 'review' || run.dispatch?.direct?.kind === 'pair') && (
+          <ReviewBadge run={run} show={show} />
         )}
         {run.files?.length && (!run.native || grouped) ? (
           <span title={run.files.join('、')} className="role ellipsis">
@@ -539,7 +539,7 @@ const MemoTurn = React.memo(
 
 export function Turns({
   task,
-  reviewVersion,
+  snapshot,
   show,
   receipt,
   pin,
@@ -548,7 +548,7 @@ export function Turns({
   busy,
 }: {
   task: Task
-  reviewVersion?: string
+  snapshot?: string
   show: (id: string) => void
   receipt: React.ReactNode
   pin?: Pin
@@ -587,7 +587,7 @@ export function Turns({
   }, [task.runs])
   const anchor = receipt && commitAnchor(task)
   return (
-    <CurrentVersion.Provider value={reviewVersion}>
+    <ReviewSnapshot.Provider value={snapshot}>
       <PinAction.Provider value={pin ? pinCurrent : undefined}>
         <AnswerChoices.Provider value={choices}>
           {(!anchor || anchor === 'initial') && receipt}
@@ -604,6 +604,6 @@ export function Turns({
           ))}
         </AnswerChoices.Provider>
       </PinAction.Provider>
-    </CurrentVersion.Provider>
+    </ReviewSnapshot.Provider>
   )
 }

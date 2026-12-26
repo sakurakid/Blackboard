@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import path from 'node:path'
 import fs from 'node:fs'
-import { reviewPrompt } from '../src/direct'
+import { reviewPrompt, reviewRole, reviewSnapshot, reviewStatus } from '../src/direct'
 import { hash } from '../src/main/workspace'
 import { file, scenario, step, plan } from './team-fixture'
 import type { Provider } from '../src/shared'
@@ -63,6 +63,11 @@ test('在同一个任务中从 Claude 切到 Gemini，点击审查单独只读�
   assert.equal(check.dispatch?.message, reviewPrompt)
   assert.equal(check.mode, '审阅')
   assert.equal(check.reviewedVersion, e.detail(t).version)
+  const snapshot = reviewSnapshot(t, e.detail(t))
+  assert.equal(reviewRole(check), '审查')
+  assert.equal(reviewStatus(check, snapshot), 'current')
+  assert.equal(reviewStatus(check, snapshot + 'other-commit'), 'stale')
+  assert.equal(reviewStatus({ ...check, reviewedVersion: 'unexpected' }, snapshot), 'unknown')
   assert.equal(check.solo, true)
   assert.equal(t.direct, undefined)
   assert.equal(t.draft, '')

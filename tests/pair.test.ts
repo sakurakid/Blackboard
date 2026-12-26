@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
-import { directKey } from '../src/direct'
+import { directKey, reviewRole, reviewSnapshot, reviewStatus } from '../src/direct'
 import { Engine } from '../src/main/engine'
 import { git, hash } from '../src/main/workspace'
 import { status, type Provider, type Task } from '../src/shared'
@@ -112,6 +112,45 @@ test('互换分工只对本轮生效，文档无测试保持未验证，引用�
   await done()
   assert.equal(t.runs.at(-1)?.answer, '继续普通对话')
   assert.equal(calls().length, 3)
+})
+
+test('复核跟随实际文件版本，继续对话、重开、撤回全部改动和资料不可用可区分', async (ctx) => {
+  const { e, t, send, done, root } = scenario(ctx, {
+    codex: [file('安装.md', '请先备份。'), { answer: '不涉及远程操作' }],
+    claude: [{ answer: '请补恢复步骤。' }],
+  })
+  select(e, t)
+  send('编写安装说明，提醒先备份')
+  await done()
+  assert.equal(reviewRole(t.runs[0]), undefined)
+  assert.equal(reviewRole(t.runs[1]), '复核')
+  const fileName = path.join(t.dir, '安装.md')
+  const original = fs.readFileSync(fileName)
+  fs.appendFileSync(fileName, '再安装。')
+  send('操作涉及网络吗？')
+  await done()
+  const restored = new Engine(root)
+  const task = restored.db.tasks.find((x) => x.id === t.id)!
+  assert.equal(task.runs.length, 3)
+  const check = task.runs[1]
+  const status = () => reviewStatus(check, reviewSnapshot(task, restored.detail(task)))
+  assert.equal(status(), 'stale')
+  fs.unlinkSync(fileName)
+  assert.equal(status(), 'stale')
+  fs.writeFileSync(fileName, original)
+  assert.equal(status(), 'current')
+  const d = restored.detail(task)
+  assert.equal(reviewStatus(check, reviewSnapshot({ ...task, commit: 'next' }, d)), 'stale')
+  assert.equal(
+    reviewStatus({ ...check, reviewedVersion: undefined }, reviewSnapshot(task, d)),
+    'unknown',
+  )
+  assert.equal(reviewStatus(check, reviewSnapshot(task)), 'unknown')
+  assert.equal(reviewStatus(check, reviewSnapshot({ ...task, closed: true }, d)), 'unknown')
+  assert.equal(
+    reviewStatus(check, reviewSnapshot(task, { ...d, warning: '目录不可用' })),
+    'unknown',
+  )
 })
 
 test('没有文件产出，空口声称写好了也不发复核、不重启、不标为已交付', async (ctx) => {

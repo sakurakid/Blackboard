@@ -1,4 +1,11 @@
-import { type AnswerSource, type Direct, type Provider, type Task, type Detail } from './shared'
+import {
+  type AnswerSource,
+  type Direct,
+  type Provider,
+  type Run,
+  type Task,
+  type Detail,
+} from './shared'
 
 export const reviewPrompt =
   '只读，审阅当前改动，按严重程度列出问题、文件位置、复现方法和缺失的测试。'
@@ -67,9 +74,31 @@ export function recipientState(target: Direct, available: Provider[]) {
   return { missing, toggles, replacement }
 }
 
-export function reviewRevision(t: Task, d?: Detail) {
-  if (t.closed || !d || d.warning || !(d.changes.length || d.committed?.length)) return
+// A clean worktree is still a snapshot. Reverting all changes makes an old
+// review stale even though there is nothing left to send for a new review.
+export function reviewSnapshot(t: Task, d?: Detail) {
+  if (t.closed || d?.warning || !d?.version) return
   return d.version + '/' + (t.commit || '')
+}
+
+export function reviewRevision(t: Task, d?: Detail) {
+  if (d?.changes.length || d?.committed?.length) return reviewSnapshot(t, d)
+}
+
+export function reviewRole({ dispatch }: Run) {
+  if (dispatch?.direct?.kind === 'review') return '审查'
+  if (dispatch?.direct?.kind === 'pair' && dispatch.index === 1) return '复核'
+}
+
+export function reviewStatus(run: Run, snapshot?: string) {
+  const role = reviewRole(run)
+  if (!role || !snapshot || !run.reviewedVersion) return 'unknown'
+  // A paired reviewer always reads the uncommitted tree. A later independent
+  // review can also refer to an existing commit.
+  const tree = run.reviewedVersion + '/'
+  const source = role === '复核' ? tree : run.dispatch?.direct?.revision
+  if (!source?.startsWith(tree)) return 'unknown'
+  return source === snapshot ? 'current' : 'stale'
 }
 
 const inspect =

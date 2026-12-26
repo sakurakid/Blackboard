@@ -1,5 +1,5 @@
 import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } from './branches'
-import { compareLabel, directKey, reviewPrompt } from '../direct'
+import { compareLabel, directKey, reviewPrompt, reviewSnapshot, reviewStatus } from '../direct'
 import { nextAttention, refreshPass, visit, type AttentionPass } from './attention'
 import { AttentionBar } from './attention-bar'
 import { Reconnect, RecoveredText } from './reconnect'
@@ -615,17 +615,21 @@ function App() {
       (item) => item.dispatch?.id === r.dispatch!.id && item.isolated && item.files?.length,
     )
   )
+  const snapshot = t && reviewSnapshot(t, d)
   const pairResult = r?.dispatch?.direct?.kind === 'pair' && !running && !t?.commit
-  const staleReview = pairResult && !!r.reviewedVersion && r.reviewedVersion !== d?.version
+  const pairReview =
+    pairResult && r.dispatch?.index === 1 ? reviewStatus(r, snapshot) : undefined
   const reviewNotice = !pairResult
     ? ''
-    : staleReview
+    : pairReview === 'stale'
       ? '文件已变化。上次复核对应旧版本，请重新核对当前改动。'
-      : r.dispatch?.index === 1 && r.state !== '已完成'
-        ? '复核未完成。提交只保存本地改动，不能代替复核。'
-        : r.reviewGap
-          ? '本轮未复核。' + r.reviewGap + '。'
-          : ''
+      : pairReview === 'unknown'
+        ? '无法确认上次复核的版本，请核对当前改动。'
+        : pairReview && r.state !== '已完成'
+          ? '复核未完成。提交只保存本地改动，不能代替复核。'
+          : r.reviewGap
+            ? '本轮未复核。' + r.reviewGap + '。'
+            : ''
   const passed = t?.test?.state === '通过'
   const result = mergeInfo(t)
   const integrated = result?.state === '已合并' ? result : undefined
@@ -2096,7 +2100,7 @@ function App() {
                 )}
                 <Turns
                   task={t}
-                  reviewVersion={d.warning ? undefined : d.version}
+                  snapshot={snapshot}
                   show={show}
                   pin={running || t.closed ? undefined : pin}
                   answers={
@@ -2136,7 +2140,7 @@ function App() {
                   }
                 />
                 {!running &&
-                  !staleReview &&
+                  (!pairReview || pairReview === 'current') &&
                   direct?.kind !== 'partner' &&
                   r?.dispatch?.direct?.kind !== 'partner' &&
                   (r?.dispatch?.planner || r?.dispatch?.direct) &&
@@ -2150,7 +2154,6 @@ function App() {
                       busy={busy || !!db.saveIssue}
                     />
                   )}
-                {staleReview && <small className="turn-note review-wait">{reviewNotice}</small>}
                 {t.proposal && (
                   <div className="result">
                     <div className="row delivery">
