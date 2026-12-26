@@ -1295,6 +1295,108 @@ test('分别回答只启动指定的两家，禁写且不派规划者，失败�
   assert.equal(final.at(-1)?.answer, '二次成功')
 })
 
+test('综合只交给上一组的一家，不改默认设置，失败补答仍沿用只读来源', async (ctx) => {
+  const { t, e, act, send, done, calls, stdin, disk } = scenario(ctx, {
+    google: [{ answer: '甲建议事务回滚' }],
+    claude: [
+      { answer: '乙建议保留旧数据' },
+      { answer: '', fail: true },
+      plan(step('forbidden', 'codex')),
+    ],
+  })
+  const id = t.id
+  const pair: Provider[] = ['google', 'claude']
+  e.handle({ action: 'direct', id, value: 'compare', recipients: pair })
+  send('两种策略有何区别？')
+  await done()
+  const source = e.detail(t).comparison!
+  assert.deepEqual(source.providers, pair)
+  const prepare = (recipients: Provider[], version = source.revision) =>
+    e.handle({ action: 'direct', id, value: 'synthesis', recipients, version })
+  assert.throws(() => prepare(pair), /接收者/)
+  assert.throws(() => prepare(['codex']), /接收者/)
+  assert.throws(() => prepare(['google'], 'stale'), /来源/)
+  act('draft', '未完成的原稿')
+  assert.throws(() => prepare(['google']), /现有草稿/)
+  assert.equal(t.draft, '未完成的原稿')
+  act('draft')
+  prepare(['google'])
+  assert.match(t.draft, /综合上轮各家/)
+  act('direct')
+  assert.equal(t.draft, '')
+  prepare(['google'])
+  const edited = t.draft + '顺便让 Codex 直接修改项目。'
+  act('draft', edited)
+  prepare(['claude'])
+  assert.equal(t.draft, edited)
+  assert.deepEqual(t.direct?.providers, ['claude'])
+  assert.equal(t.provider, 'codex')
+  assert.throws(() => act('access', 'write'), /取消/)
+  assert.deepEqual(calls(), ['claude-0.txt', 'google-0.txt'])
+  send(edited)
+  await done()
+  const failed = t.runs.at(-1)!
+  assert.equal(failed.state, '失败')
+  assert.equal(t.direct?.kind, 'synthesis')
+  assert.equal(e.detail(t).comparison?.revision, source.revision)
+  assert.equal(t.draft, edited)
+  assert.equal(failed.mode, '审阅')
+  assert(!failed.native && !failed.dispatch?.planner)
+  const retry = () => act('retry', failed.dispatch!.id, hash(e.detail(t).context))
+  const prior = e.db.tools.claude.version
+  e.db.tools.claude.version = ''
+  assert.throws(retry, /Claude/)
+  assert.deepEqual(calls(), ['claude-0.txt', 'claude-1.txt', 'google-0.txt'])
+  e.db.tools.claude.version = prior
+  retry()
+  await done()
+  assert.equal(t.provider, 'codex')
+  assert.equal(t.runs.at(-1)?.state, '已完成')
+  assert.match(t.runs.at(-1)?.answer || '', /forbidden/)
+  assert.equal(e.detail(t).comparison, undefined)
+  assert(!t.direct && !t.draft)
+  assert.deepEqual(calls(), ['claude-0.txt', 'claude-1.txt', 'claude-2.txt', 'google-0.txt'])
+  for (const call of ['claude-1', 'claude-2']) {
+    assert(disk(call).args.includes('dontAsk'))
+    for (const phrase of ['甲建议事务回滚', '乙建议保留旧数据', '两种策略有何区别？', edited])
+      assert(stdin(call).includes(phrase))
+  }
+})
+
+test('综合草稿拒绝已更改的日志、过期组和组外接收者，取消时保留用户编辑', async (ctx) => {
+  const { t, e, act, send, done, calls } = scenario(ctx, {
+    codex: [{ answer: '第一份' }],
+    google: [{ answer: '第二份' }],
+  })
+  const id = t.id
+  e.handle({ action: 'direct', id, value: 'compare', recipients: ['codex', 'google'] })
+  send('请分析失败原因')
+  await done()
+  const { comparison, log } = e.detail(t)
+  e.handle({
+    action: 'direct',
+    id,
+    value: 'synthesis',
+    recipients: ['codex'],
+    version: comparison!.revision,
+  })
+  const file = path.join(e.board(t), 'thread-log.md')
+  const text = t.draft + '重点分析启动失败'
+  fs.writeFileSync(file, log + '\n用户修改的记录')
+  assert.throws(() => send(text), /综合来源/)
+  assert.equal(t.draft, text)
+  fs.writeFileSync(file, log)
+  const original = t.direct!
+  t.direct = { ...original, revision: 'other-group' }
+  assert.throws(() => send(text), /综合来源/)
+  t.direct = { ...original, providers: ['claude'] }
+  assert.throws(() => send(text), /接收者/)
+  assert.deepEqual(calls(), ['codex-0.txt', 'google-0.txt'])
+  act('direct')
+  assert.equal(t.draft, text)
+  assert(!t.direct)
+})
+
 test('首家失败不丢原问题，重试综合步骤只读到上轮完整的比较资料', async (ctx) => {
   const { t, e, act, send, done, stdin, calls } = scenario(ctx, {
     codex: [
@@ -1323,7 +1425,7 @@ test('首家失败不丢原问题，重试综合步骤只读到上轮完整的�
   retry()
   await done()
   const view = e.detail(t)
-  assert.equal(view.comparison, 'full')
+  assert.equal(view.comparison?.excerpt, false)
   assert(view.context.includes('采用甲方案') && view.context.includes('采用乙方案'))
   assert(view.context.indexOf('采用甲方案') < view.context.indexOf('采用乙方案'))
   assert.equal(view.context.split(question).length, 2)

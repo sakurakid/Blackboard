@@ -154,7 +154,9 @@ function Turn({
           {plan?.direct
             ? plan.direct.kind === 'review'
               ? names[leader] + ' 审阅'
-              : '分别回答'
+              : plan.direct.kind === 'synthesis'
+                ? names[leader] + ' 综合'
+                : '分别回答'
             : team
               ? plan?.planner
                 ? names[leader] + ' 分工'

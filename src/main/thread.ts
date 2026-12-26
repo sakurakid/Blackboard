@@ -1,4 +1,5 @@
-import { names, type Detail, type Run, type Task } from '../shared'
+import { hash } from './workspace'
+import { names, providers, type Detail, type Run, type Task } from '../shared'
 
 export function thread(t: Pick<Task, 'runs'>, legacy = false) {
   return t.runs
@@ -35,13 +36,25 @@ function comparison(
   runs: Run[],
   log: string,
 ): { tail: string; comparison?: Detail['comparison'] } | undefined {
-  const dispatch = runs.at(-1)?.dispatch
+  // A failed one-off synthesis has no reply in the log. Its restored draft
+  // and explicit retry must both refer to the same preceding answer group.
+  let end = runs.length
+  while (end > 0) {
+    const last = runs[end - 1]
+    if (
+      last.dispatch?.direct?.kind !== 'synthesis' ||
+      (last.state !== '失败' && last.state !== '已中断')
+    )
+      break
+    end--
+  }
+  const dispatch = runs[end - 1]?.dispatch
   const target = dispatch?.direct
   if (!dispatch || target?.kind !== 'compare' || ![2, 3].includes(target.providers?.length))
     return
-  let start = runs.length - 1
+  let start = end - 1
   while (start > 0 && runs[start - 1].dispatch?.id === dispatch.id) start--
-  const group = runs.slice(start)
+  const group = runs.slice(start, end)
   if (!group.some((r) => r.state === '已完成') || group.some((r) => r.state === '执行中'))
     return
 
@@ -58,7 +71,11 @@ function comparison(
       }
     }),
   ]
-  const complete = group.length === target.providers.length && parts.every((p) => p.body.trim())
+  const complete =
+    group.length === target.providers.length &&
+    new Set(target.providers).size === group.length &&
+    target.providers.every((p) => providers.includes(p)) &&
+    parts.every((p) => p.body.trim())
   let clipped = false
   let space = limit - parts.map((x) => x.heading).join('\n\n').length
   // Give short replies their exact cost first, then share remaining space.
@@ -71,9 +88,15 @@ function comparison(
   })
   const latest = parts.map((x) => x.heading + x.body).join('\n\n')
   const previous = start && space ? earlier(log, group, space) : ''
+  const tail = previous + latest
+  if (!complete) return { tail }
   return {
-    tail: previous + latest,
-    ...(complete ? { comparison: clipped ? 'excerpt' : 'full' } : {}),
+    tail,
+    comparison: {
+      revision: hash(JSON.stringify([dispatch.id, target.providers, latest])),
+      providers: target.providers.slice(),
+      excerpt: clipped,
+    },
   }
 }
 

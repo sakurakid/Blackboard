@@ -1,5 +1,5 @@
-import { directJobs, directKey, reviewers, reviewPrompt } from '../direct'
-import type { Direct } from '../shared'
+import { directJobs, directKey, matchesComparison, reviewers, reviewPrompt } from '../direct'
+import type { Detail, Direct } from '../shared'
 import { canWrite, restrictEdits, stepIsReadOnly } from '../intent'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -85,17 +85,20 @@ export function checkDirect(
   engine: Engine,
   t: Task,
   target: Direct,
+  comparison: Detail['comparison'],
   completed: Provider[] = [],
 ) {
   if (t.single) throw Error('当前仅使用一个模型，请先恢复自动协作')
   const recipients = target.providers
+  if (target.kind === 'synthesis' && !matchesComparison(target, comparison))
+    throw Error('综合来源或接收者已变化，请重新选择')
   if (
-    !['review', 'compare'].includes(target.kind) ||
+    !['review', 'compare', 'synthesis'].includes(target.kind) ||
     new Set(recipients).size !== recipients.length ||
     recipients.some((p) => !providers.includes(p)) ||
     (target.kind === 'review'
       ? recipients.length !== 1 || !reviewers(t, recipients).length
-      : recipients.length < 2)
+      : target.kind === 'compare' && recipients.length < 2)
   )
     throw Error('接收模型已变化，请重新选择')
   for (const p of recipients) {
@@ -113,11 +116,12 @@ export function checkDirect(
 export function startTurn(
   engine: Engine,
   t: Task,
-  base: string,
+  detail: Detail,
   publish: () => void,
   retry?: string,
   route?: { provider: Provider; step: string },
 ) {
+  const base = detail.context
   const previous = retry ? t.runs.filter((r) => r.dispatch?.id === retry) : []
   const plan = previous[0]?.dispatch
   const direct = retry ? plan?.direct : t.direct
@@ -126,6 +130,7 @@ export function startTurn(
       engine,
       t,
       direct,
+      detail.comparison,
       previous.filter((r) => r.state === '已完成').map((r) => r.provider),
     )
   const message =

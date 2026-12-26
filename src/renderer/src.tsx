@@ -72,6 +72,7 @@ import {
   names,
   status,
   type Command,
+  type Direct,
   type Provider,
   type Snapshot,
   type Task,
@@ -281,6 +282,15 @@ function App() {
         updates.request()
         return
       }
+      if (
+        c.action === 'direct' &&
+        (c.value === 'synthesis' || (!c.value && t?.direct?.kind === 'synthesis')) &&
+        editRevision.current === before
+      ) {
+        // Preparation and cancellation also save the generated text. Preserve
+        // any keystrokes entered while the worker was validating the source.
+        setDraft(snapshot.tasks.find((task) => task.id === c.id)?.draft || '')
+      }
       if (lock) setError('')
       acceptedRuns.current = savedRuns(snapshot)
       setDB(snapshot)
@@ -458,17 +468,24 @@ function App() {
     if (phaseTab) setTab((old) => (old === '黑板' ? old : phaseTab))
   }, [phaseId, phaseTab])
   const options = t && db ? shortcuts(db, t) : undefined
-  const missingRecipient = !!options?.recipients?.missing.length
-  const chooseDirect = async (reviewer?: Provider, recipients = options?.compare) => {
-    if (!options || !t || (!reviewer && !recipients)) return
+  const missingRecipient = !!options?.recipients?.missing.length || !!options?.staleSource
+  const setRecipients = async (kind: Direct['kind'], recipients?: Provider[]) => {
+    if (!options || !t || !recipients) return
     await act({
       action: 'direct',
       id: t.id,
-      value: reviewer ? 'review' : 'compare',
-      recipients: reviewer ? [reviewer] : recipients,
-      version: reviewer ? options.revision : undefined,
+      value: kind,
+      recipients,
+      version:
+        kind === 'review'
+          ? options.revision
+          : kind === 'synthesis'
+            ? d?.comparison?.revision
+            : undefined,
     })
   }
+  const chooseDirect = (reviewer?: Provider) =>
+    reviewer ? setRecipients('review', [reviewer]) : setRecipients('compare', options?.compare)
   const pictures = useImages(t?.id, act, setError, running, {
     discussion: discussing,
     compare: direct ? undefined : options?.compare,
@@ -684,7 +701,11 @@ function App() {
     // A key press can arrive in the same event as the selection, before React
     // commits the busy state. Do not queue a send against either set of recipients.
     if (pending.current?.action === 'direct' || busyAction === 'direct') {
-      if (t && (draft.trim() || t.attachments?.length)) setUnsent(t.id)
+      if (
+        t &&
+        (draft.trim() || t.attachments?.length || pending.current?.value === 'synthesis')
+      )
+        setUnsent(t.id)
       return
     }
     if (
@@ -1645,6 +1666,8 @@ function App() {
                       draft={draft}
                       busy={busy}
                       comparison={d.comparison}
+                      synthesizer={options?.synthesizer}
+                      synthesize={(p) => setRecipients('synthesis', [p])}
                       fill={(text) => {
                         updateDraft(text)
                         input.current?.focus({ preventScroll: true })
@@ -1701,10 +1724,13 @@ function App() {
                   <RecipientBar
                     key={t.id + directKey(direct)}
                     target={direct}
-                    reviewers={options.reviewers}
+                    alternatives={
+                      direct.kind === 'synthesis' ? options.synthesizers : options.reviewers
+                    }
+                    stale={options.staleSource}
                     state={options.recipients}
                     busy={busy}
-                    choose={chooseDirect}
+                    choose={(providers) => setRecipients(direct.kind, providers)}
                     cancel={() => action('direct', '')}
                   />
                 )}
@@ -1752,13 +1778,15 @@ function App() {
                         ? '写入或放弃建议后可发送…'
                         : direct?.kind === 'review'
                           ? reviewPrompt
-                          : direct
-                            ? '写下问题，每家独立回答…'
-                            : discussing
-                              ? '说说你的想法，也可以粘贴截图…'
-                              : t.runs.length
-                                ? '继续提问，或说说要改什么…'
-                                : '输入需求，粘贴图片，或直接点名模型…'
+                          : direct?.kind === 'synthesis'
+                            ? '希望怎样比较上轮回答？'
+                            : direct
+                              ? '写下问题，每家独立回答…'
+                              : discussing
+                                ? '说说你的想法，也可以粘贴截图…'
+                                : t.runs.length
+                                  ? '继续提问，或说说要改什么…'
+                                  : '输入需求，粘贴图片，或直接点名模型…'
                   }
                   onChange={(e) => updateDraft(e.target.value)}
                   onKeyDown={(e) => {

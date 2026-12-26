@@ -1,6 +1,6 @@
 import { startMerge } from './branch-merge'
 import { undo } from './checkpoints'
-import { directKey, reviewRevision } from '../direct'
+import { directKey, reviewRevision, synthesisPrompt } from '../direct'
 import { checkDirect, startTurn } from './turn'
 import { canWrite } from '../intent'
 import { thread, threadView } from './thread'
@@ -710,7 +710,7 @@ export class Engine {
       resume(p, t)
     }
     if (t.untitled && !retry) {
-      if (direct) checkDirect(this, t, direct)
+      if (direct) checkDirect(this, t, direct, d.comparison)
       t.title = Array.from(
         redact(t.draft.trim()).split('\n')[0] ||
           (direct?.kind === 'review' ? '审阅当前改动' : '图片讨论'),
@@ -724,7 +724,7 @@ export class Engine {
     startTurn(
       this,
       t,
-      original.context,
+      original,
       () => {
         if (!this.stops.has(t.id)) {
           const error = lastError(t)
@@ -1056,17 +1056,43 @@ export class Engine {
           }
           case 'direct': {
             if (!v) {
+              if (
+                t.direct?.kind === 'synthesis' &&
+                (t.draft === synthesisPrompt(false) || t.draft === synthesisPrompt(true))
+              )
+                t.draft = ''
               delete t.direct
               break
             }
-            if (!recipients || (v !== 'compare' && v !== 'review') || t.closed)
+            if (
+              !recipients ||
+              (v !== 'compare' && v !== 'review' && v !== 'synthesis') ||
+              t.closed
+            )
               throw Error('请重新选择协作方式')
             if (t.access === 'write') throw Error('请先取消本轮可写')
-            const revision = v === 'review' ? reviewRevision(t, this.detail(t)) : undefined
-            if (v === 'review' && (!revision || version !== revision))
+            const detail = v === 'compare' ? undefined : this.detail(t)
+            if (v === 'review' && (!version || version !== reviewRevision(t, detail)))
               throw Error('待审阅的改动已变化，请刷新后重新选择')
-            const target = { kind: v, providers: recipients, revision } as const
-            checkDirect(this, t, target)
+            const source = detail?.comparison
+            if (v === 'synthesis') {
+              if (
+                !source ||
+                detail?.warning ||
+                (t.direct && (t.direct.kind !== 'synthesis' || t.direct.revision !== version))
+              )
+                throw Error('综合来源已变化，请重新选择')
+              if (!t.direct && (t.draft || t.attachments?.length || t.proposal))
+                throw Error('已保留现有草稿，请先处理后再综合')
+            }
+            const target = {
+              kind: v,
+              providers: recipients,
+              revision: v === 'compare' ? undefined : version,
+            } as const
+            checkDirect(this, t, target, source)
+            if (v === 'synthesis' && source && !t.direct)
+              t.draft = synthesisPrompt(source.excerpt)
             t.direct = target
             break
           }

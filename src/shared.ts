@@ -103,7 +103,11 @@ export type Step = {
   after?: string[]
 }
 export type Recovery = { from: string; files: string[] }
-export type Direct = { kind: 'compare' | 'review'; providers: Provider[]; revision?: string }
+export type Direct = {
+  kind: 'compare' | 'review' | 'synthesis'
+  providers: Provider[]
+  revision?: string
+}
 export type Dispatch = {
   direct?: Direct
   relays?: [string, Recovery][]
@@ -261,7 +265,7 @@ export type State = {
   profilesRoot: string
 }
 export type Detail = {
-  comparison?: 'full' | 'excerpt'
+  comparison?: { revision: string; providers: Provider[]; excerpt: boolean }
   canBorrow?: boolean
   rules?: string[]
   contextKey?: string

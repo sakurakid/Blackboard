@@ -26,6 +26,12 @@ if (fs.existsSync(path.join(__dirname,'pairing'))) {
   if (name === 'claude' && first) process.exit(1)
 }
 const text = name === 'agy' ? JSON.parse(raw).message.content : raw
+if (fs.existsSync(path.join(__dirname,'pairing')) && text.includes('综合上轮各家')) {
+  if (name !== 'claude' || !args.includes('dontAsk')) process.exit(6)
+  fs.writeFileSync(path.join(__dirname,'summary.call'), text, {flag:'wx'})
+  console.log(JSON.stringify({type:'result', result:'两家都要防止重复预约。'}))
+  return
+}
 if (text.includes('两个 Git 恢复方案')) {
   if (name==='claude' && !fs.existsSync(path.join(__dirname,'last-ready')))process.exit(1)
   if (text.includes('综合上轮各家')) {
@@ -234,21 +240,24 @@ async function exercise(count, pair = false) {
     assert(await suggestion.isEnabled())
     assert.equal(await p.getByText('长内容已摘录').count(), 0)
     assert.equal(await p.locator('.apply-plan').count(), 0)
+    const synthesis = p.getByLabel('综合模型')
     const checkDraft = async (clipped) => {
+      await synthesis.waitFor()
       const prompt = await box.inputValue()
       assert.match(prompt, /^只读，/)
       for (const key of ['共识', '关键分歧', '依据不足', '建议']) assert(prompt.includes(key))
       assert.equal(prompt.includes('摘录'), clipped)
       assert(await box.evaluate((el) => el === document.activeElement))
-      assert(await suggestion.isDisabled())
-      await p.getByText('已填入草稿', { exact: true }).waitFor()
+      assert.equal(await suggestion.count(), 0)
+      assert.equal(await synthesis.inputValue(), 'codex')
       const current = await state()
       const entry = current.tasks.find((x) => x.id === t.id)
       assert.equal(entry.provider, t.provider)
       assert.equal(entry.access, t.access)
       assert.equal(entry.single, t.single)
       assert.equal(entry.runs.length, clipped ? 6 : count)
-      assert(!entry.direct)
+      assert.equal(entry.direct.kind, 'synthesis')
+      assert.deepEqual(entry.direct.providers, ['codex'])
       assert.equal(await p.locator('.send.stopping').count(), 0)
       return prompt
     }
@@ -262,13 +271,17 @@ async function exercise(count, pair = false) {
       await p.getByTitle('新建讨论', { exact: true }).click()
       await p.locator('.tab').getByText('新对话').waitFor()
       assert.equal(await suggestion.count(), 0)
-      await groupIcon(item).waitFor()
+      await item.getByRole('img', { name: 'Codex' }).waitFor()
       await p.reload()
-      await groupIcon(item).waitFor()
+      await item.getByRole('img', { name: 'Codex' }).waitFor()
       await item.click()
-      await groupIcon(p.locator('.tab')).waitFor()
+      await synthesis.waitFor()
       assert.equal(await box.inputValue(), prompt)
-      assert(await suggestion.isDisabled())
+      assert.equal(await suggestion.count(), 0)
+      await p.getByRole('button', { name: '取消综合' }).click()
+      await suggestion.waitFor()
+      assert.equal(await box.inputValue(), '')
+      await groupIcon(p.locator('.tab')).waitFor()
       // In a real worktree, one failed answer must leave only the retry.
       // Once complete the follow-up stays read-only and requires its own Enter.
       const sample = await p.evaluate(() => window.desk.invoke({ action: 'sample' }))
@@ -305,6 +318,7 @@ async function exercise(count, pair = false) {
       assert.equal(await p.locator('.apply-plan').count(), 0)
       await box.fill('')
       await suggestion.click()
+      await synthesis.waitFor()
       const check = await box.inputValue()
       assert.match(check, /^只读，/)
       assert(!fs.existsSync(path.join(root, 'sent-review')))
@@ -416,7 +430,7 @@ async function exercise(count, pair = false) {
       await shot('summarize-small')
       assert(
         await p
-          .locator('.compare-follow')
+          .locator('.direct-recipients')
           .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
       )
       await box.fill(prompt + '继续讨论，请综合刚才的三份结论。')

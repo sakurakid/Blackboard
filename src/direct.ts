@@ -3,6 +3,22 @@ import { type Direct, type Provider, type Task, type Detail } from './shared'
 export const reviewPrompt =
   '只读，审阅当前改动，按严重程度列出问题、文件位置、复现方法和缺失的测试。'
 
+export function synthesisPrompt(excerpt: boolean) {
+  return (
+    '只读，请直接综合上轮各家的回答，无需再分工。围绕原问题说明共识、关键分歧和依据不足的地方，给出你的建议和理由。' +
+    (excerpt ? '部分内容已摘录，请指出还需要核对哪些原文。' : '')
+  )
+}
+
+export function matchesComparison(target: Direct, source: Detail['comparison']) {
+  return (
+    !!source &&
+    source.revision === target.revision &&
+    target.providers.length === 1 &&
+    source.providers.includes(target.providers[0])
+  )
+}
+
 export function directKey(target?: Direct) {
   return target && [target.kind, ...target.providers, target.revision].join('/')
 }
@@ -60,6 +76,8 @@ export function directJobs(target: Direct) {
     instruction:
       target.kind === 'review'
         ? '独立审阅当前改动。按用户原始请求聚焦问题，列出证据和文件位置。明确指出只能看到路径、摘要或未能检查的部分，不假定已验证。'
-        : '独立回答用户原始请求，给出结论、理由和不确定之处。不代其他模型回答。',
+        : target.kind === 'synthesis'
+          ? '按用户原始请求综合上轮各家的回答，区分共同结论和分歧。只依据可见资料，注明依据不足之处。'
+          : '独立回答用户原始请求，给出结论、理由和不确定之处。不代其他模型回答。',
   }))
 }

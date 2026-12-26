@@ -481,12 +481,22 @@ aside .usage button > small {
   white-space: nowrap;
 }
 .direct-recipients select {
-  border: 0;
+  min-height: 28px;
   width: auto;
-  background: var(--surface);
-  color: inherit;
+  border: 1px solid #564971;
+  border-radius: 7px;
+  background: #30283f;
+  color: #d9cdff;
   font: inherit;
-  padding: 4px 6px;
+  padding: 3px 7px;
+  cursor: pointer;
+}
+.direct-recipients select:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.direct-recipients select option {
+  background: var(--floating);
+  color: var(--text);
 }
 .direct-recipients .cancel-recipients {
   padding: 6px;

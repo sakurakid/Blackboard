@@ -1,4 +1,4 @@
-import { recipientState, reviewers, reviewRevision } from '../direct'
+import { matchesComparison, recipientState, reviewers, reviewRevision } from '../direct'
 import React, { useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -38,11 +38,18 @@ export function shortcuts(db: Snapshot, task: Task) {
         task.provider !== p ||
         db.tools[p].catalog?.some((model) => model.id === task.modelId)),
   )
+  const source = db.detail?.comparison
+  const synthesizers = source?.providers.filter((p) => choices.includes(p)) || []
   const others = reviewers(task, choices)
   const revision = reviewRevision(task, db.detail)
   const allowed = !task.closed && !task.single && task.access !== 'write'
   return {
     reviewers: others,
+    synthesizers,
+    synthesizer: synthesizers.includes(task.provider) ? task.provider : synthesizers[0],
+    staleSource:
+      task.direct?.kind === 'synthesis' &&
+      (!matchesComparison(task.direct, source) || !!db.detail?.warning),
     recipients: task.direct && recipientState(task.direct, choices),
     review: allowed && revision ? others[0] : undefined,
     compare: allowed && choices.length >= 2 ? choices : undefined,
@@ -84,6 +91,8 @@ export function TaskLogo({ task, detail }: { task: Task; detail?: 'branch' | 'mo
 export function FollowUp({
   task,
   comparison,
+  synthesizer,
+  synthesize,
   canDevelop,
   draft,
   busy,
@@ -91,6 +100,8 @@ export function FollowUp({
 }: {
   task: Task
   comparison: Detail['comparison']
+  synthesizer?: Provider
+  synthesize: (provider: Provider) => void
   canDevelop: boolean
   draft: string
   busy: boolean
@@ -122,22 +133,30 @@ export function FollowUp({
       </button>
     )
   }
-  const excerpt = comparison === 'excerpt'
-  const prompt =
-    '只读，请直接综合上轮各家的回答，无需再分工。围绕原问题说明共识、关键分歧和依据不足的地方，给出你的建议和理由。' +
-    (excerpt ? '部分内容已摘录，请指出还需要核对哪些原文。' : '')
+  if (task.single || task.access === 'write') return null
   return (
     <div className="compare-follow row">
       <button
         type="button"
-        disabled={busy || occupied}
-        title={occupied ? '保留现有草稿，清空后可重新填入' : '把只读问题填入草稿，编辑后再发送'}
-        onClick={() => fill(prompt)}
+        aria-describedby="synthesis-recipient"
+        disabled={busy || occupied || !synthesizer}
+        title={
+          occupied
+            ? '保留现有草稿，清空后可重新填入'
+            : '准备只读草稿，可更换参与者，确认后再发送'
+        }
+        onClick={() => synthesizer && synthesize(synthesizer)}
       >
         综合各家意见 <ArrowDown />
       </button>
-      {excerpt && <small>长内容已摘录</small>}
-      {occupied && <small>{draft === prompt ? '已填入草稿' : '已保留现有草稿'}</small>}
+      <small id="synthesis-recipient">
+        {occupied
+          ? '已保留现有草稿'
+          : synthesizer
+            ? '交给 ' + names[synthesizer]
+            : '原参与者暂不可用'}
+      </small>
+      {comparison.excerpt && <small>长内容已摘录</small>}
     </div>
   )
 }

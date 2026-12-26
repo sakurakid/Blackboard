@@ -7,41 +7,46 @@ const list = (providers: Provider[]) => providers.map((p) => names[p]).join(' ·
 
 export function RecipientBar({
   target,
-  reviewers,
+  alternatives,
   state,
+  stale,
   busy,
   choose,
   cancel,
 }: {
   target: Direct
-  reviewers: Provider[]
+  alternatives: Provider[]
   state: ReturnType<typeof recipientState>
+  stale: boolean
   busy: boolean
-  choose: (reviewer?: Provider, recipients?: Provider[]) => void
+  choose: (recipients: Provider[]) => void
   cancel: () => void
 }) {
   const [minimum, showMinimum] = useState(false)
   const { missing, toggles, replacement } = state
   const review = target.kind === 'review'
-  const switchReview =
-    review && (reviewers.length > 1 || (!!missing.length && !!reviewers.length))
+  const summary = target.kind === 'synthesis'
+  const switchOne =
+    !stale &&
+    (review || summary) &&
+    (alternatives.length > 1 || (!!missing.length && !!alternatives.length))
   return (
     <div className="direct-recipients">
       <div className="row">
-        <b>{review ? '审阅改动' : '分别回答'}</b>
-        {switchReview ? (
+        <b>{review ? '审阅改动' : summary ? '综合意见' : '分别回答'}</b>
+        {switchOne ? (
           <select
-            aria-label="审阅模型"
+            aria-label={review ? '审阅模型' : '综合模型'}
             disabled={busy}
             value={target.providers[0]}
-            onChange={(event) => choose(event.target.value as Provider)}
+            onChange={(event) => choose([event.target.value as Provider])}
           >
             {!!missing.length && (
               <option disabled value={missing[0]}>
                 {names[missing[0]]}
               </option>
             )}
-            {reviewers.map((p) => (
+            {alternatives.map((p) => (
               <option key={p} value={p}>
                 {names[p]}
               </option>
@@ -68,7 +73,7 @@ export function RecipientBar({
                   )
                     e.preventDefault()
                 }}
-                onClick={() => (next ? choose(undefined, next) : showMinimum(true))}
+                onClick={() => (next ? choose(next) : showMinimum(true))}
               >
                 {chosen ? <Check /> : <Plus />}
                 {names[provider]}
@@ -81,26 +86,26 @@ export function RecipientBar({
         <button
           type="button"
           className="cancel-recipients"
-          title="取消本轮指定"
-          aria-label="取消本轮指定"
+          title={summary ? '取消综合，保留手动编辑的内容' : '取消本轮指定'}
+          aria-label={summary ? '取消综合' : '取消本轮指定'}
           disabled={busy}
           onClick={cancel}
         >
           <X />
         </button>
       </div>
-      {!!missing.length ? (
+      {stale ? (
+        <div role="status" className="recipient-warning">
+          上轮回答已变化，请取消综合后重新核对
+        </div>
+      ) : !!missing.length ? (
         <div role="status" className="row recipient-warning">
           <span>
             {list(missing)} 暂不可用，
-            {replacement || switchReview ? '请换人或取消' : '请恢复后再发或取消指定'}
+            {replacement || switchOne ? '请换人或取消' : '请恢复后再发或取消指定'}
           </span>
           {replacement && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => choose(undefined, replacement)}
-            >
+            <button type="button" disabled={busy} onClick={() => choose(replacement)}>
               改为 {list(replacement)}
             </button>
           )}
