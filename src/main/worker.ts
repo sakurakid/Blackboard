@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { desktopSnapshot } from './history'
 import { Engine } from './engine'
 import { resolveOutput } from './outputs'
@@ -29,18 +30,22 @@ port.on('message', async ({ data: { key, c } }) => {
       // An unreadable state file must not trap a failed startup in the quit loop.
       const engine = await ready.catch(() => undefined)
       if (!engine) return process.exit(0)
-      if (c.value !== 'discardDraft') engine.flushDrafts()
+      const discard = c.value === 'discardDraft'
+      if (!discard) engine.flushDrafts()
       closing = true
+      try {
+        for (const stop of engine.stops.values()) stop()
+        while (engine.stops.size) await delay(60)
+        // Stopping a CLI can itself produce a final draft or a failed write.
+        if (!discard) engine.flushDrafts()
+      } catch (error) {
+        closing = false
+        engine.notify()
+        throw error
+      }
       clearInterval(poll)
       engine.accounts?.stop()
-      for (const stop of engine.stops.values()) stop()
-      const timer = setInterval(() => {
-        if (!engine.stops.size) {
-          clearInterval(timer)
-          process.exit(0)
-        }
-      }, 60)
-      return
+      return process.exit(0)
     }
     const engine = await ready
     if (closing) throw Error('正在关闭')

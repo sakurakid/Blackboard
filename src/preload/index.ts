@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('desk', {
     ipcRenderer.invoke('desk', { action: 'runContext', id, step }),
   inspect: () => ipcRenderer.invoke('desk', { action: 'inspect' }),
   image: (value: string) => ipcRenderer.invoke('desk', { action: 'image', value }),
+  pendingText: () => ipcRenderer.invoke('desk', { action: 'pendingText' }),
   invoke: (c: Command) => ipcRenderer.invoke('desk', c),
   onResultClick: (fn: (id: string) => void) => {
     const open = (_event: Electron.IpcRendererEvent, id: string) => fn(id)

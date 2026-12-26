@@ -117,7 +117,7 @@ export function prepareTurn(
   engine: Engine,
   t: Task,
   detail: Detail,
-  publish: () => void,
+  publish: () => boolean,
   retry?: string,
   route?: { provider: Provider; step: string },
 ) {
@@ -162,9 +162,10 @@ export function prepareTurn(
   }
   if (!retry && !direct) validate(leader)
   const active = new Map<string, () => void>()
-  // The first wave counts against the same two slots while Engine commits it.
-  // Subsequent steps run only after the initial request has been accepted.
-  let initial: { run: Run; launch: () => void }[] | undefined = []
+  // Reserving slots during planning keeps the two-process limit in force
+  // even though no process starts until this wave has been committed.
+  const ready: { run: Run; launch: () => void }[] = []
+  let blocked = false
   const group = retry || randomUUID()
   const runs = new Map<string, Run>()
   // Keep the patch source even when another recovery must finish first
@@ -298,12 +299,7 @@ export function prepareTurn(
   function start(r: Run, instructions: string, job?: Job) {
     t.runs.push(r)
     event((r.planning ? '理解需求' : '开始处理') + ' · ' + names[r.provider] + ' · ' + r.model)
-    if (initial) {
-      initial.push({ run: r, launch: () => launch(r, instructions, job) })
-      return
-    }
-    engine.record(t, r)
-    launch(r, instructions, job)
+    ready.push({ run: r, launch: () => launch(r, instructions, job) })
   }
   function launch(r: Run, instructions: string, job?: Job) {
     // Keep the raw protocol (including partial JSON and base64) out of snapshots.
@@ -454,7 +450,7 @@ export function prepareTurn(
   }
   function launchReady() {
     for (const [index, job] of jobs.entries()) {
-      if (active.size + (initial?.length ?? 0) >= 2) break
+      if (active.size + ready.length >= 2) break
       if (
         stopped ||
         runs.has(job.id) ||
@@ -623,14 +619,37 @@ export function prepareTurn(
     // A failed branch blocks its descendants, never unrelated siblings.
     if (r.state !== '已完成' && !recovering) failed = true
     storeImages(engine.root, r)
-    engine.record(t, r)
+    engine.recordProgress(t, r)
     if (recovering) event('文本冲突 · ' + names[r.provider] + ' 自动接力')
     else if (delegated) {
       t.runs.pop()
       event(names[leader] + ' 已安排 ' + jobs.length + ' 项工作')
     } else
-      event(names[r.provider] + ' · ' + r.state + (r.error ? ' · ' + r.error.slice(0, 100) : ''))
-    if (jobs.length && !stopped) launchReady()
+      event(
+        names[r.provider] + ' · ' + r.state + (r.error ? ' · ' + r.error.slice(0, 100) : ''),
+      )
+    if (jobs.length && !stopped && !blocked) launchReady()
+    if (ready.length) {
+      const wave = ready.splice(0)
+      if (
+        !engine.saveIssue &&
+        wave.every(({ run }) => engine.recordProgress(t, run)) &&
+        publish()
+      ) {
+        for (const { launch } of wave) launch()
+        return
+      }
+      // The planner or a sibling may already have done real work. Keep those
+      // results. Saving later never implicitly runs the rejected follow-up.
+      failed = blocked = true
+      for (const { run } of wave) {
+        run.state = '失败'
+        run.finishedAt = Date.now()
+        run.error = '本地记录保存失败，这一步未发送'
+        engine.recordProgress(t, run)
+      }
+      event('已暂停后续步骤，请先保存记录再重试')
+    }
     if (!active.size) {
       engine.stops.delete(t.id)
       if (!retry && (failed || stopped) && !t.draft && !t.attachments?.length) {
@@ -684,15 +703,14 @@ export function prepareTurn(
       const current = engine.detail(t, group)
       if (first && !current.warning) {
         first.retryContext = workspace?.retryKey(current.context) ?? hash(current.context)
-        engine.record(t, first)
-        engine.save()
+        engine.recordProgress(t, first)
+        engine.publishResult(t)
       }
     }
   }
   if (retry || direct) launchReady()
   else start(root, coordinator(leader, available, single, instructions, readable))
-  const wave = initial
-  initial = undefined
+  const wave = ready.splice(0)
   if (!wave.length) throw Error('没有可执行的步骤，请核对后重新发送')
   return wave
 }

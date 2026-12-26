@@ -1000,3 +1000,42 @@ aside header button:not(:hover) {
 .recent-title {
   padding: 4px 9px;
 }
+
+/* Inline so a failed write never hides an answer or steals input focus. */
+.save-notice,
+.save-notice > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.save-notice {
+  flex: none;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: #251f1c;
+  border-bottom: 1px solid #463429;
+  font-size: 13px;
+}
+.save-notice [role='alert'] {
+  color: var(--gold);
+  flex: 1 1 174px;
+}
+.save-notice [role='alert'] span {
+  display: block;
+  color: var(--soft);
+  font-size: 12px;
+}
+.save-notice .save-actions {
+  margin-left: auto;
+  gap: 5px;
+}
+.save-actions button {
+  padding: 6px 9px;
+}
+.save-actions button:first-child {
+  white-space: normal;
+}
+.save-actions button:last-child {
+  color: var(--blue);
+  background: var(--blue-tint);
+}

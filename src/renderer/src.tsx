@@ -1,5 +1,6 @@
 import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } from './branches'
 import { compareLabel, directKey, reviewPrompt } from '../direct'
+import { SaveNotice } from './save-notice'
 import { ThreadFind, type FindHandle } from './thread-find'
 import { projectHints, projectLabel, searchText } from './project-labels'
 import { rememberTask, recentTasks } from './recent'
@@ -412,7 +413,7 @@ function App() {
     return size < 1024 ? size + ' B' : (size / 1024).toFixed(size < 10240 ? 1 : 0) + ' KB'
   }, [d?.context])
   useEffect(() => {
-    if (!t?.unread || modal || paused) return
+    if (!t?.unread || modal || paused || db?.saveIssue) return
     const { id, unread } = t
     let reading = false
     const read = () => {
@@ -438,7 +439,7 @@ function App() {
     read()
     window.addEventListener('focus', read)
     return () => window.removeEventListener('focus', read)
-  }, [t?.id, t?.unread, modal, paused, atEnd])
+  }, [t?.id, t?.unread, modal, paused, atEnd, db?.saveIssue])
   const direct = t?.direct
   const recipient = !direct && t?.provider
   const signedOut = recipient && db && current(db, recipient).info?.signedOut
@@ -719,6 +720,7 @@ function App() {
       !t ||
       !d ||
       !hasMessage ||
+      db?.saveIssue ||
       running ||
       busy ||
       pictures.uploading ||
@@ -1593,6 +1595,16 @@ function App() {
             )}
           </header>
         )}
+        {db?.saveIssue && (
+          <SaveNotice
+            reason={db.saveIssue}
+            busy={busy}
+            act={act}
+            restored={() =>
+              requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
+            }
+          />
+        )}
         {!modal && warning}
         {!t || !p || !d ? (
           <Welcome
@@ -1607,6 +1619,11 @@ function App() {
             <div className="stream grow" ref={stream}>
               <div className="reading">
                 {d.warning && <p className="gold">{d.warning}</p>}
+                {d.customLog && !db.saveIssue && !executing && !d.warning && (
+                  <p className="gold">
+                    记录文件和对话内容有差异。已保留原文件，下次发送前请核对资料预览。
+                  </p>
+                )}
                 {starting && (
                   <div className="greeting">
                     <Mark />
@@ -1674,7 +1691,7 @@ function App() {
                     db={db}
                     draft={draft}
                     act={act}
-                    busy={busy}
+                    busy={busy || !!db.saveIssue}
                   />
                 )}
                 {t.proposal && (
@@ -1911,7 +1928,8 @@ function App() {
                     disabled={
                       busy ||
                       (!running &&
-                        (pictures.uploading ||
+                        (!!db.saveIssue ||
+                          pictures.uploading ||
                           !!t.proposal ||
                           signedOut ||
                           needsModel ||

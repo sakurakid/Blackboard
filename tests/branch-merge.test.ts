@@ -95,6 +95,34 @@ async function setup(ctx: TestContext, extraFile?: string) {
   return { engine, run, repo, root, t, source, target, before, advance, merge, done, duringTests }
 }
 
+test('合并已落到 Git 后状态保存失败，只补存记录，保持分支、提交和通知唯一', async (ctx) => {
+  const { engine, t, run, root, merge, done, source, target } = await setup(ctx)
+  const notes: string[] = []
+  engine.onResult = (_, label) => notes.push(label)
+  const replace = fs.renameSync
+  const lock = ctx.mock.method(fs, 'renameSync', (from: fs.PathLike, to: fs.PathLike) => {
+    if (to === engine.file && t.integration?.state === '已合并')
+      throw Object.assign(Error('busy'), { code: 'EBUSY' })
+    return replace(from, to)
+  })
+  merge()
+  const job = await done()
+  lock.mock.restore()
+  assert.equal(job.state, '已合并')
+  assert.equal(target(), source)
+  const before = run('reflog', 'show', 'main')
+  assert(engine.saveIssue)
+  assert.deepEqual(notes, [])
+  assert.throws(() => merge(), /先重试保存/)
+  engine.handle({ action: 'retrySave' })
+  engine.handle({ action: 'retrySave' })
+  assert.deepEqual(notes, ['分支已合并'])
+  assert.equal(run('reflog', 'show', 'main'), before)
+  assert.equal(target(), source)
+  const reopened = new Engine(root)
+  assert.equal(reopened.db.tasks[0].integration?.commit, source)
+})
+
 test('合回当前干净基准走快进，真实项目复测通过，保留任务分支和重启后的交付记录', async (ctx) => {
   const { engine, root, run, repo, t, source, target, before, merge, done } = await setup(ctx)
   assert.equal(target(), before)

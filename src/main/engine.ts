@@ -5,6 +5,7 @@ import { checkDirect, prepareTurn } from './turn'
 import { canWrite } from '../intent'
 import { thread, threadView } from './thread'
 import { History } from './history'
+import { PendingSaves, type LogTarget } from './pending'
 import { pinAnswer, repairDraft, ruleFiles } from './task-context'
 import { attach, storeImages } from './images'
 import fs from 'node:fs'
@@ -101,7 +102,8 @@ export class Engine {
     return new Engine(root, notify, native, found, { history, saved })
   }
   private draftTimer?: NodeJS.Timeout
-  private draftError = false
+  private drafted?: Task
+  private pending = new PendingSaves()
   private liveDetail?: { task: Task; view: Detail; expires: number }
   private discovery = new Map<Provider, symbol>()
   private fetching = new Set<string>()
@@ -235,19 +237,69 @@ export class Engine {
     this.save()
     atomic(path.join(this.board(t), 'thread-log.md'), thread(t))
   }
-  save() {
-    this.history.save(this.db, this.stops)
+  get saveIssue() {
+    return this.pending.issue
+  }
+  private checkStorage(action: string) {
+    if (
+      this.saveIssue &&
+      ![
+        'get',
+        'refresh',
+        'select',
+        'draft',
+        'read',
+        'stop',
+        'location',
+        'runContext',
+        'retrySave',
+        'pendingText',
+        'syncAccounts',
+      ].includes(action)
+    )
+      throw Error('有记录尚未保存，请先重试保存')
+  }
+  private writeState(hold?: ReadonlySet<Task>) {
+    this.history.save(this.db, this.stops, hold)
     clearTimeout(this.draftTimer)
     this.draftTimer = undefined
-    this.draftError = false
+    this.drafted = undefined
+  }
+  save() {
+    this.checkStorage('save')
+    this.writeState()
+  }
+  private flushPending() {
+    if (this.drafted) this.pending.draft(this.drafted)
+    // Keep background replies accessible for copy until their logs also commit.
+    const hold = this.pending.conversations()
+    const ok = this.pending.flush(
+      () => {
+        if (this.saveIssue) this.history.verifyIndex(hold)
+        this.writeState(hold)
+      },
+      (id, label) => this.onResult?.(id, label),
+    )
+    if (ok) {
+      for (const t of hold) this.history.release(t, this.db, this.stops)
+    } else {
+      clearTimeout(this.draftTimer)
+      this.draftTimer = undefined
+    }
+    return ok
   }
   flushDrafts() {
-    if (this.draftTimer) this.save()
+    if ((this.draftTimer || this.saveIssue) && !this.flushPending()) {
+      this.notify()
+      throw Error('本地记录尚未保存')
+    }
   }
   // Desktop IPC can yield while CLI discovery / network I/O is in flight.
   // Keep dispatch and version-sensitive Git operations synchronous and fresh.
   async request(input: unknown) {
     const c = schema.parse(input)
+    this.checkStorage(c.action)
+    if (c.action === 'pendingText') return this.pending.text()
     const p = c.provider
     if (c.action === 'runContext') {
       const t = c.id && c.id === this.db.current && this.db.tasks.find((x) => x.id === c.id)
@@ -292,6 +344,18 @@ export class Engine {
     }
     fs.mkdirSync(dir, { recursive: true })
     fs.appendFileSync(file, entry, { mode: 0o600 })
+  }
+  // A diagnostic append can fail independently of the authoritative history.
+  // Record the gap in the task itself, without losing a completed reply.
+  recordProgress(t: Task, r: Run) {
+    try {
+      this.record(t, r)
+      return true
+    } catch {
+      this.history.mark(t)
+      activity(t, '步骤日志写入失败，详细记录可能不完整')
+      return false
+    }
   }
   private diffFile(t: Task, r: Pick<Run, 'id'>) {
     if (!/^[\w-]+$/.test(r.id)) throw Error('无效的步骤编号')
@@ -349,7 +413,7 @@ export class Engine {
     atomic(path.join(this.board(t), 'issue.md'), t.board)
     atomic(path.join(this.board(t), 'thread-log.md'), thread(t))
   }
-  detail(t: Task, excluding?: string): Detail {
+  detail(t: Task, excluding?: string, target?: LogTarget): Detail {
     const d: Detail = {
       changes: [],
       context: '',
@@ -397,6 +461,9 @@ export class Engine {
       const stored = fs.readFileSync(path.join(this.board(t), 'thread-log.md'), 'utf8')
       const { log, tail, comparison } = threadView(t, stored, d.log, excluding)
       if (d.log !== log) d.customLog = true
+      // Only auto-generated logs are ours to replace. Compare against the exact
+      // on-disk format, including legacy account headings, not the model view.
+      else if (target) target.digest = hash(stored)
       d.log = log
       if (comparison) d.comparison = comparison
       if (notes !== t.board) {
@@ -540,8 +607,7 @@ export class Engine {
     }
     if (t && !live && detail && !detail.warning && !detail.customLog)
       snapshot.runRevision = this.history.savedRuns(t)
-    if (this.draftError && snapshot.detail)
-      snapshot.detail = { ...snapshot.detail, warning: '草稿未保存，请检查磁盘空间或目录权限' }
+    if (this.saveIssue) snapshot.saveIssue = this.saveIssue
     snapshot.refreshing = this.accounts?.refreshing
     snapshot.tools = { ...this.db.tools }
     for (const key of providers) {
@@ -685,7 +751,8 @@ export class Engine {
     retry?: string,
     route?: { provider: Provider; step: string },
   ) {
-    const d = this.detail(t)
+    const target: LogTarget = { file: path.join(this.board(t), 'thread-log.md') }
+    const d = this.detail(t, undefined, target)
     if (d.warning) throw Error(d.warning)
     if (!expected || expected !== hash(d.context)) throw Error('上下文已变化，请刷新后重新发送')
     const direct = retry ? t.runs.at(-1)?.dispatch?.direct : t.direct
@@ -746,7 +813,7 @@ export class Engine {
       const original = this.detail(t, retry)
       if (original.warning) throw Error(original.warning)
 
-      wave = prepareTurn(this, t, original, () => this.publishTurn(t), retry, route)
+      wave = prepareTurn(this, t, original, () => this.publishTurn(t, target), retry, route)
       for (const { run } of wave) this.record(t, run, created)
       result = this.snapshot()
       this.save()
@@ -785,31 +852,27 @@ export class Engine {
     for (const { launch } of wave) launch()
     return result
   }
-  private publishTurn(t: Task) {
-    if (!this.stops.has(t.id)) {
-      const error = lastError(t)
-      if (error?.state !== '已中断')
-        this.finished(
-          t,
-          error?.conflicts?.length || error?.recovery
-            ? '冲突待处理'
-            : error
-              ? '执行失败'
-              : '本轮完成',
-        )
-    }
-    const log = thread(t)
-    this.save()
-    atomic(path.join(this.board(t), 'thread-log.md'), log)
-    this.notify()
+  private publishTurn(t: Task, log: LogTarget) {
+    const error = lastError(t)
+    const label =
+      this.stops.has(t.id) || error?.state === '已中断'
+        ? undefined
+        : error?.conflicts?.length || error?.recovery
+          ? '冲突待处理'
+          : error
+            ? '执行失败'
+            : '本轮完成'
+    return this.publishResult(t, label, log)
   }
   onResult?: (id: string, label: string) => void
-  // Called once per turn (after automatic tests) and once per manual test.
-  finished(t: Task, label: string) {
-    t.unread = randomUUID()
-    this.onResult?.(t.id, label)
+  publishResult(t: Task, label?: string, log?: LogTarget) {
+    this.pending.stage(t, label, log)
+    const ok = !this.saveIssue && this.flushPending()
+    this.notify()
+    return ok
   }
   startTests(t: Task, version?: string, borrow = false) {
+    this.checkStorage('test')
     guard(t)
     const d = this.detail(t)
     if (
@@ -833,10 +896,14 @@ export class Engine {
       const after = this.detail(t)
       if (after.warning || after.version !== version) result.state = '已过期'
       activity(t, '项目测试 · ' + result.command + ' · ' + result.state)
-      if (result.state !== '已停止')
-        this.finished(t, result.state === '仅命令成功' ? result.state : '测试' + result.state)
-      this.save()
-      this.notify()
+      this.publishResult(
+        t,
+        result.state === '已停止'
+          ? undefined
+          : result.state === '仅命令成功'
+            ? result.state
+            : '测试' + result.state,
+      )
     }
     const launch = (done: () => void) =>
       runTests(t.dir, result, done, path.join(path.dirname(this.root), 'toolchains'))
@@ -893,6 +960,11 @@ export class Engine {
       model,
       step,
     } = schema.parse(input)
+    this.checkStorage(a)
+    if (a === 'retrySave') {
+      if (this.saveIssue) this.flushPending()
+      return this.snapshot()
+    }
     if (a !== 'attach' && v.length > 40000) throw Error('内容过长')
     const db = this.db
     const t = db.tasks.find((x) => x.id === id)
@@ -1035,6 +1107,7 @@ export class Engine {
         throw Error('自由讨论不关联项目，请先打开项目')
       if (a === 'location') return t.dir
       if (a === 'read') {
+        if (this.saveIssue) return 'saved'
         if (db.current === id && t.unread && t.unread === version) {
           delete t.unread
           this.save()
@@ -1169,15 +1242,12 @@ export class Engine {
             break
           case 'draft':
             t.draft = v
-            if (desktop) {
+            if (this.saveIssue) this.pending.draft(t)
+            else if (desktop) {
               clearTimeout(this.draftTimer)
+              this.drafted = t
               this.draftTimer = setTimeout(() => {
-                try {
-                  this.save()
-                } catch {
-                  this.draftError = true
-                  this.notify()
-                }
+                if (!this.flushPending()) this.notify()
               }, 300)
             } else this.save()
             return 'saved'
@@ -1348,7 +1418,7 @@ export class Engine {
       }
     }
     const result = this.snapshot()
-    this.save()
+    if (!this.saveIssue) this.save()
     return result
   }
 }

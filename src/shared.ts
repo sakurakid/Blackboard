@@ -293,6 +293,7 @@ export type Detail = {
 export type Snapshot = State & {
   detail?: Detail
   refreshing?: boolean
+  saveIssue?: string
   runRevision?: string
   reuseRuns?: true
 }
@@ -324,6 +325,7 @@ declare global {
       runContext: (task: string, step: string) => Promise<string>
       inspect: () => Promise<RunView>
       image: (key: string) => Promise<string>
+      pendingText: () => Promise<string>
       invoke: (c: Command) => Promise<Snapshot | null>
       onResultClick: (fn: (id: string) => void) => () => void
       subscribe: (fn: (lost?: boolean, preview?: PreviewFrame) => void) => () => void

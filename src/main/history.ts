@@ -66,6 +66,8 @@ function create(file: string, contents: Buffer) {
 
 export class History {
   private index = new WeakMap<Task, Index>()
+  private published?: string
+  private attempted?: string
   private dirty = new WeakSet<Task>()
   private unreadable = new WeakSet<Task>()
   constructor(private file: string) {}
@@ -85,6 +87,7 @@ export class History {
     if (!fs.lstatSync(this.file, { throwIfNoEntry: false })) return undefined
     const raw = read(this.file)
     const state = parse(raw)
+    this.published = hash(raw)
     const { historyVersion, tasks } = state
     if (!Array.isArray(tasks) || (historyVersion !== undefined && historyVersion !== 1))
       throw Error('不支持的任务索引版本')
@@ -196,7 +199,33 @@ export class History {
     }
   }
 
-  save(db: State, active: ReadonlyMap<string, unknown>) {
+  // A retry may follow a long pause while the user frees space. Never
+  // replace a different index. A rename can also succeed before an error
+  // reaches us, so accept the exact bytes of the attempted publication.
+  verifyIndex(tasks: ReadonlySet<Task>) {
+    const digest = hash(read(this.file))
+    if (digest !== this.published && digest !== this.attempted)
+      throw Error('任务历史索引已被外部修改，已保留原文件')
+    for (const t of tasks) {
+      const prior = this.index.get(t)?.digest
+      if (prior && hash(read(this.revision(t, prior))) !== prior)
+        throw Error('任务历史已被外部修改，已保留原文件')
+    }
+  }
+
+  release(t: Task, db: State, active: ReadonlyMap<string, unknown>) {
+    const ref = this.index.get(t)
+    if (
+      t.id !== db.current &&
+      !active.has(t.id) &&
+      ref?.runs &&
+      this.loaded(t) &&
+      !this.dirty.has(t)
+    )
+      this.defer(t, ref)
+  }
+
+  save(db: State, active: ReadonlyMap<string, unknown>, hold?: ReadonlySet<Task>) {
     const old: string[] = []
     const next = new WeakMap<Task, Index>()
     const tasks = db.tasks.map((t) => {
@@ -223,15 +252,16 @@ export class History {
       next.set(t, history)
       return { ...metadata(t), history }
     })
-    atomic(this.file, JSON.stringify({ ...db, historyVersion: 1, tasks }))
+    const contents = Buffer.from(JSON.stringify({ ...db, historyVersion: 1, tasks }))
+    this.attempted = hash(contents)
+    atomic(this.file, contents)
+    this.published = this.attempted
+    this.attempted = undefined
     this.index = next
     this.dirty = new WeakSet()
     // Do not keep every previously opened task alive. Active turns still own
     // references to their runs, including through a change of selection.
-    for (const t of db.tasks) {
-      const ref = next.get(t)!
-      if (t.id !== db.current && !active.has(t.id) && ref.runs && this.loaded(t)) this.defer(t, ref)
-    }
+    for (const t of db.tasks) if (!hold?.has(t)) this.release(t, db, active)
     // A cleanup failure after publication must not invalidate the new index.
     for (const file of old) {
       try {

@@ -459,9 +459,14 @@ export function startMerge(engine: Engine, p: Project, t: Task, source?: string,
         ? ' · ' + names[job.provider] + ' 接力处理 ' + job.files?.length + ' 个冲突文件'
         : ''
       t.events.unshift(date() + '  ' + status + relay + (job.test ? ' · ' + job.test : ''))
-      if (job.state !== '已停止')
-        engine.finished(t, job.state === '已合并' ? '分支已合并' : '合并待处理')
-      control.save()
+      engine.publishResult(
+        t,
+        job.state === '已停止'
+          ? undefined
+          : job.state === '已合并'
+            ? '分支已合并'
+            : '合并待处理',
+      )
     })
     .catch(() => engine.notify())
 }

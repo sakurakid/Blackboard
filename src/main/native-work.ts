@@ -141,7 +141,7 @@ export class NativeWork {
     for (const [id, r] of this.pending) {
       r.isolated = false
       this.applied.set(id, r)
-      this.engine.record(this.task, r)
+      this.engine.recordProgress(this.task, r)
     }
     this.pending.clear()
     this.verify()

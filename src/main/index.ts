@@ -308,9 +308,9 @@ else {
               if (!worker) return
               const choice = dialog.showMessageBoxSync({
                 type: 'warning',
-                message: '草稿保存失败',
-                detail: '请检查磁盘空间和目录权限。直接退出可能丢失最后输入的内容。',
-                buttons: ['重试保存', '放弃未保存的草稿并退出', '取消退出'],
+                message: '还有本地记录未保存',
+                detail: '退出可能丢失回复或草稿。可先取消退出，回到窗口复制待存文本。重试保存不会重新调用模型。',
+                buttons: ['重试保存', '放弃未保存的记录并退出', '取消退出'],
                 defaultId: 0,
                 cancelId: 2,
               })
