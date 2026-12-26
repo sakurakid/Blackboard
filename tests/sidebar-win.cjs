@@ -1,0 +1,217 @@
+// A live filter changes under the keyboard. Exercise a real packaged window
+// and three independent, gated local replies. No model account is used.
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const fs = require('node:fs')
+const { _electron } = require('playwright-core')
+const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+
+async function run() {
+  const base = path.resolve('.local-data/checks')
+  const screens = path.resolve('.local-data/screens')
+  fs.mkdirSync(base, { recursive: true })
+  fs.mkdirSync(screens, { recursive: true })
+  const dir = fs.mkdtempSync(path.join(base, 'navigation-'))
+  const mock = String.raw`#!/usr/bin/env node
+if (process.argv.includes('--version')) { console.log('test'); process.exit() }
+const fs = require('node:fs')
+const m = fs.readFileSync(0,'utf8').match(/发版检查 ([ABC])/)
+if (!m || !process.argv.includes('read-only')) process.exit(2)
+const gate = __dirname + '/' + m[1]
+const end = Date.now() + 30000
+fs.writeFileSync(gate + '.started', '', {flag:'wx'})
+function finish() {
+  if (Date.now() > end) process.exit(2)
+  if (!fs.existsSync(gate)) return setTimeout(finish, 60)
+  console.log(JSON.stringify({type:'item.completed', item:{type:'agent_message',text:'完成检查 ' + m[1]}}))
+  console.log(JSON.stringify({type:'turn.completed'}))
+}
+finish()
+`
+  const bins = ['codex', 'agy', 'claude'].map((name) => writeCli(dir, name, mock))
+  const env = desktopEnv(dir)
+  const factor = process.argv.includes('--scale')
+    ? 1.25
+    : process.argv.includes('--100')
+      ? 1
+      : 0
+  const app = await _electron.launch({
+    executablePath: env.DESK_APP || path.resolve('dist/windows/Blackboard.exe'),
+    args: factor ? ['--force-device-scale-factor=' + factor] : [],
+    env,
+    timeout: 25000,
+  })
+  const p = await app.firstWindow()
+  p.setDefaultTimeout(12000)
+  const errors = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  const screenshot = (name) =>
+    p.screenshot({ path: path.join(screens, name + '.png'), scale: 'css' })
+  const release = (name) => fs.writeFileSync(path.join(dir, name), 'go')
+  const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
+  const box = p.locator('.compose textarea')
+  const search = p.locator('.find input')
+  const selected = () => search.getAttribute('aria-activedescendant')
+  const row = (text) => p.locator('.tree .task').filter({ hasText: text })
+  const group = p.locator('.tree .project').first()
+  const active = p.locator('.filters button').filter({ hasText: '进行中' })
+  try {
+    await p.locator('.start-choice').first().click()
+    await box.waitFor()
+    const initial = await state()
+    assert.deepEqual(
+      ['codex', 'google', 'claude'].map((p) => initial.tools[p].path),
+      bins,
+    )
+    if (factor) assert.equal(await p.evaluate(() => devicePixelRatio), factor)
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].setSize(860, 600),
+    )
+    // Seed saved titles through the normal desktop command handler.
+    await p.evaluate(async (id) => {
+      for (let i = 1; i <= 12; i++) {
+        await window.desk.invoke({ action: 'rename', id, value: '历史讨论 ' + i })
+        const next = await window.desk.invoke({ action: 'talk', id })
+        id = next.current
+      }
+    }, initial.current)
+    await p.reload()
+    await row('历史讨论 12').waitFor()
+    const open = p.locator('aside .open-project')
+    const locate = () =>
+      open.evaluate((el) => {
+        const tree = document.querySelector('.tree')
+        const area = tree.getBoundingClientRect()
+        const button = el.getBoundingClientRect()
+        return {
+          y: button.y,
+          top: area.top,
+          reachable: button.top >= 0 && button.bottom <= area.bottom,
+        }
+      })
+    const projectButton = p.getByRole('button', { name: '打开项目', exact: true })
+    assert.equal(await projectButton.count(), 1)
+    await p.getByTitle('收起任务栏').click()
+    await p.locator('.foot').getByText('打开项目').waitFor()
+    assert.equal(await projectButton.count(), 1)
+    await p.getByTitle('展开任务栏').click()
+    await open.waitFor()
+    assert.equal(await projectButton.count(), 1)
+    const before = await locate()
+    const ids = {}
+    for (const suffix of ['A', 'B', 'C']) {
+      await box.fill('发版检查 ' + suffix)
+      await box.press('Enter')
+      const item = row('发版检查 ' + suffix)
+      await item.locator('.task-indicator').filter({ hasText: '执行中' }).waitFor()
+      ids[suffix] = await item.getAttribute('id')
+      await p.locator('aside .talk').click()
+      await p.locator('.tab').getByText('新对话').waitFor()
+    }
+    const after = await locate()
+    const draft = '先留在这个讨论里'
+    await box.fill(draft)
+    const original = (await state()).current
+    await active.click()
+    await search.click()
+    await search.fill('发版检查')
+    assert.equal(await selected(), ids.C)
+    for (const event of [
+      { key: 'ArrowDown', isComposing: true },
+      { key: 'ArrowDown', keyCode: 229 },
+      { key: 'Enter', isComposing: true },
+      { key: 'Enter', keyCode: 229 },
+      { key: 'Enter', repeat: true },
+    ])
+      await search.dispatchEvent('keydown', { bubbles: true, cancelable: true, ...event })
+    await search.press('Control+Enter')
+    assert.equal(await selected(), ids.C)
+    const unchanged = await state()
+    assert.equal(unchanged.current, original)
+    assert.equal(unchanged.tasks.find((t) => t.id === original).runs.length, 0)
+    await search.press('ArrowDown')
+    assert.equal(await selected(), ids.B)
+    await screenshot('sidebar-running')
+    release('C')
+    await row('发版检查 C').waitFor({ state: 'detached' })
+    const survivor = await selected()
+    const focus = () => search.evaluate((el) => document.activeElement === el)
+    assert(await focus())
+    // The first match after typing is also a fixed Enter target.
+    await search.fill('发版检')
+    assert.equal(await selected(), ids.B)
+    release('B')
+    await row('发版检查 B').waitFor({ state: 'detached' })
+    const gone = await selected()
+    await search.press('Enter')
+    await p.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    )
+    const remaining = await state()
+    const data = {
+      before,
+      after,
+      survives: survivor === ids.B,
+      gone: gone === null,
+      stillHere: remaining.current === original,
+    }
+    console.log('Sidebar', JSON.stringify(data))
+    assert(data.survives, '后台完成时高亮跳到了其他任务')
+    assert(data.gone && data.stillHere, '已离场的结果不应触发切换')
+    assert(before.reachable && after.reachable)
+    assert(
+      Math.abs(before.top - after.top) < 1 && Math.abs(before.y - after.y) < 1,
+      '工作开始时常用入口或列表位移',
+    )
+    assert(await focus())
+    assert.equal(await box.inputValue(), draft)
+    await p.locator('.find .reselect').waitFor()
+    await screenshot('sidebar-reselect')
+    await search.press('ArrowDown')
+    assert.equal(await selected(), ids.A)
+    await search.press('Enter')
+    await p.locator('.tab').getByText('发版检查 A').waitFor()
+    release('A')
+    await p.getByText('完成检查 A', { exact: true }).waitFor()
+    assert((await state()).tasks.find((t) => t.id === original).summary.hasDraft)
+    await p.locator('.filters button').filter({ hasText: '全部' }).click()
+    await group.waitFor()
+    await p.locator('.tree').evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
+    assert(Math.abs((await locate()).y - before.y) < 1)
+    await screenshot('sidebar-long')
+    assert(
+      await p.evaluate(() => {
+        const tree = document.querySelector('.tree')
+        if (tree.scrollTop < 40) return false
+        return [
+          ...document.querySelectorAll(
+            '.filters .seg, .filters button, .sidebar-actions, .sidebar-actions button, .find',
+          ),
+        ].every(
+          (el) =>
+            el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().height >= 24,
+        )
+      }),
+    )
+    assert.deepEqual(
+      fs
+        .readdirSync(dir)
+        .filter((f) => f.endsWith('.started'))
+        .sort(),
+      ['A.started', 'B.started', 'C.started'],
+    )
+    assert.deepEqual(errors, [])
+  } catch (error) {
+    await screenshot('sidebar-error').catch(() => {})
+    throw error
+  } finally {
+    for (const key of ['A', 'B', 'C']) release(key)
+    await app.close()
+  }
+}
+run().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})

@@ -64,7 +64,7 @@ function inspect(selectors) {
     .map((el) => el.title || el.textContent)
   const overflow = Array.from(
     document.querySelectorAll(
-      '.tools,.foot,.box,.usage,.home-head,.starters,.project,.tab,.find,.task,.preferences,.preferences [role=tabpanel]',
+      '.tools,.foot,.box,.usage,.home-head,.starters,.project,.tab,.find,.sidebar-actions,.filters .seg,.task,.preferences,.preferences [role=tabpanel]',
     ),
   )
     .filter((el) => el.scrollWidth > el.clientWidth + 1)
@@ -184,6 +184,7 @@ async function run() {
       '.task.active',
       '.task.active small',
       '.talk',
+      '.sidebar-actions .open-project',
       '.starters button',
       '.model',
     ]

@@ -10,6 +10,10 @@
 
 [Windows 输入框](previews/windows/draft.png) · [项目工作台](previews/windows/desk.png) · [三家分别回答](previews/windows/answers.png)
 
+## 左栏与并行任务
+
+[项目和讨论](previews/windows/navigation.png)共用一列。顶部保留淡紫色的「直接讨论」和蓝色的「打开项目」，中间只滚动任务列表。多任务时预留筛选位置，任务开始或结束不会把用户正在看的行推走。用淡紫底表示当前工作区，用蓝框表示键盘即将切换的任务。后台任务完成后按任务标识追踪蓝框，目标消失就提示重新选择。布局参考 [Windows 导航视图](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/navigationview)，当前项和焦点的区分参考 [W3C 键盘交互指南](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/)。
+
 ## 从发送到回复
 
 提问、评审和开发都在同一个输入框完成。Enter 发送，Shift + Enter 换行，输入法组词时不发送。首条消息前，输入框居中，发送后靠下。左侧 + 用于添加图片和文本引用，支持粘贴或拖入图片。模型选择和资料预览紧随其后。发送和停止共用最右边的位置。输入框在任务完成后仍然可用。

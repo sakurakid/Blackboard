@@ -5,6 +5,7 @@ runWindows([
   ['smoke'],
   ['appearance-win', ...(process.argv.includes('--capture') ? ['--capture'] : [])],
   ['discussion-smoke'],
+  ['sidebar-win'],
   ['reading-smoke'],
   ['direct-smoke'],
   ['workflow-smoke'],

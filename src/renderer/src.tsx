@@ -218,7 +218,7 @@ function App() {
     [pid, setPid] = useState(''),
     [q, setQ] = useState(''),
     [searching, setSearching] = useState(false),
-    [cursor, setCursor] = useState<number>(),
+    [cursor, setCursor] = useState<string | null>(),
     [recent, setRecent] = useState<readonly string[]>([]),
     [discussionPanel, setDiscussionPanel] = useState(false),
     [filter, setFilter] = useState('全部'),
@@ -754,22 +754,6 @@ function App() {
     })
     return true
   }
-  React.useLayoutEffect(() => {
-    const node = document.querySelector(
-      searching ? '.tree .task.highlight' : '.tree .task.active',
-    )
-    if (!node) return
-    const reveal = () => {
-      if (node.matches('.recent-tasks button:first-of-type')) {
-        const tree = node.closest('.tree')
-        if (tree) tree.scrollTop = 0
-      }
-      node.scrollIntoView({ block: 'nearest' })
-    }
-    reveal()
-    window.addEventListener('resize', reveal)
-    return () => window.removeEventListener('resize', reveal)
-  }, [t?.id, left, searching, cursor, q, filter])
   const resultClick = React.useEffectEvent((id: string) => {
     if (pending.current || modal) return
     setQ('')
@@ -858,24 +842,9 @@ function App() {
       </button>
     </div>
   )
-  if (!db)
-    return (
-      <div className="center">
-        {error ? (
-          <>
-            {warning}
-            <button onClick={() => refresh()}>重试</button>
-          </>
-        ) : (
-          <>
-            <Loader className="spin" />
-            正在检查本地工具…
-          </>
-        )}
-      </div>
-    )
+  const taskRows = db?.tasks ?? []
   const states = new Map(
-    db.tasks.map((item) => [
+    taskRows.map((item) => [
       item,
       taskIndicator(label(item), !!item.unread, item !== t && !!item.summary?.hasDraft),
     ]),
@@ -884,13 +853,13 @@ function App() {
   const inFlight = (item: Task) => states.get(item)!.running
   const live = (item: Task) => inFlight(item) || blocked(item)
   const attention = (item: Task) => !inFlight(item) && (item.unread || blocked(item))
-  const visibleTasks = db.tasks.filter((item) => !item.archived)
-  const archived = db.tasks.length - visibleTasks.length
+  const visibleTasks = taskRows.filter((item) => !item.archived)
+  const archived = taskRows.length - visibleTasks.length
   const pendingCount = visibleTasks.filter(attention).length
   const activeCount = visibleTasks.filter(inFlight).length
   const shown =
     filter === '已归档'
-      ? db.tasks.filter((x) => x.archived)
+      ? taskRows.filter((x) => x.archived)
       : filter === '进行中'
         ? visibleTasks.filter(inFlight)
         : filter === '待处理'
@@ -898,7 +867,7 @@ function App() {
           : visibleTasks
   const terms = searchText(q.trim()).split(/\s+/).filter(Boolean)
   const projects = new Map(
-    db.projects.map((project) => [
+    (db?.projects ?? []).map((project) => [
       project.id,
       {
         project,
@@ -934,7 +903,7 @@ function App() {
   }
   const groups = [...projects.values()]
   const recentRows = () => {
-    const tasks = recentTasks(db.tasks, projects, db.current, recent)
+    const tasks = recentTasks(taskRows, projects, db?.current || '', recent)
     return tasks.map((task) => {
       const { project } = projects.get(task.pid)!
       const info = states.get(task)!
@@ -969,8 +938,49 @@ function App() {
           results.findIndex((item) => !pathOnly.has(item.id)),
         )
       : 0
-  const selectedRow = Math.min(cursor ?? first, results.length - 1)
+  // Pin even the default result once the search is displayed. A background
+  // completion can remove or reorder rows before the next keystroke.
+  const selectedRow =
+    cursor === undefined ? first : results.findIndex((row) => row.id === cursor)
   const highlighted = searching ? results[selectedRow]?.id : undefined
+  const reselect = searching && cursor !== undefined && !highlighted
+  React.useLayoutEffect(() => {
+    if (!searching) return
+    if (cursor === undefined && highlighted) setCursor(highlighted)
+    else if (cursor && !highlighted) setCursor(null)
+  }, [searching, cursor, highlighted])
+  React.useLayoutEffect(() => {
+    const node = document.querySelector(
+      searching ? '.tree .task.highlight' : '.tree .task.active',
+    )
+    if (!node) return
+    const reveal = () => {
+      if (node.matches('.recent-tasks button:first-of-type')) {
+        const tree = node.closest('.tree')
+        if (tree) tree.scrollTop = 0
+      }
+      node.scrollIntoView({ block: 'nearest' })
+    }
+    reveal()
+    window.addEventListener('resize', reveal)
+    return () => window.removeEventListener('resize', reveal)
+  }, [t?.id, left, searching, highlighted, q, filter, selectedRow])
+  if (!db)
+    return (
+      <div className="center">
+        {error ? (
+          <>
+            {warning}
+            <button onClick={() => refresh()}>重试</button>
+          </>
+        ) : (
+          <>
+            <Loader className="spin" />
+            正在检查本地工具…
+          </>
+        )}
+      </div>
+    )
   const marks = (item: Task) =>
     live(item) ? (
       ['执行中', '测试中'].includes(label(item)) ? (
@@ -1217,10 +1227,16 @@ function App() {
             </button>
           </header>
           {t && (
-            <button className="talk" onClick={() => newChat(true)}>
-              <MessagesSquare />
-              直接讨论
-            </button>
+            <div className="sidebar-actions">
+              <button className="talk" onClick={() => newChat(true)}>
+                <MessagesSquare />
+                直接讨论
+              </button>
+              <button className="open-project" onClick={add}>
+                <FolderPlus />
+                打开项目
+              </button>
+            </div>
           )}
           <div className="find row">
             <label className="row grow">
@@ -1244,45 +1260,70 @@ function App() {
                   setCursor(undefined)
                 }}
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey)
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                  if (e.ctrlKey || e.metaKey) {
+                    if (e.key === 'Enter') {
+                      e.stopPropagation()
+                      e.preventDefault()
+                    }
                     return
+                  }
                   if (e.key === 'Escape') {
                     setQ('')
                     setCursor(undefined)
                     search.current?.blur()
                     input.current?.focus()
-                  } else if (e.key === 'Enter' && highlighted) void choose(highlighted)
-                  else if (results.length && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))
-                    setCursor(
-                      (selectedRow + (e.key === 'ArrowDown' ? 1 : -1) + results.length) %
-                        results.length,
-                    )
-                  else return
+                  } else if (e.key === 'Enter') {
+                    if (!e.repeat && highlighted) void choose(highlighted)
+                  } else if (results.length && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+                    const down = e.key === 'ArrowDown'
+                    const index =
+                      selectedRow < 0
+                        ? down
+                          ? 0
+                          : results.length - 1
+                        : (selectedRow + (down ? 1 : -1) + results.length) % results.length
+                    setCursor(results[index].id)
+                  } else return
                   e.preventDefault()
                 }}
               />
-              <kbd>{mac ? '⌘' : 'Ctrl'} K</kbd>
+              {reselect && results.length > 0 ? (
+                <kbd
+                  className="reselect"
+                  role="status"
+                  title="原任务已离开列表，请用方向键重新选择"
+                >
+                  ↑↓ 重选
+                </kbd>
+              ) : (
+                <kbd>{mac ? '⌘' : 'Ctrl'} K</kbd>
+              )}
             </label>
             <button title="新建任务" onClick={() => create()}>
               <SquarePen />
             </button>
           </div>
-          {!!(pendingCount || activeCount || filter !== '全部') && (
+          {(taskRows.length > 1 || filter !== '全部') && (
             <div className="filters">
-              <div className="seg row">
-                {['全部', '待处理', '进行中'].map((name) => (
+              <div className="seg row" role="group" aria-label="筛选任务">
+                {[
+                  { name: '全部', count: undefined, title: '显示未归档任务' },
+                  { name: '待处理', count: pendingCount, title: '有新结果、失败或需要确认' },
+                  { name: '进行中', count: activeCount, title: '正在执行、测试或合并' },
+                ].map(({ name, count, title }) => (
                   <button
                     key={name}
+                    title={count === undefined ? title : title + ' · ' + count + ' 个任务'}
+                    aria-label={count === undefined ? name : name + ' ' + count}
                     aria-pressed={filter === name}
                     className={filter === name ? 'active' : ''}
                     onClick={() => setFilter(name)}
                   >
                     {name}
-                    {name === '待处理' && pendingCount
-                      ? ' ' + pendingCount
-                      : name === '进行中' && activeCount
-                        ? ' ' + activeCount
-                        : ''}
+                    {count !== undefined && (
+                      <span className="filter-count">{count > 99 ? '99+' : count}</span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -1442,12 +1483,6 @@ function App() {
               >
                 <Archive />
                 已归档 {archived}
-              </button>
-            )}
-            {t && (
-              <button className="open-project" onClick={add}>
-                <FolderPlus />
-                打开项目
               </button>
             )}
           </div>
@@ -1925,11 +1960,13 @@ function App() {
                 )}
                 {discussing ? (
                   <>
-                    <span className="grow">无项目</span>
-                    <button onClick={add}>
-                      <FolderOpen />
-                      打开项目
-                    </button>
+                    <span className="grow">· 无项目</span>
+                    {!left && (
+                      <button onClick={add}>
+                        <FolderOpen />
+                        打开项目
+                      </button>
+                    )}
                   </>
                 ) : (
                   <>
