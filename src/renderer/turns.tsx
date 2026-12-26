@@ -278,13 +278,8 @@ function Answer({
     (answer.startsWith(prefix) && !/\n\s*\*\*[^*]+[：:]/.test(answer)
       ? answer.slice(prefix.length).trim()
       : answer)
-  const quotable =
-    run.state === '已完成' &&
-    !run.preview &&
-    !run.isolated &&
-    !!text &&
-    !!run.reviewedVersion &&
-    !!reviewRole(run)
+  const complete = run.state === '已完成' && !run.preview && !run.isolated && !!text
+  const quotable = complete && !!run.reviewedVersion && !!reviewRole(run)
   const error = run.error
   const continuation = run.dispatch?.direct?.kind === 'compare' && run.state === '已完成' && (
     <FollowAnswer run={run} />
@@ -300,6 +295,7 @@ function Answer({
       className="message"
       id={'run-' + run.id}
       data-review={quotable ? run.id : undefined}
+      data-discussion={complete && run.mode === '讨论' ? run.id : undefined}
     >
       <div className="by row">
         <Logo p={run.provider} />

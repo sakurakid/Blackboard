@@ -142,7 +142,7 @@ function Materials({
       : info.changed
         ? '来源已变化，请重新选择'
         : db.detail?.quoteStatus === 'unknown'
-          ? '无法确认引用的意见，请移除后重选'
+          ? '无法确认引用来源，请移除后重选'
           : db.detail?.warning
             ? '资料暂时不可用'
             : info.invalid
@@ -226,11 +226,16 @@ function Materials({
       </div>
       <div className="context-sources">
         <div>
-          {info.sources.length
-            ? '任务标题 · ' + info.sources.join(' · ')
-            : '任务标题 · 暂无历史对话'}
+          {t.quote?.discussion
+            ? info.sources.join(' · ')
+            : info.sources.length
+              ? '任务标题 · ' + info.sources.join(' · ')
+              : '任务标题 · 暂无历史对话'}
           {info.images > 0 && ' · ' + info.images + ' 张图片'}
         </div>
+        {t.quote?.discussion && (
+          <div className="context-hint">只引用所选文字，不附标题、其他对话和旧图片。</div>
+        )}
         {pairing && (
           <div className="context-hint">
             {direct?.source

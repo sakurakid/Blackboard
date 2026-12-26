@@ -1,19 +1,20 @@
 import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, Quote, X } from 'lucide-react'
-import type { Detail, ReviewQuote } from '../shared'
+import type { Detail, MessageQuote } from '../shared'
 import './review-quote.css'
 
 export type ChooseQuote = (step: string, text: string) => void
 export const Quoting = React.createContext<ChooseQuote | 'held' | undefined>(undefined)
 
-export function selectedOpinion() {
+export function selectedOpinion(discussion = false) {
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return
   const range = selection.getRangeAt(0)
   const node = range.commonAncestorContainer
   const prose = (node instanceof Element ? node : node.parentElement)?.closest('.answer .prose')
-  const id = prose?.closest<HTMLElement>('.stream .message[data-review]')?.dataset.review
+  const message = prose?.closest<HTMLElement>('.stream .message')
+  const id = discussion ? message?.dataset.discussion : message?.dataset.review
   if (!id || !prose || prose.closest('.excerpt')) return
   for (const control of prose.querySelectorAll('button:not(.output-link), input, math')) {
     if (range.intersectsNode(control)) return
@@ -50,7 +51,15 @@ export function QuoteButton({ id }: { id: string }) {
 
 // One listener for the active conversation. The user's native selection and
 // clipboard shortcuts remain untouched until they explicitly choose Quote.
-export function QuoteSelection({ choose }: { choose: ChooseQuote }) {
+export function QuoteSelection({
+  choose,
+  discussion,
+  replace,
+}: {
+  choose: ChooseQuote
+  discussion?: boolean
+  replace?: boolean
+}) {
   const [spot, setSpot] = useState<{ left: number; top: number }>()
   useEffect(() => {
     let frame = 0
@@ -65,7 +74,7 @@ export function QuoteSelection({ choose }: { choose: ChooseQuote }) {
       if (!tracking) return
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const part = selectedOpinion()
+        const part = selectedOpinion(discussion)
         if (!part) return hide()
         const bounds = part.prose.closest('.stream')!.getBoundingClientRect()
         const rect = part.range.getBoundingClientRect()
@@ -73,9 +82,10 @@ export function QuoteSelection({ choose }: { choose: ChooseQuote }) {
           setSpot(undefined)
           return
         }
+        const width = replace ? 112 : 80
         const left = Math.min(
-          bounds.right - 88,
-          Math.max(bounds.left + 6, rect.left + rect.width / 2 - 40),
+          bounds.right - width - 8,
+          Math.max(bounds.left + 6, rect.left + (rect.width - width) / 2),
         )
         const top =
           rect.top - 39 >= bounds.top
@@ -118,23 +128,24 @@ export function QuoteSelection({ choose }: { choose: ChooseQuote }) {
       window.removeEventListener('resize', position)
       window.removeEventListener('keydown', escape)
     }
-  }, [])
+  }, [discussion, replace])
   return (
     spot &&
     createPortal(
       <button
         className="quote-selected"
         style={spot}
-        title="引用选中文字 · R"
+        title={replace ? '用选中文字替换引用 · R' : '引用选中文字 · R'}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => {
-          const part = selectedOpinion()
+          const part = selectedOpinion(discussion)
           setSpot(undefined)
           if (part) choose(part.id, part.text)
         }}
       >
         <Quote />
-        引用<kbd>R</kbd>
+        {replace ? '替换引用' : '引用'}
+        <kbd>R</kbd>
       </button>,
       document.body,
     )
@@ -146,13 +157,20 @@ export function Opinion({
   status,
   remove,
 }: {
-  quote: ReviewQuote
+  quote: MessageQuote
   status?: Detail['quoteStatus']
   remove?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const state = remove ? status : quote.stale ? 'stale' : 'current'
-  const warning = state === 'current' ? '' : state === 'stale' ? '旧版' : '版本未确认'
+  const warning =
+    state === 'current'
+      ? ''
+      : state === 'stale'
+        ? '旧版'
+        : quote.discussion
+          ? '来源未确认'
+          : '版本未确认'
   return (
     <div className={'opinion' + (open ? ' open' : '')}>
       <div className="row">

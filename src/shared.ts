@@ -135,9 +135,16 @@ export type Dispatch = {
   }
 }
 export const quoteLimit = 4000
-export type ReviewQuote = { id: string; label: string; text: string; revision: string; stale?: true }
+export type MessageQuote = {
+  id: string
+  label: string
+  text: string
+  revision: string
+  stale?: true
+  discussion?: true
+}
 export type Run = {
-  quote?: ReviewQuote
+  quote?: MessageQuote
   reviewGap?: string
   reviewedVersion?: string
   conflicts?: string[]
@@ -247,7 +254,7 @@ export type Task = {
   branch: string
   head: string
   draft: string
-  quote?: ReviewQuote
+  quote?: MessageQuote
   attachments?: Attachment[]
   direct?: Direct
   single?: boolean

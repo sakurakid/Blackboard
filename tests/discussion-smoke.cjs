@@ -26,6 +26,8 @@ console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',tex
 console.log(JSON.stringify({type:'turn.completed'}))
 `,
   )
+  const quotes = require('./discussion-quote-win.cjs')
+  const claude = writeCli(root, 'claude', quotes.receiver)
   const repos = [
     'server-data/团队甲/客户端/frontend',
     'server',
@@ -52,9 +54,13 @@ console.log(JSON.stringify({type:'turn.completed'}))
     return dir
   })
   const env = desktopEnv(root)
+  const dpi = process.argv.find((flag) => /^--(100|125|150|175|200)$/.test(flag))
   const app = await _electron.launch({
     executablePath: env.DESK_APP,
-    args: env.DESK_APP ? [] : ['.'],
+    args: [
+      ...(env.DESK_APP ? [] : ['.']),
+      ...(dpi ? ['--force-device-scale-factor=' + Number(dpi.slice(2)) / 100] : []),
+    ],
     env,
     timeout: 25000,
   })
@@ -125,6 +131,8 @@ console.log(JSON.stringify({type:'turn.completed'}))
     assert(fs.readFileSync(path.join(root, 'received.txt'), 'utf8').includes(material))
     await box.fill('保留读书草稿')
     await shot('talk')
+    assert.equal((await snapshot()).tools.claude.path, claude)
+    await quotes.check({ p, box, shot, snapshot, root, context, panel })
     await app.evaluate(({ dialog }, folders) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folders.shift()] })
     }, repos)

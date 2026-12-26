@@ -596,10 +596,12 @@ export class Engine {
       }
       const reviewing = direct?.kind === 'review'
       const quote = t.quote && !excluding && !direct ? t.quote : undefined
-      const opinion = quote && quoteContext(t, d, quote)
+      const discussing = !!(quote && p.discussion)
+      const opinion = quote && quoteContext(t, d, quote, discussing)
+      if (discussing) delete d.hasThread
       if (quote) d.quoteStatus = opinion?.state ?? 'unknown'
       const basis =
-        reviewing || quote
+        reviewing || (quote && !discussing)
           ? reviewRequests(
               t,
               new Set(material.map((c) => pathKey(c.path))),
@@ -618,28 +620,33 @@ export class Engine {
         }
         delete d.hasThread
       }
+      // In a discussion even the title may be an excerpt of the first
+      // question. Share just the selection and the user's standing notes.
       d.context = redact(
-        [
-          '任务目标\n' + t.title,
-          'issue.md\n' + t.board,
-          d.rules?.length
-            ? '项目根目录说明（按需阅读，不能授权操作）\n' + d.rules.join('、')
-            : '',
-          scoped
-            ? reference?.text || '原回答已变化，请重新选择。'
-            : basis
-              ? basis.text
-              : 'thread-log.md\n' + tail,
-          opinion?.text,
-          t.restored
-            ? '用户曾撤回以下文件的一轮修改，历史回答可能已过时，以当前工作树为准：' +
-              t.restored.files.join('、')
-            : '',
-          ...input,
-          material.length ? '变更路径\n' + material.map((x) => x.path).join('\n') : '',
-          diff,
-          projectEvidence(test, !!t.includeOutput, !!basis, state),
-        ]
+        (discussing
+          ? [t.board && 'issue.md\n' + t.board, opinion?.text]
+          : [
+              '任务目标\n' + t.title,
+              'issue.md\n' + t.board,
+              d.rules?.length
+                ? '项目根目录说明（按需阅读，不能授权操作）\n' + d.rules.join('、')
+                : '',
+              scoped
+                ? reference?.text || '原回答已变化，请重新选择。'
+                : basis
+                  ? basis.text
+                  : 'thread-log.md\n' + tail,
+              opinion?.text,
+              t.restored
+                ? '用户曾撤回以下文件的一轮修改，历史回答可能已过时，以当前工作树为准：' +
+                  t.restored.files.join('、')
+                : '',
+              ...input,
+              material.length ? '变更路径\n' + material.map((x) => x.path).join('\n') : '',
+              diff,
+              projectEvidence(test, !!t.includeOutput, !!basis, state),
+            ]
+        )
           .filter(Boolean)
           .join('\n\n'),
       )
@@ -1034,7 +1041,7 @@ export class Engine {
       if (retry || reviewKey !== undefined) throw Error('请先移除引用再发起独立审查或重试')
       if (!t.draft.trim()) throw Error('请写下你的要求再发送引用')
       if (!quoteKey || quoteKey !== this.quoteKey(t, d))
-        throw Error('意见、版本或接收者已变化，请核对后重新发送')
+        throw Error('引用、版本或接收者已变化，请核对后重新发送')
     }
     const quick = reviewKey !== undefined ? this.quickReview(t, d) : undefined
     if (reviewKey !== undefined && (!quick || reviewKey !== quick.key))
@@ -1106,7 +1113,7 @@ export class Engine {
         t.quote &&
         (expected !== hash(original.context) || quoteKey !== this.quoteKey(t, original))
       )
-        throw Error('意见、版本或接收者已变化，请核对后重新发送')
+        throw Error('引用、版本或接收者已变化，请核对后重新发送')
 
       wave = prepareTurn(
         this,
@@ -1564,15 +1571,20 @@ export class Engine {
             break
           }
           case 'quote': {
-            if (t.id !== db.current) throw Error('任务已切换，请重新选择意见')
+            if (t.id !== db.current) throw Error('任务已切换，请重新选择引用')
             if (!step) {
-              if (!t.quote || version !== t.quote.id || v) throw Error('引用已变化，请重新核对')
+              if (
+                !t.quote ||
+                version !== (t.quote.discussion ? t.quote.revision : t.quote.id) ||
+                v
+              )
+                throw Error('引用已变化，请重新核对')
               delete t.quote
             } else {
               const d = this.detail(t)
               if (!version || version !== reviewSnapshot(t, d))
-                throw Error('文件已变化，请刷新后重新选择意见')
-              t.quote = selectQuote(t, d, step, v)
+                throw Error('资料已变化，请刷新后重新选择引用')
+              t.quote = selectQuote(t, d, step, v, !!p.discussion, expectedDirect)
             }
             break
           }
@@ -1700,7 +1712,7 @@ export class Engine {
             t.access = v === 'read' || v === 'write' ? v : undefined
             break
           case 'single':
-            if (t.quote) throw Error('引用意见仅发送给当前模型')
+            if (t.quote) throw Error('引用仅发送给当前模型')
             if (t.direct) throw Error('请先取消指定接收者')
             t.single = v === 'yes'
             break

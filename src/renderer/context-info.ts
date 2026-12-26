@@ -98,7 +98,7 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
   const sources = [
     !!t.board && '黑板',
     d?.hasThread && '近期对话',
-    t.quote && t.quote.label + '意见',
+    t.quote && (t.quote.discussion ? '引用选段' : t.quote.label + '意见'),
     direct?.source &&
       matchesAnswer(direct.source, d) &&
       names[direct.source.provider] + ' 的回答' + (d?.selectedExcerpt ? '（有省略）' : ''),

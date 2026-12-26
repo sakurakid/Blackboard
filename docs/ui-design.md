@@ -64,6 +64,7 @@
 
 - **提问与评审**　有改动时可以选另一家审阅，有两家或三家可用时可以选分别回答。原草稿保持不变。输入栏显示接收者、只读范围和取消按钮，评审可切换其他候选者。[三家可用时](previews/windows/pair.png)点名字勾选本轮接收者，最少保留两家。只剩两家时直接显示名单。不可用的已选工具会阻止发送，改用其他组合前显示双方名字。由用户按发送确认，保留每家独立答复。两家以上成功回复，且至少一份达 720 字符或 13 行时，本轮结束后在原问题下方显示一行导航。点击模型名或用键盘选择可跳到回答开头，本轮滚出视野后导航随即消失。
 - **综合意见**　上轮全部答完且来源可核对时，短回答末尾或[本轮长答导航](previews/windows/long-compare.png)只放一个入口。旁边标出接收者，有文字时写「带上草稿」。点击后输入框显示[综合者、来源和摘录](previews/windows/synthesis-draft.png)，可改选原参与者。等确认才发送，提前按回车会提示未发送。取消只清除未经改动的自动提示，保留用户文字。已有图片时不自动转交。明确询问计划、方案或设计的普通项目评审仍可建议「按方案开发」。
+- **讨论选段**　只在选中[一条已完成回答里的文字](previews/windows/talk-selection.png)时出现「引用 R」。第二次选中时显示「替换引用 R」。[引文条](previews/windows/talk-quote.png)仅占一行，可展开、可移除。原输入框保留焦点和草稿，支持改选接收人。发送前可看[本轮范围](previews/windows/talk-quote-context.png)。显示的来源名只用于本地辨认。一次最多 4000 字，记录被手动改过后不能引用。项目里的审查意见仍按文件版本判断。
 - **对话查找**　Ctrl+F（macOS 用 ⌘F）或点「任务详情」中的查找。仅在使用时显示输入栏。高亮用浏览器文字范围，支持跨行内加粗标记的连续文本，折叠内容须先展开。侧栏、草稿和其他任务不参与匹配。
 - **回答末尾**　「复制回复」保留 Markdown。只读审查或复核可点「引用」，对比回答可点「沿这条继续」。移到回答上或按 Tab 可看到「记到黑板」、子窗口和资料按钮。时间和审查版本留在署名处。视觉取舍参考 [Linear 的分隔与层次](https://linear.app/now/behind-the-latest-design-refresh) 和 [Fluent 的工具分组](https://fluent2.microsoft.design/components/web/react/core/toolbar/usage/)。
 - **暂停跟随**　阅读历史时，[宽窗的回底箭头](previews/windows/reading-board.png)靠输入框右上方的空白，[窄窗](previews/windows/reading-compact.png)放在标题右侧，特别窄时保留箭头和新结果提示点。参考 [MDN 的滚动锚定说明](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Scroll_anchoring/Overview)，回到任务或改宽时尽量保留顶部文字的位置。手动收起的侧栏保持收起，因窗口变窄让位的侧栏在拉宽后恢复。

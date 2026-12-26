@@ -627,7 +627,7 @@ function App() {
   )
   const quoteReady = !!(
     t &&
-    hasReviews &&
+    (discussing ? !d?.customLog && t.runs.length : hasReviews) &&
     snapshot &&
     !direct &&
     !t.proposal &&
@@ -638,11 +638,18 @@ function App() {
   )
   const chooseQuote = (step: string, text: string) => {
     if (!quoteReady || !t || t.id !== currentId.current || pending.current) return
-    if (quote) return setError('请先移除输入框中的引用')
+    if (quote && !discussing) return setError('请先移除输入框中的引用')
     if (text.trim().length > quoteLimit)
-      return setError('意见较长，请选取不超过 ' + quoteLimit + ' 字的段落')
+      return setError('文字较长，请选取不超过 ' + quoteLimit + ' 字的段落')
     window.getSelection()?.removeAllRanges()
-    void act({ action: 'quote', id: t.id, step, value: text, version: snapshot })
+    void act({
+      action: 'quote',
+      id: t.id,
+      step,
+      value: text,
+      version: snapshot,
+      directKey: quote?.revision,
+    })
   }
   const pairResult = r?.dispatch?.direct?.kind === 'pair' && !running && !t?.commit
   const pairReview =
@@ -1016,7 +1023,7 @@ function App() {
       e.key.toLowerCase() === 'r' &&
       !(e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable]')
     ) {
-      const part = selectedOpinion()
+      const part = selectedOpinion(discussing)
       if (part) {
         e.preventDefault()
         chooseQuote(part.id, part.text)
@@ -1564,7 +1571,9 @@ function App() {
             : t.proposal
               ? '写入或放弃建议后可发送…'
               : quote
-                ? '想让当前模型核对或处理什么？'
+                ? discussing
+                  ? '想就这段话问什么？'
+                  : '想让当前模型核对或处理什么？'
                 : direct?.kind === 'pair'
                   ? '写下要改什么，以及复核时要注意什么…'
                   : direct?.kind === 'review'
@@ -1673,7 +1682,7 @@ function App() {
       disabled={running || !!quote || (!t && (busy || pictures.uploading || !!db.saveIssue))}
       title={
         quote
-          ? '引用意见仅发送给当前模型'
+          ? '引用仅发送给当前模型'
           : t?.single
             ? '仅使用当前模型，点击恢复自动协作'
             : !t || discussing
@@ -2213,8 +2222,13 @@ function App() {
                     {starters}
                   </div>
                 )}
-                {quoteReady && !quote && !pop && !modal && (
-                  <QuoteSelection key={t.id} choose={chooseQuote} />
+                {quoteReady && (discussing || !quote) && !pop && !modal && (
+                  <QuoteSelection
+                    key={t.id}
+                    choose={chooseQuote}
+                    discussion={discussing}
+                    replace={!!quote}
+                  />
                 )}
                 <Quoting.Provider
                   value={quoteReady ? (quote ? 'held' : chooseQuote) : undefined}
@@ -2439,10 +2453,12 @@ function App() {
                 )}
                 {quote && (
                   <Opinion
-                    key={quote.id}
+                    key={quote.revision}
                     quote={quote}
                     status={d.quoteStatus}
-                    remove={() => void action('quote', '', quote.id)}
+                    remove={() =>
+                      void action('quote', '', quote.discussion ? quote.revision : quote.id)
+                    }
                   />
                 )}
                 {dropzone}
