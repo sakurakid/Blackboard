@@ -10,6 +10,7 @@ import {
   ExternalLink,
   X,
   CircleAlert,
+  ScanEye,
   Pin,
 } from 'lucide-react'
 import { names, type AnswerSource, type Task, type Run } from '../shared'
@@ -253,6 +254,7 @@ function ReviewBadge({ run, show }: { run: Run; show: (id: string) => void }) {
       title={'查看审查要求和资料 · ' + run.model}
       onClick={() => show(run.id)}
     >
+      <ScanEye aria-hidden="true" />
       {stale
         ? '审查针对旧版'
         : !version || !run.reviewedVersion

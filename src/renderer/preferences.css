@@ -1,14 +1,14 @@
 /* Keep provider switching visible when the user expands a long command or
    edits limits on a short screen. Only the selected section scrolls. */
 dialog:has(.preferences) {
-  background: var(--panel);
-  width: min(548px, 94vw);
+  background: var(--surface);
+  width: min(560px, 94vw);
   /* Pin the tabs while selecting providers or opening disclosures. */
   margin-top: max(5vh, 50vh - 217px);
   max-height: min(90vh, 46vh + 217px);
 }
 dialog:has(.preferences) > header {
-  background: var(--panel);
+  background: var(--surface);
   padding-inline: 20px 14px;
   border-bottom: 0;
   height: 56px;
@@ -23,19 +23,22 @@ dialog:has(.preferences) .dialog-body {
 .preferences [role='tablist'] {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 2px 20px 13px;
-  gap: 8px;
+  padding: 0 19px 15px;
+  gap: 5px;
 }
 .preferences [role='tab'] {
   display: grid;
-  grid-template-columns: 22px 1fr;
+  grid-template-columns: 20px 1fr;
   grid-template-rows: auto auto;
   gap: 1px 10px;
   min-width: 0;
-  padding: 10px 14px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  padding: 8px 13px;
+  background: none;
+  border: 1px solid transparent;
   border-radius: 10px;
+}
+.preferences [role='tab']:hover:not(:disabled) {
+  background: var(--hover);
 }
 .preferences [role='tab'] > span {
   grid-row: 1 / span 2;
@@ -43,19 +46,20 @@ dialog:has(.preferences) .dialog-body {
   justify-content: center;
 }
 .preferences [role='tab'] img {
-  width: 21px;
-  height: 21px;
+  width: 19px;
+  height: 19px;
 }
 .preferences [role='tab'] b {
-  color: var(--text);
+  color: var(--soft);
   font-size: 14px;
+  font-weight: 550;
 }
 .preferences [role='tab'][aria-selected='true'] {
-  background: var(--selected);
-  border-color: #8272b4;
+  background: #312f3b;
+  border-color: #494559;
 }
 .preferences [role='tab'][aria-selected='true'] b {
-  color: #d3c6ff;
+  color: #e2dcff;
 }
 .preferences small {
   color: var(--dim);
@@ -70,7 +74,7 @@ dialog:has(.preferences) .dialog-body {
   color: var(--gold);
 }
 .preferences [role='tabpanel'] {
-  padding: 0 20px;
+  padding: 0 22px;
   overflow: auto;
   overscroll-behavior: contain;
   max-height: min(90vh - 150px, 46vh + 67px);
@@ -90,7 +94,7 @@ dialog:has(.preferences) .dialog-body {
 }
 .setting-cli,
 .setting-section {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--stroke);
 }
 .setting-cli {
   padding: 9px 0 12px;
@@ -103,7 +107,8 @@ dialog:has(.preferences) .dialog-body {
 .command-help button {
   color: var(--blue);
   padding-inline: 7px;
-  gap: 5px;
+  gap: 6px;
+  min-height: 30px;
 }
 .setting-cli button:last-child {
   margin-right: -6px;
@@ -114,7 +119,7 @@ dialog:has(.preferences) .dialog-body {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   font:
-    12px/1.6 Consolas,
+    12.5px/1.6 Consolas,
     monospace;
   color: var(--soft);
 }
@@ -125,7 +130,7 @@ dialog:has(.preferences) .dialog-body {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 42px;
+  min-height: 44px;
   list-style: none;
   border-radius: 5px;
   color: var(--soft);
@@ -157,7 +162,7 @@ dialog:has(.preferences) .dialog-body {
   padding: 4px 12px 12px;
   margin-bottom: 12px;
   border-radius: 9px;
-  background: var(--navigation);
+  background: var(--canvas);
 }
 .preferences .setting-section form {
   margin: 0 0 12px;

@@ -4,36 +4,36 @@
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
-  scrollbar-color: #424450 transparent;
+  scrollbar-color: #3b3b42 transparent;
 }
 /* The centre is the reading surface. Keep navigation quieter and reserve
    coloured fills for selection, actions and changes in the diff. */
 :root {
   color-scheme: dark;
-  --canvas: #111216;
-  --navigation: #0c0d11;
-  --panel: #131419;
-  --surface: #1a1b22;
-  --floating: #1c1e26;
+  --canvas: #131315;
+  --navigation: #1a1a1d;
+  --panel: #19191c;
+  --surface: #212124;
+  --floating: #242427;
   /* Opaque dividers keep the Windows GPU process smaller in three-pane views. */
-  --line: #25262d;
-  --stroke: #343640;
+  --line: #29292e;
+  --stroke: #3a3a41;
   --hover: #ffffff0c;
-  --selected: #b49bff1a;
-  --accent: #bcabff;
-  --accent-ink: #1c1337;
-  --blue: #94beff;
-  --blue-tint: #80b1ff18;
+  --selected: #bdaaff1a;
+  --accent: #beafff;
+  --accent-ink: #201636;
+  --blue: #a3c6ff;
+  --blue-tint: #a3c6ff17;
   --focus: #87b6ff;
-  --text: #f1f1f6;
-  --soft: #c8c9d3;
-  --dim: #a1a3b1;
+  --text: #ededf1;
+  --soft: #c9c9d2;
+  --dim: #a4a4ae;
   --red: #ff999f;
   --green: #82d9ae;
   --gold: #f4c480;
   --ui:
-    'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI',
-    'Noto Sans SC', sans-serif;
+    'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC',
+    'Noto Sans SC', 'Microsoft YaHei UI', sans-serif;
   font: 14px/1.55 var(--ui);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
@@ -59,7 +59,7 @@ button {
   border: 0;
   background: transparent;
   padding: 7px 9px;
-  border-radius: 7px;
+  border-radius: 8px;
   color: var(--soft);
   cursor: pointer;
   white-space: nowrap;
@@ -86,7 +86,7 @@ select,
 textarea {
   padding: 8px 11px;
   background: var(--canvas);
-  border: 1px solid #494c5c;
+  border: 1px solid #49494f;
   border-radius: 7px;
   min-width: 0;
   width: 100%;
@@ -203,12 +203,13 @@ pre,
   }
 }
 .app {
-  --status-height: 34px;
+  --status-height: 44px;
   position: relative;
   padding-bottom: var(--status-height);
   display: flex;
   height: 100vh;
   overflow: hidden;
+  background: var(--canvas);
 }
 aside,
 main,
@@ -219,9 +220,9 @@ main,
   min-width: 0;
 }
 aside {
-  width: clamp(228px, 18.5vw, 284px);
+  width: clamp(230px, 19.1vw, 286px);
   background: var(--navigation);
-  border-right: 1px solid var(--line);
+  box-shadow: 0 var(--status-height) var(--navigation);
 }
 header {
   height: 48px;
@@ -235,8 +236,8 @@ header {
 aside header {
   background: none;
   border: none;
-  height: 56px;
-  padding-inline: 18px 12px;
+  height: 57px;
+  padding-inline: 21px 12px;
 }
 header b {
   font-size: 14px;
@@ -308,14 +309,14 @@ main {
 /* Keep the text and editor on the same axis, even when a scrollbar appears. */
 main {
   container-type: inline-size;
-  --gutter: clamp(18px, 3.5cqi, 38px);
+  --gutter: clamp(18px, 3.2cqi, 40px);
 }
 .stream {
   scrollbar-gutter: stable both-edges;
 }
 .reading,
 .compose {
-  width: min(740px, calc(100cqi - 2 * var(--gutter)));
+  width: min(764px, calc(100cqi - 2 * var(--gutter)));
   margin-inline: auto;
 }
 .intro {
@@ -338,18 +339,6 @@ main {
 }
 article {
   margin: 24px 0;
-}
-.question {
-  background: #262626;
-  padding: 10px 15px;
-  border-radius: 17px;
-  width: fit-content;
-  max-width: 88%;
-  margin-left: auto;
-  border: 1px solid #303030;
-}
-.by {
-  margin: 20px 0 7px;
 }
 .by button {
   min-width: 28px;
@@ -393,42 +382,41 @@ article {
   padding: 5px 7px;
 }
 .compose {
-  padding: 6px 0 14px;
+  padding: 5px 0 2px;
   flex: none;
 }
 .box {
   position: relative;
   background: var(--surface);
-  border: 1px solid #3b3d49;
-  border-radius: 16px;
-  box-shadow: 0 4px 12px #0002;
+  border: 1px solid #3c3c42;
+  border-radius: 19px;
+  box-shadow: 0 4px 14px #0001;
 }
 .box:focus-within {
-  border-color: #9183c4;
-  box-shadow:
-    0 0 0 2px #bcabff0d,
-    0 5px 16px #0002;
+  border-color: #747080;
+  box-shadow: 0 4px 14px #0002;
 }
 .box textarea {
   font-size: 15px;
   line-height: 1.65;
   field-sizing: content;
-  min-height: 48px;
+  min-height: 51px;
   max-height: 24vh;
   border: 0;
   background: transparent;
-  padding: 12px 15px 4px;
+  padding: 14px 17px 5px;
 }
 .tools {
-  padding: 4px 10px 10px;
-  gap: 4px;
+  padding: 4px 11px 10px;
+  gap: 3px;
+  container-type: inline-size;
 }
 .tools button {
   gap: 6px;
 }
 .model {
   max-width: 55%;
-  color: var(--soft);
+  color: var(--text);
   font-weight: 500;
 }
 .model small {
@@ -440,15 +428,16 @@ article {
   width: 13px;
 }
 .tools .send {
-  border-radius: 11px;
-  width: 34px;
-  height: 34px;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
   flex: none;
+  padding: 0;
 }
 .send:disabled {
-  background: #302d43;
+  background: #393940;
   opacity: 1;
-  color: #aaa0ce;
+  color: #aeaeb7;
 }
 .chip {
   font-size: 12px;
@@ -464,6 +453,7 @@ article {
   width: clamp(328px, 28.5vw, 498px);
   background: var(--panel);
   border-left: 1px solid var(--line);
+  box-shadow: 0 var(--status-height) var(--panel);
 }
 .side header {
   background: var(--panel);
@@ -533,7 +523,7 @@ article {
   font:
     12px/1.6 Menlo,
     monospace;
-  background: #121212;
+  background: var(--canvas);
   gap: 2px;
 }
 .sidebody .end {
@@ -608,11 +598,9 @@ article {
 .float,
 dialog {
   background: var(--floating);
-  border: 1px solid #3a3c48;
-  box-shadow:
-    inset 0 1px 0 #ffffff08,
-    0 12px 36px #0007;
-  border-radius: 14px;
+  border: 1px solid #424247;
+  box-shadow: 0 12px 40px #0006;
+  border-radius: 15px;
   color: var(--text);
 }
 .float {
@@ -858,16 +846,10 @@ details form {
 }
 @media (max-width: 1160px) {
   aside {
-    width: 228px;
+    width: 230px;
   }
   .side {
     width: 322px;
-  }
-  .tools {
-    gap: 2px;
-  }
-  .tools button {
-    padding-inline: 6px;
   }
   .side header button {
     padding-inline: 6px;
@@ -880,9 +862,6 @@ details form {
   .stream {
     padding-top: 15px;
   }
-  .compose {
-    padding-bottom: 9px;
-  }
   .box textarea {
     min-height: 44px;
   }
@@ -892,18 +871,21 @@ details form {
 }
 @media (max-height: 670px) {
   .compose {
-    padding-block: 2px 8px;
+    padding-block: 2px;
+  }
+  .app {
+    --status-height: 37px;
   }
   .box textarea {
     min-height: 42px;
     padding-top: 10px;
   }
   .tools {
-    padding-block: 4px 8px;
+    padding-block: 3px 8px;
   }
 }
 .account-overview {
-  width: 388px;
+  width: 392px;
   padding: 12px 16px;
 }
 .account-overview > section,
@@ -915,7 +897,7 @@ details form {
 }
 .account-overview .rail {
   background: #383b48;
-  height: 5px;
+  height: 4px;
 }
 .account-overview .rail i {
   background: var(--accent);
@@ -991,7 +973,7 @@ details form {
 }
 .by small {
   font-size: 12px;
-  color: #919191;
+  color: var(--dim);
 }
 .by {
   gap: 8px;
@@ -1153,15 +1135,6 @@ dialog.lightbox {
   right: 6px;
   top: 6px;
   background: #292929;
-}
-.tools {
-  container-type: inline-size;
-  gap: 2px;
-}
-.tools button {
-  padding-inline: 7px;
-  gap: 5px;
-  font-size: 13px;
 }
 .tools .model {
   min-width: 0;

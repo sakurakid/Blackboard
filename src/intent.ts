@@ -2,11 +2,9 @@ import { providers, type Provider, type Step } from './shared'
 
 // The renderer previews the same decision the worker enforces. Unknown intent
 // must never turn an existing checkout into implicit permission to edit.
-export function questionOnly(text: string) {
-  const s = text.trim()
-  if (!s || restrictEdits(s)) return true
-  if (/(?:这句话|说法|表述|措辞).*(?:吗|么|？|\?)$/.test(s)) return true
-  return !s.split(/[，,。；;！!\n]/).some((part) => {
+function requestsEdit(s: string) {
+  if (/(?:这句话|说法|表述|措辞).*(?:吗|么|？|\?)$/.test(s)) return false
+  return s.split(/[，,。；;！!\n]/).some((part) => {
     const request = part
       .trim()
       .replace(
@@ -51,9 +49,22 @@ export function questionOnly(text: string) {
   })
 }
 
+// The composer needs both the automatic choice and the effective permission.
+// Classify one draft once, even if several controls display that decision.
+export function editPermission(text: string, access?: 'read' | 'write') {
+  const s = text.trim()
+  const restricted = !!s && restrictEdits(s)
+  const automatic = !!s && !restricted && requestsEdit(s)
+  const allowed = access === 'write' ? !restricted : access !== 'read' && automatic
+  return { restricted, automatic, allowed }
+}
+
+export function questionOnly(text: string) {
+  return !editPermission(text).automatic
+}
+
 export function canWrite(text: string, access?: 'read' | 'write') {
-  if (access === 'read' || restrictEdits(text)) return false
-  return access === 'write' || !questionOnly(text)
+  return editPermission(text, access).allowed
 }
 
 const roleName: Record<Provider, RegExp> = {

@@ -111,9 +111,6 @@ export function Usage({
             {value !== undefined && (
               <>
                 <span className="quota-window">{window}</span>
-                <span className={'quota-track' + (low ? ' low' : '')} aria-hidden="true">
-                  <i style={{ width: (belowOne ? 1 : value) + '%' }} />
-                </span>
                 <span className={'quota-value' + (low ? ' low' : '')}>
                   {low && (
                     <span aria-label="额度偏低" role="img">

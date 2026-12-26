@@ -67,11 +67,13 @@ async function run() {
       await footer.getAttribute('aria-label'),
       /Codex 5 小时剩余 62%.*Gemini 7 天剩余 76%/,
     )
-    assert.deepEqual(
-      await footer
-        .locator('.quota-track i')
-        .evaluateAll((items) => items.map((i) => i.style.width)),
-      ['62%', '76%'],
+    assert.deepEqual(await footer.locator('.quota-value').allTextContents(), ['62%', '76%'])
+    assert(
+      await footer.evaluate((el) =>
+        [...el.querySelectorAll('.quota-name,.quota-window,.quota-value')].every(
+          (x) => x.getBoundingClientRect().width > 10 && x.scrollWidth <= x.clientWidth + 1,
+        ),
+      ),
     )
     await footer.screenshot({ path: path.join(screens, 'quota-summary.png'), scale: 'css' })
     await capture('quota-workspace')

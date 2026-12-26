@@ -26,7 +26,7 @@ import {
 import { Mark, ProjectGreeting, Starters, Welcome } from './start'
 import { Diff, FileLabel, ChangeList, ChangeKind, FileNote, OlderNotes } from './review'
 import { ReviewNotes } from './review-notes'
-import { canWrite, restrictEdits } from '../intent'
+import { editPermission } from '../intent'
 import { OutputLink } from './outputs'
 import { partnerProblem } from '../partner'
 import { turnScope } from '../turn-options'
@@ -74,7 +74,9 @@ import {
   PanelRight,
   Plus,
   RefreshCw,
+  ScanEye,
   Search,
+  Shield,
   Settings,
   Settings2,
   Square,
@@ -488,7 +490,12 @@ function App() {
   const needsModel =
     recipient === 'google' &&
     (!t?.modelId || !db?.tools.google.catalog?.some((m) => m.id === t.modelId))
-  const writable = canWrite(draft)
+  const access = t?.access
+  const { automatic, allowed, restricted } = React.useMemo(
+    () => editPermission(draft, access),
+    [draft, access],
+  )
+  const suspendedWrite = restricted && access === 'write'
   const hasMessage = !!draft.trim() || !!t?.attachments?.length || direct?.kind === 'review'
   const r = t?.runs.at(-1),
     testing = t?.test?.state === '测试中',
@@ -1379,6 +1386,21 @@ function App() {
     !d.customLog
   )
   const projectStart = starting && !discussing
+  const directory = t && p && !discussing && (
+    <button
+      disabled={t.closed}
+      onClick={() => action('reveal')}
+      aria-label="打开工作目录"
+      title={'打开工作目录 · ' + t.dir}
+    >
+      <FolderOpen />
+      {!projectStart && (
+        <span className="ellipsis" title={p.path}>
+          {projectName}
+        </span>
+      )}
+    </button>
+  )
   const brand = (
     <>
       <Mark />
@@ -1432,6 +1454,9 @@ function App() {
         <aside>
           <header className="row">
             {brand}
+            <button title="新建任务" onClick={() => create()}>
+              <SquarePen />
+            </button>
             <button title="收起任务栏" onClick={() => setLeft(false)}>
               <PanelLeft />
             </button>
@@ -1510,9 +1535,6 @@ function App() {
                 <kbd>{mac ? '⌘' : 'Ctrl'} K</kbd>
               )}
             </label>
-            <button title="新建任务" onClick={() => create()}>
-              <SquarePen />
-            </button>
           </div>
           {(taskRows.length > 1 || filter !== '全部') && (
             <div className="filters">
@@ -1632,26 +1654,24 @@ function App() {
                 <PanelLeft />
               </button>
             )}
-            <div className="tab" title={t?.title}>
+            <div className="tab row grow" title={t?.title}>
+              {directory && !projectStart && (
+                <div className="row project-path">
+                  {directory}
+                  <ChevronRight aria-hidden="true" />
+                </div>
+              )}
               <div className="row tab-title">
                 {t ? <TaskLogo task={t} /> : <Layers />}
                 <span className="ellipsis">{t?.title || '开始'}</span>
               </div>
-              {t && p && !discussing && !projectStart && (
-                <div className="row project-path">
-                  <span className="ellipsis" title={p.path}>
-                    {projectName}
-                  </span>
-                  {t.branch && (
-                    <span className="row branch-name" title={t.branch}>
-                      <GitBranch />
-                      <span className="ellipsis">{t.branch}</span>
-                    </span>
-                  )}
-                </div>
+              {t?.branch && !discussing && (
+                <span className="row branch-name" title={t.branch}>
+                  <GitBranch />
+                  <span className="ellipsis">{t.branch}</span>
+                </span>
               )}
             </div>
-            <span className="grow" />
             <button
               title={t && !discussing ? '在当前项目新建对话' : '新建讨论'}
               onClick={() => newChat()}
@@ -1683,40 +1703,21 @@ function App() {
                     {label(t)}
                   </small>
                 )}
-                {!discussing && (
-                  <>
-                    {canChoose && (
-                      <button
-                        className="branch-link"
-                        title="选择工作分支"
-                        disabled={running || busy}
-                        onClick={(e) =>
-                          pop?.kind === 'convert'
-                            ? hide()
-                            : openBranch(e.currentTarget, 'convert')
-                        }
-                      >
-                        <GitBranch />
-                        <span className="ellipsis">选择工作分支</span>
-                        <ChevronDown />
-                      </button>
-                    )}
-                    {projectStart && t.branch && (
-                      <span className="row branch-name" title={t.branch}>
-                        <GitBranch />
-                        <span className="ellipsis">{t.branch}</span>
-                      </span>
-                    )}
-                    <button
-                      disabled={t.closed}
-                      onClick={() => action('reveal')}
-                      aria-label="打开工作目录"
-                      title={'打开工作目录 · ' + t.dir}
-                    >
-                      <FolderOpen />
-                    </button>
-                  </>
+                {!discussing && canChoose && (
+                  <button
+                    className="branch-link"
+                    title="选择工作分支"
+                    disabled={running || busy}
+                    onClick={(e) =>
+                      pop?.kind === 'convert' ? hide() : openBranch(e.currentTarget, 'convert')
+                    }
+                  >
+                    <GitBranch />
+                    <span className="ellipsis">选择工作分支</span>
+                    <ChevronDown />
+                  </button>
                 )}
+                {projectStart && directory}
                 <button title="任务详情" onClick={picker('more')}>
                   <MoreHorizontal />
                 </button>
@@ -2127,7 +2128,7 @@ function App() {
                       onClick={picker('model')}
                     >
                       <Logo p={t.provider} />
-                      <span className="ellipsis">
+                      <span className="ellipsis" title={names[t.provider] + ' · ' + t.model}>
                         {t.model === '默认模型'
                           ? names[t.provider] + ' 默认模型'
                           : displayModel({ label: t.model, id: t.modelId || '' })}
@@ -2136,17 +2137,6 @@ function App() {
                       <ChevronDown />
                     </button>
                   )}
-                  <button
-                    className="context-size"
-                    title="查看下轮上下文"
-                    aria-label="上下文"
-                    aria-haspopup="dialog"
-                    aria-expanded={pop?.kind === 'context'}
-                    onClick={picker('context')}
-                  >
-                    <Layers />
-                    <span>上下文</span>
-                  </button>
                   <div className="foot row">
                     {direct ? (
                       <>
@@ -2170,6 +2160,37 @@ function App() {
                       </>
                     ) : (
                       <>
+                        {p.git && p.base ? (
+                          <label className="permission row">
+                            <Shield aria-hidden="true" />
+                            <select
+                              aria-label="本轮权限"
+                              className={'access-select' + (allowed ? ' allowed' : '')}
+                              disabled={running || busy}
+                              title={
+                                suspendedWrite
+                                  ? '消息要求只读。去掉该限制后将恢复本轮可写。要保持只读，请选择锁定只读。'
+                                  : restricted
+                                    ? '消息明确要求只读，不能选择本轮可写。'
+                                    : '自动判断，模糊请求只读。可锁定只读，或仅本轮允许在独立工作树中修改。'
+                              }
+                              value={access || 'auto'}
+                              onChange={(e) => action('access', e.target.value)}
+                            >
+                              <option value="auto">自动 · {automatic ? '可写' : '只读'}</option>
+                              <option value="read">锁定只读</option>
+                              <option value="write" disabled={restricted}>
+                                {suspendedWrite ? '按要求只读' : '本轮可写'}
+                              </option>
+                            </select>
+                            <ChevronDown aria-hidden="true" />
+                          </label>
+                        ) : (
+                          <span className="permission row">
+                            <Shield aria-hidden="true" />
+                            {discussing || t.branch ? '只读' : '只读目录'}
+                          </span>
+                        )}
                         <button
                           className="agency"
                           aria-pressed={!t.single}
@@ -2185,29 +2206,20 @@ function App() {
                           {t.single ? <UserRound /> : <UsersRound />}
                           <span>{t.single ? '仅当前模型' : '自动协作'}</span>
                         </button>
-                        {p.git && p.base ? (
-                          <select
-                            aria-label="本轮权限"
-                            className={
-                              'access-select' + (canWrite(draft, t.access) ? ' allowed' : '')
-                            }
-                            disabled={running || busy}
-                            title="自动判断，模糊请求只读。可锁定只读，或仅本轮允许在独立工作树中修改。"
-                            value={t.access || 'auto'}
-                            onChange={(e) => action('access', e.target.value)}
-                          >
-                            <option value="auto">自动 · {writable ? '可写' : '只读'}</option>
-                            <option value="read">锁定只读</option>
-                            <option value="write">
-                              {restrictEdits(draft) ? '本轮只读（原文限制）' : '本轮可写'}
-                            </option>
-                          </select>
-                        ) : (
-                          <span>{discussing || t.branch ? '只读' : '只读目录'}</span>
-                        )}
                       </>
                     )}
                   </div>
+                  <button
+                    className="context-size"
+                    title="查看下轮上下文"
+                    aria-label="上下文"
+                    aria-haspopup="dialog"
+                    aria-expanded={pop?.kind === 'context'}
+                    onClick={picker('context')}
+                  >
+                    <Layers />
+                    <span>上下文</span>
+                  </button>
                   {paused && (
                     <button
                       aria-label={t.unread ? '有新结果 · 回到底部' : '回到底部'}
@@ -2234,11 +2246,12 @@ function App() {
                     (options.reviewers.includes(t.provider) ? (
                       <button
                         type="button"
-                        className={'send-review' + (!hasMessage ? ' primary-review' : '')}
+                        className="send-review"
                         disabled={busy || !!db.saveIssue || pictures.uploading}
                         title={`仅发给 ${names[t.provider]} · ${t.model}，只读审查${d.changes.length ? '当前改动' : '本地提交'}（${d.diffCount} 个文件）\n${options.attribution} · ${d.diffSummary}。不附历史回复。可在输入框填写重点。`}
                         onClick={() => void sendMessage(true)}
                       >
+                        <ScanEye aria-hidden="true" />
                         发送审查
                       </button>
                     ) : options.reviewers.length ? (
@@ -2251,6 +2264,7 @@ function App() {
                         }
                         onClick={picker('reviewer')}
                       >
+                        <ScanEye aria-hidden="true" />
                         换人审查
                       </button>
                     ) : (

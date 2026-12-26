@@ -99,6 +99,84 @@ async function run() {
       assert(width + 1 >= required, JSON.stringify(metrics))
     return metrics
   }
+  // Only the display name is made unusually long. Test the actual combinations
+  // of review, access and recipients produced by the application.
+  const longLabels = async () => {
+    const values = await p.evaluate(() => {
+      const el = (s) => document.querySelector(s)
+      const model = el('.tools .model span')
+      const option = el('.access-select').selectedOptions[0]
+      const original = [...model.childNodes]
+      try {
+        model.textContent = 'Gemini Advanced Thinking · 超长推理版模型名称'
+        const rect = (s) => el(s).getBoundingClientRect()
+        const review = el('.send-review')?.getBoundingClientRect()
+        const send = rect('.send')
+        const permission = rect('.access-select')
+        const tools = el('.tools')
+        const label = model.getBoundingClientRect()
+        const style = getComputedStyle(el('.access-select'))
+        const context = document.createElement('canvas').getContext('2d')
+        context.font = style.fontSize + ' ' + style.fontFamily
+        const text = context.measureText(option.textContent).width
+        const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+        return {
+          mode: option.textContent,
+          available: tools.clientWidth,
+          occupied: tools.scrollWidth,
+          sameLine:
+            (!review || Math.abs(review.y - send.y) < 2) && Math.abs(label.y - send.y) < 10,
+          gap: review ? send.left - review.right : null,
+          model: label.width,
+          permission: permission.width + 1 >= text + padding,
+          visible: ['.send', '.agency', '.context-size'].every(
+            (s) => rect(s).width >= 24 && rect(s).height >= 24,
+          ),
+        }
+      } finally {
+        model.replaceChildren(...original)
+      }
+    })
+    console.log('Long toolbar labels', JSON.stringify(values))
+    assert(values.occupied <= values.available + 1 && values.sameLine)
+    assert(values.gap === null || values.gap >= 14)
+    assert(values.model >= 56 && values.permission && values.visible)
+  }
+  const verifyAccess = async () => {
+    const access = p.getByRole('combobox', { name: '本轮权限' })
+    const write = access.locator('option[value=write]')
+    const change = async (mode) => {
+      await access.selectOption(mode)
+      await p.waitForFunction(
+        (mode) => document.querySelector('.access-select:enabled')?.value === mode,
+        mode,
+      )
+    }
+    await box.fill('只读检查，不要修改文件')
+    assert(await write.isDisabled())
+    assert.equal(await write.textContent(), '本轮可写')
+    await access.focus()
+    await access.press('End')
+    await p.locator('.access-select:enabled').waitFor()
+    assert.equal(await access.inputValue(), 'read')
+    await box.fill('修复升级脚本')
+    assert(!(await access.evaluate((el) => el.classList.contains('allowed'))))
+    await change('write')
+    await send.waitFor({ state: 'detached' })
+    await box.fill('只读检查升级说明')
+    assert(await write.isDisabled())
+    assert.equal(await access.inputValue(), 'write')
+    assert.equal(await write.textContent(), '按要求只读')
+    assert.match(await access.getAttribute('title'), /恢复.*可写/)
+    assert(!(await access.evaluate((el) => el.classList.contains('allowed'))))
+    await longLabels()
+    await box.fill('给我两个方案')
+    assert(await access.evaluate((el) => el.classList.contains('allowed')))
+    await change('auto')
+    await send.waitFor()
+    await box.fill('')
+    assert.equal(read('calls'), 'claude\n')
+  }
   const workspace = async () => {
     const layout = await p.evaluate(() => {
       const rect = (query) => document.querySelector(query).getBoundingClientRect()
@@ -122,6 +200,11 @@ async function run() {
           access.right <= edit.right &&
           access.top > edit.top &&
           access.bottom < edit.bottom,
+        spacing: [
+          bar.top - stream.bottom,
+          edit.top - bar.bottom,
+          rect('.usage').top - edit.bottom,
+        ],
         clear:
           stream.bottom <= bar.top &&
           bar.bottom <= edit.top &&
@@ -136,6 +219,7 @@ async function run() {
     assert.equal(await p.locator('main .change-count').count(), 1)
     assert.equal(await p.locator('main header .stats,main header .header-changes').count(), 0)
     await fit()
+    await longLabels()
   }
   try {
     p.setDefaultTimeout(12500)
@@ -184,13 +268,18 @@ async function run() {
     await workspace()
     await shot('small')
     const agency = p.getByRole('button', { name: '自动协作', exact: true })
-    await agency.focus()
+    await p.getByTitle('切换模型', { exact: true }).focus()
     await p.keyboard.press('Tab')
     assert.equal(await p.locator('.access-select:focus').count(), 1)
+    await p.keyboard.press('Tab')
+    assert(await agency.evaluate((el) => el.matches(':focus-visible')))
+    await p.keyboard.press('Tab')
+    assert.equal(await p.locator('.context-size:focus').count(), 1)
     await p.getByTitle('查看全部改动').click()
     await p.locator('.side .filetitle').waitFor()
     await workspace()
     await shot('diff-small')
+    await verifyAccess()
     const side = p.locator('.side')
     assert.equal(await side.locator('.file-label').count(), 1)
     assert.equal(await side.locator('.file-label').getAttribute('title'), '升级说明.md')

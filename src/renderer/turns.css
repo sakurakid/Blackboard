@@ -1,18 +1,19 @@
 article.turn {
-  margin: 26px 0 30px;
+  margin: 28px 0 32px;
   min-width: 0;
 }
 article.turn:first-of-type {
   margin-top: 16px;
 }
 .turn .question {
-  padding: 10px 15px;
-  border: 0;
-  background: #252435;
-  border-radius: 16px 16px 5px 16px;
+  padding: 11px 16px;
+  background: #29292e;
+  border-radius: 17px;
   max-width: 86%;
-  font-size: 14.5px;
-  line-height: 1.65;
+  font-size: 15px;
+  line-height: 1.68;
+  width: fit-content;
+  margin-left: auto;
 }
 .excerpt {
   display: -webkit-box;
@@ -29,18 +30,36 @@ article.turn:first-of-type {
   width: 12px;
 }
 .message {
-  margin: 22px 0 0;
+  margin: 29px 0 0;
   min-width: 0;
   scroll-margin-block: 25px;
 }
+.turn > .message + .message,
+.turn + .turn > .message:first-child {
+  margin-top: 22px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+@media (max-height: 665px) {
+  article.turn:first-of-type {
+    margin-top: 4px;
+  }
+  .message {
+    margin-top: 18px;
+  }
+  .turn > .message + .message {
+    padding-top: 14px;
+    margin-top: 17px;
+  }
+}
 .message .by {
-  margin: 0 0 6px;
-  min-height: 24px;
-  gap: 8px;
+  margin: 0 0 8px;
+  min-height: 28px;
+  gap: 9px;
 }
 .message .by img {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
 }
 .by b {
   letter-spacing: -0.1px;
@@ -64,8 +83,8 @@ article.turn:first-of-type {
   height: 14px;
 }
 .answer {
-  font-size: 15px;
-  line-height: 1.75;
+  font-size: 15.2px;
+  line-height: 1.78;
   overflow-wrap: anywhere;
 }
 .answer .issue {

@@ -207,7 +207,7 @@ async function create() {
     height: 880,
     minWidth: 860,
     minHeight: 600,
-    backgroundColor: '#111216',
+    backgroundColor: '#131315',
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 15, y: 16 } }
       : {}),
@@ -252,7 +252,7 @@ async function openRun(id: string, rootId: string) {
     height: 680,
     minWidth: 380,
     minHeight: 340,
-    backgroundColor: '#111216',
+    backgroundColor: '#131315',
     show: false,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),

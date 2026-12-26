@@ -10,11 +10,11 @@ import {
 
 export function Mark() {
   return (
-    <svg className="chalk" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-      <g strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5">
-        <rect x="3.5" y="5.5" width="33" height="25" rx="6" stroke="currentColor" />
-        <path d="m11 13 5 5-5 5" stroke="currentColor" />
-        <path d="M21 23h7M11 35h18" stroke="var(--blue)" />
+    <svg className="chalk" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <g strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" stroke="currentColor">
+        <rect x="2" y="3.5" width="20" height="16" rx="4" />
+        <path d="m7.2 12.8 4.6-4.6M11 14.5l5.5-5.5" />
+        <path d="M8 21.8h8" stroke="var(--blue)" />
       </g>
     </svg>
   )

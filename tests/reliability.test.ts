@@ -8,6 +8,7 @@ import { redact } from '../src/main/providers'
 import { Engine } from '../src/main/engine'
 import { savedText } from '../src/main/history'
 import { commandOutput, executables } from '../src/main/commands'
+import { canWrite, editPermission } from '../src/intent'
 import { questionOnly } from '../src/main/task-context'
 import { type Run } from '../src/shared'
 import { git } from '../src/main/workspace'
@@ -145,6 +146,23 @@ test('只对明确的快捷问答省略工作树，混合开发仍隔离', () =>
     'Claude 写代码，Google 评审',
   ])
     assert(!questionOnly(x), x)
+})
+test('权限下拉与执行共用同一判断，明确的只读要求优先于本轮可写', () => {
+  for (const [text, automatic, restricted] of [
+    ['只读检查升级流程', false, true],
+    ['帮我检查这个变更', false, false],
+    ['打包 Windows 版本', true, false],
+    ['修复升级脚本，不要修改文件', false, true],
+    ['Claude 实现，Google 评审，别改代码', true, false],
+    ['\n   Read-only: check version  \n', false, true],
+  ] as const) {
+    for (const access of [undefined, 'read', 'write'] as const) {
+      const allowed = access === 'read' ? false : access === 'write' ? !restricted : automatic
+      assert.deepEqual(editPermission(text, access), { automatic, restricted, allowed }, text)
+      assert.equal(canWrite(text, access), allowed, text)
+      assert.equal(questionOnly(text), !automatic, text)
+    }
+  }
 })
 test('无首提交的 Git 项目仍可以查看上下文', (ctx) => {
   const root = temp(ctx),
