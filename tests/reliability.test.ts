@@ -96,6 +96,13 @@ test('带错误修复只生成草稿，保留原文、脱敏日志且不能引�
 test('只对明确的快捷问答省略工作树，混合开发仍隔离', () => {
   for (const x of [
     '请解释下这个项目',
+    '梳理下目前开发进度如何 跟竞品有那些改动',
+    '先给我讲讲方案，暂时不要动代码',
+    '方案 B 呢',
+    '开发进度如何？',
+    '修改了哪些文件',
+    '实现这个需要多少时间？',
+    '写一份方案',
     '如何理解现有重试机制？',
     '介绍代码结构',
     '分账结果对吗',
@@ -106,6 +113,7 @@ test('只对明确的快捷问答省略工作树，混合开发仍隔离', () =>
     assert(questionOnly(x), x)
   for (const x of [
     '新建一个页面',
+    '加一个导出账单按钮',
     '解释方案，然后修改实现',
     '检查下，顺便改掉 bug',
     '把 README 改成中文',
@@ -137,7 +145,9 @@ test('Windows 路径按搜索目录和 exe/cmd/bat 顺序解析，不搜索当�
     executables('npm', ['.', '"' + dir + '"', dir], true),
     ['exe', 'cmd', 'bat'].map((s) => dir + '\\npm.' + s),
   )
-  assert.deepEqual(executables('codex', ['/usr/local/bin', '.'], false), ['/usr/local/bin/codex'])
+  assert.deepEqual(executables('codex', ['/usr/local/bin', '.'], false), [
+    '/usr/local/bin/codex',
+  ])
   if (process.platform === 'win32') {
     const d = temp(ctx)
     for (const ext of ['cmd', 'bat']) {
@@ -177,7 +187,13 @@ test('清理只处理测试缓存并保留最近的应用，拒绝伪造路径�
     fs.mkdirSync(path.dirname(f), { recursive: true })
     fs.writeFileSync(f, value)
   }
-  for (const name of ['desktop', 'smoke-9999999', 'not-smoke-123']) {
+  for (const name of [
+    'desktop',
+    'smoke-9999999',
+    'smoke-9999999-abc2ab12',
+    'smoke-' + process.pid + '-12345678',
+    'not-smoke-123',
+  ]) {
     touch(name + '/state.json', '{}')
     touch(name + '/sessionData/Cache/item')
     touch(name + '/tasks/demo')
@@ -188,13 +204,19 @@ test('清理只处理测试缓存并保留最近的应用，拒绝伪造路径�
       path.join(root, 'smoke-9999999/sessionData/GPUCache'),
     )
   const planned = clean(root, false)
-  assert.deepEqual(planned, [path.join(root, 'smoke-9999999/sessionData/Cache')])
+  assert.deepEqual(
+    planned.sort(),
+    ['smoke-9999999-abc2ab12', 'smoke-9999999']
+      .map((name) => path.join(root, name, 'sessionData/Cache'))
+      .sort(),
+  )
   assert(fs.existsSync(planned[0]))
   clean(root, true)
   assert(!fs.existsSync(planned[0]))
   for (const name of [
     'desktop/sessionData/Cache/item',
     'not-smoke-123/sessionData/Cache/item',
+    'smoke-' + process.pid + '-12345678/sessionData/Cache/item',
     'smoke-9999999/state.json',
     'smoke-9999999/tasks/demo',
   ])
@@ -210,7 +232,10 @@ test('探测超时不等待持有管道的子进程，超大输出直接停止',
   if (process.platform === 'win32') return
   const command =
     "require('node:child_process').spawn(process.execPath,['-e','setTimeout(()=>{},4000)'],{stdio:'inherit'}).unref()"
-  await assert.rejects(commandOutput(process.execPath, ['-e', command], { timeout: 450 }), /超时/)
+  await assert.rejects(
+    commandOutput(process.execPath, ['-e', command], { timeout: 450 }),
+    /超时/,
+  )
   await assert.rejects(
     commandOutput(process.execPath, ['-e', "process.stdout.write('a'.repeat(1100000))"], {
       timeout: 4000,
@@ -253,7 +278,11 @@ test('真实 npm test 可按需使用临时依赖副本，不污染原项目也�
     put(
       dir,
       'package-lock.json',
-      JSON.stringify({ name: 'desk-fixture', lockfileVersion: 3, packages: {} }),
+      JSON.stringify({
+        name: 'desk-fixture',
+        lockfileVersion: 3,
+        packages: {},
+      }),
     )
   }
   put(src, 'node_modules/test-value/index.js', 'module.exports=42\n')

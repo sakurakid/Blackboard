@@ -64,7 +64,8 @@ function caches(root) {
   if (!directory(root)) return []
   const files = []
   for (const name of fs.readdirSync(root)) {
-    if (!/^smoke-\d+$/.test(name)) continue
+    const match = /^smoke-(\d+)(?:-[a-f0-9]{8})?$/.exec(name)
+    if (!match) continue
     const dir = path.join(root, name)
     if (
       !directory(dir) ||
@@ -72,7 +73,7 @@ function caches(root) {
     )
       continue
     try {
-      process.kill(Number(name.slice(6)), 0)
+      process.kill(Number(match[1]), 0)
       continue
     } catch (e) {
       if (e.code !== 'ESRCH') continue

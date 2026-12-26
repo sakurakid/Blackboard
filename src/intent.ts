@@ -1,0 +1,137 @@
+import { providers, type Provider, type Step } from './shared'
+
+// The renderer previews the same decision the worker enforces. Unknown intent
+// must never turn an existing checkout into implicit permission to edit.
+export function questionOnly(text: string) {
+  const s = text.trim()
+  if (!s || restrictEdits(s)) return true
+  if (/(?:这句话|说法|表述|措辞).*(?:吗|么|？|\?)$/.test(s)) return true
+  return !s.split(/[，,。；;！!\n]/).some((part) => {
+    const request = part
+      .trim()
+      .replace(
+        /^(?:(?:请你|请|帮我|麻烦你|麻烦|能否|能不能|可以|给我|直接|顺便|顺手|一起|分别|然后|并且|接着|再|同时|继续|现在|先|让|由|并|codex|claude|gpt|google|gemini|谷歌|反重力|antigravity)\s*)+/i,
+        '',
+      )
+    if (
+      /(?:如何|为什么|怎么|哪[些个里]|多少|什么|是否|了吗|了没|有何|有没有|进展|可行吗)/.test(
+        request,
+      )
+    )
+      return false
+    if (
+      /^(?:写|编写)(?:一下|一份|个|一段|下)?(?:方案|建议|思路|总结|邮件|一封信|故事|文章|诗|文案|计划)(?![.。]?(?:md|文件))/.test(
+        request,
+      )
+    )
+      return false
+    if (
+      /^(?:不要|不用|不改|别|禁止|只读|为什么|如何|怎么|是否|what\b|why\b|how\b|explain\b|review\b)/i.test(
+        request,
+      )
+    )
+      return false
+    if (
+      /^(?:(?:please|(?:can|could|would) you)\s+)*(?:fix|apply|create|update|implement|write|edit|delete|run|add|refactor|remove|build|change|install|upgrade)\b/i.test(
+        request,
+      )
+    )
+      return true
+    if (
+      /^(?:为|给|把|将).{1,50}(?:增加|添加|改成|改为|改到|删掉|替换|调整|实现|新增|修复|补上|加上|重构)/.test(
+        request,
+      )
+    )
+      return true
+    if (/^(?:梳理|解释|讲讲|讨论|分析|评审|看看|盘点|对比|比较|介绍|描述)/.test(request))
+      return false
+    return /^(?:更新|加(?:一个|上|个)|添加|增加|新增|实现|开发|修复|修正|修一下|修好|编写|写|修改|改成|改为|改下|改掉|改一下|改进|改(?=这|两|一|个|下)|运行|跑测试|跑一下|执行|调整|补|提交|删除|创建|新建|重构|优化|整合|完善|处理.{0,12}(?:模块|代码|冲突)|忽略.{0,12}(?:文件|目录)|做整合|做一个|构建|编译|打包)/.test(
+      request,
+    )
+  })
+}
+
+export function canWrite(text: string, access?: 'read' | 'write') {
+  if (access === 'read' || restrictEdits(text)) return false
+  return access === 'write' || !questionOnly(text)
+}
+
+const roleName: Record<Provider, RegExp> = {
+  codex: /codex|gpt/i,
+  claude: /claude/i,
+  google: /gemini|google|谷歌|antigravity/i,
+}
+const assignsWork =
+  /实现|开发|修复|改动|编写|调整|修改|补(?:充|上)?(?:单测|测试)|写代码|implement|\bfix\b/i
+const review =
+  /只读|评审|审阅|审查|(?:只|仅)(?:做|负责)?(?:分析|检查|核对|解释|回答|讨论)|\breview\b|read[- ]only/i
+const explicitlyReadOnly =
+  /只读|(?:只|仅)(?:做|负责|评审|审阅|分析|检查|核对|解释|回答|讨论)|不改|别改|read[- ]only|review only/i
+// Keep a named reviewer and its delayed instruction together. Never join
+// sentences or a standalone global restriction to a preceding assignment.
+const clausesOf = (text: string) =>
+  text
+    .replace(
+      /((?:^|[，,。；;、！!\n])\s*(?:请|由|让)?\s*(?:codex|gpt|claude|google|gemini|谷歌|antigravity)\s*(?:等|待|在)[^，,。；;、！!\n]{0,36}(?:完成|结束|写完|合并|汇入)(?:以|之)?后)\s*[，,]\s*(?=只读(?:打开|读取|检查|复核|核对|查看|审阅|评审|分析|审查))/gi,
+      '$1 ',
+    )
+    .split(/[，,。；;、！!\n]/)
+function namedAgent(text: string) {
+  const names = providers.filter((p) => roleName[p].test(text))
+  return names.length === 1 ? names[0] : undefined
+}
+function reviewerRole(text: string) {
+  if (!review.test(text) || (assignsWork.test(text) && !explicitlyReadOnly.test(text))) return
+  return namedAgent(text)
+}
+
+// Intent stays with the agent. An explicit prohibition can only reduce access.
+export function restrictEdits(message: string) {
+  // Only recognise global restrictions. “不要修改 package.json，改 README” still needs edits.
+  const clauses = clausesOf(message)
+  const writers = new Set(
+    clauses.filter((part) => assignsWork.test(part) && !review.test(part)).map(namedAgent),
+  )
+  return clauses.some((part, index) => {
+    // “Claude 实现，Google 评审，别改代码” limits the reviewer, not its sibling.
+    // Never infer a writer from the reviewer's own mention of existing code.
+    const reviewer = reviewerRole(clauses[index - 1] || '')
+    if (reviewer && [...writers].some((actor) => actor && actor !== reviewer)) return false
+    const clause = part
+      .trim()
+      .replace(/^(?:请|本轮|这次|先|请先|请你)+/, '')
+      .trim()
+    if (
+      /^(?:暂时|暂且|现在)?(?:不要|别|禁止|无需|先别|不用|不允许|不)(?:直接|动手|去)?(?:改动|改|动|修改|写入|编辑|写)(?:任何|项目的?|任何的|我的|现有的?)?(?:代码|文件|项目|内容|东西|改动|磁盘)(?:了|哦|即可)?$/.test(
+        clause,
+      )
+    )
+      return true
+    if (/^(?:用|以)?只读(?!文件系统|属性|变量|字段|接口|标志|类型)/.test(clause)) return true
+    if (
+      /^只(?:做)?(?:审阅|评审|分析|讨论|解释|回答|看一看|看看|看)(?:一下|即可|就好)?$/.test(
+        clause,
+      )
+    )
+      return true
+    if (
+      /^(?:不要|别|禁止|不允许|不用|无需|不准|不)(?:直接|动手|去)?(?:修改|写入|改动|改|写|动|做改动)(?:任何|任何的|项目的?|我的|现有的?)?(?:代码|文件|内容|东西|项目|改动)?(?:了|哦)?$/.test(
+        clause,
+      )
+    )
+      return true
+    return /^(?:please )?(?:(?:read[- ]only|review only)(?:$|[:. ])|(?:do not|don't|never) (?:change|edit|modify|write)(?: (?:the |any )?(?:code|files?))?\.?$)/i.test(
+      clause,
+    )
+  })
+}
+export function stepIsReadOnly(job: Step, message: string) {
+  if (job.readonly || job.advice || restrictEdits(job.instruction)) return true
+  if (review.test(job.instruction) && !assignsWork.test(job.instruction)) return true
+  // A missing or mistaken planner flag must not override a named read-only role.
+  return clausesOf(message).some(
+    (part, index, clauses) =>
+      reviewerRole(part) === job.provider &&
+      (explicitlyReadOnly.test(part) || restrictEdits(clauses[index + 1] || '')),
+  )
+}

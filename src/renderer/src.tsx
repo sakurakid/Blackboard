@@ -1,5 +1,6 @@
 import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } from './branches'
 import { Diff } from './review'
+import { canWrite, restrictEdits } from '../intent'
 import { OutputLink } from './outputs'
 import { Board, Resume, Rename, shortcuts } from './collaboration'
 import { Turns, PreviewImage, commitAnchor } from './turns'
@@ -393,6 +394,8 @@ function App() {
   }, [t?.id, t?.unread, modal])
   const recipient = t?.provider
   const signedOut = recipient && db && current(db, recipient).info?.signedOut
+  const toolMissing = !!(t && db && !db.tools[t.provider].version)
+  const writable = canWrite(draft)
   const hasMessage = !!draft.trim() || !!t?.attachments?.length
   const r = t?.runs.at(-1),
     testing = t?.test?.state === '测试中',
@@ -452,8 +455,11 @@ function App() {
         ? '测试中'
         : t.test.state === '已过期'
           ? '需重测'
-          : (junit ? 'JVM 单测' : '测试') + t.test.state + (counts ? ' · ' + counts : '')
-  const needsTest = (d?.testPlan || t?.test) && !passed
+          : t.test.state === '仅命令成功' || t.test.state === '人工确认'
+            ? t.test.state
+            : (junit ? 'JVM 单测' : '测试') + t.test.state + (counts ? ' · ' + counts : '')
+  const manual = t?.test?.state === '人工确认'
+  const needsTest = (d?.testPlan || t?.test) && !passed && !manual
   const testButton = (t?.test || d?.testPlan) && !t?.proposal && !executing && (
     <button
       className={
@@ -507,6 +513,21 @@ function App() {
     setIdx(0)
   }, [integrated?.commit, t?.id])
 
+  const testChanges = files.filter((f) =>
+    /(?:^|\/)(?:package\.json|go\.mod|Cargo\.toml|pyproject\.toml|pytest\.ini|(?:vitest|jest|playwright)\.config\.\w+|(?:test|tests|__tests__|spec)\/.*|test_.*|.*\.(?:spec|test)\.\w+|.*_test\.\w+|.*Test\.java)$/i.test(
+      f.path,
+    ),
+  )
+  const testNotice = testChanges.length ? (
+    <p className="gold">
+      请核对测试或配置变更 ·{' '}
+      {testChanges
+        .slice(0, 3)
+        .map((f) => f.kind + ' ' + f.path)
+        .join('、')}
+      {testChanges.length > 3 ? ' 等 ' + testChanges.length + ' 项' : ''}
+    </p>
+  ) : null
   const pages = files.filter((x) => x.kind !== 'D' && /\.html?$/i.test(x.path))
   const site =
     pages.find((x) => /(^|\/)index\.html?$/i.test(x.path))?.path ||
@@ -557,7 +578,17 @@ function App() {
     if (innerWidth < 1100) setLeft(false)
   }
   async function sendMessage() {
-    if (!t || !d || !hasMessage || running || busy || pictures.uploading || t.proposal || signedOut)
+    if (
+      !t ||
+      !d ||
+      !hasMessage ||
+      running ||
+      busy ||
+      pictures.uploading ||
+      t.proposal ||
+      signedOut ||
+      toolMissing
+    )
       return
     follow.current = true
     if (await action('send', draft, d.contextKey)) input.current?.focus()
@@ -1167,6 +1198,24 @@ function App() {
                       : undefined
                   }
                 />
+                {!running &&
+                  r?.state === '已完成' &&
+                  r.mode === '审阅' &&
+                  p.git &&
+                  p.base &&
+                  t.access !== 'read' &&
+                  !hasMessage &&
+                  !t.proposal && (
+                    <button
+                      className="apply-plan"
+                      onClick={() => {
+                        updateDraft('请实现上面的方案，并验证改动。')
+                        input.current?.focus()
+                      }}
+                    >
+                      按方案开发 <ArrowRight />
+                    </button>
+                  )}
                 {!executing && !lastError(t) && !t.commit && !files.length && testButton && (
                   <div className="row actions">
                     {testButton}
@@ -1176,21 +1225,29 @@ function App() {
               </div>
             </div>
             <div className="compose">
-              {signedOut && (
+              {toolMissing ? (
                 <div className="row login-note">
-                  <span className="grow">{names[recipient!]} 未登录</span>
-                  {recipient === t.provider && t.provider !== 'google' && (
-                    <button onClick={picker('accounts')}>选择账号</button>
-                  )}
-                  <button onClick={() => show('prefs')}>登录说明</button>
-                  <button
-                    title="刷新登录状态"
-                    disabled={db.refreshing}
-                    onClick={() => act({ action: 'syncAccounts', value: 'force' })}
-                  >
-                    <RefreshCw className={db.refreshing ? 'spin' : ''} />
-                  </button>
+                  <span className="grow">未找到 {names[t.provider]} CLI</span>
+                  <button onClick={picker('model')}>换模型</button>
+                  <button onClick={() => show('prefs')}>配置方法</button>
                 </div>
+              ) : (
+                signedOut && (
+                  <div className="row login-note">
+                    <span className="grow">{names[recipient!]} 未登录</span>
+                    {recipient === t.provider && t.provider !== 'google' && (
+                      <button onClick={picker('accounts')}>选择账号</button>
+                    )}
+                    <button onClick={() => show('prefs')}>登录说明</button>
+                    <button
+                      title="刷新登录状态"
+                      disabled={db.refreshing}
+                      onClick={() => act({ action: 'syncAccounts', value: 'force' })}
+                    >
+                      <RefreshCw className={db.refreshing ? 'spin' : ''} />
+                    </button>
+                  </div>
+                )
               )}
               <div
                 className={'box ' + (pictures.dragging ? 'dragging' : '')}
@@ -1287,7 +1344,12 @@ function App() {
                     aria-label={running ? stopLabel : '发送'}
                     disabled={
                       busy ||
-                      (!running && (pictures.uploading || !!t.proposal || signedOut || !hasMessage))
+                      (!running &&
+                        (pictures.uploading ||
+                          !!t.proposal ||
+                          signedOut ||
+                          toolMissing ||
+                          !hasMessage))
                     }
                     onClick={() => (running ? action('stop') : sendMessage())}
                   >
@@ -1316,6 +1378,24 @@ function App() {
                   {t.single ? <UserRound /> : <UsersRound />}
                   {t.single ? '仅当前模型' : '自动协作'}
                 </button>
+                {p.git && p.base ? (
+                  <select
+                    aria-label="本轮权限"
+                    className="access-select"
+                    disabled={running || busy}
+                    title="自动判断，模糊请求只读。可锁定只读，或仅本轮允许在独立工作树中修改。"
+                    value={t.access || 'auto'}
+                    onChange={(e) => action('access', e.target.value)}
+                  >
+                    <option value="auto">自动 · {writable ? '可写' : '只读'}</option>
+                    <option value="read">锁定只读</option>
+                    <option value="write">
+                      {restrictEdits(draft) ? '本轮只读（原文限制）' : '本轮可写'}
+                    </option>
+                  </select>
+                ) : (
+                  <span>只读</span>
+                )}
                 <span className="ellipsis">{p.name}</span>
                 {canChoose ? (
                   <button
@@ -1537,6 +1617,7 @@ function App() {
                 project={p}
                 act={act}
                 close={hide}
+                notice={testNotice}
                 warning={mergeWarning}
                 blocked={!canMerge || running || busy}
               />
@@ -1725,6 +1806,12 @@ function App() {
                     {unmerged && (
                       <p className="gold">测试只覆盖当前工作树，未包含尚未汇入的改动。</p>
                     )}
+                    {testNotice}
+                    {t.test?.state === '仅命令成功' && (
+                      <p className="gold">
+                        未确认有用例通过。核对脚本与输出后，可人工确认本次本地提交。自动合并仍需可识别的测试结果。
+                      </p>
+                    )}
                     {d.testPlan?.script && <pre>{d.testPlan.script}</pre>}
                     {junit && !d.testPlan && (
                       <pre>{testCommand?.slice(8).split(' ').join('\n')}</pre>
@@ -1759,6 +1846,16 @@ function App() {
                     <div className="end">
                       <button onClick={close}>关闭</button>
                       {fixTests}
+                      {t.test?.state === '仅命令成功' && !t.commit && !running && (
+                        <button
+                          disabled={busy}
+                          onClick={async () => {
+                            if (await action('confirmTest', '', d.version)) close()
+                          }}
+                        >
+                          已核对，允许本地提交
+                        </button>
+                      )}
                       {d.testPlan && !t.commit && !running && !(needsDeps && d.canBorrow) && (
                         <button
                           className="primary"
@@ -1807,6 +1904,7 @@ function App() {
                             仍有步骤的改动未合入，提交不包含那些文件。要继续重试，请先取消。
                           </p>
                         )}
+                        {testNotice}
                         <div className="commit-files">
                           {files.map((x) => (
                             <div key={x.path} className="row">
@@ -1827,7 +1925,9 @@ function App() {
                         <p className={passed ? 'green' : 'gold'}>
                           {passed
                             ? testLabel + '。提交前将自动检查空白。'
-                            : '未识别项目测试，提交前仅检查 Git 空白问题。'}
+                            : manual
+                              ? '命令成功，已人工确认，未核实通过的用例。'
+                              : '未识别项目测试，提交前仅检查 Git 空白问题。'}
                           不会自动合入或推送。
                         </p>
                       </>

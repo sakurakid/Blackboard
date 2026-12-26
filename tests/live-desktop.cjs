@@ -91,7 +91,7 @@ async function main() {
           modelId = low
         }
       }
-      await p.locator('.agency').filter({ hasText: '自动协作' }).click()
+      if (!task(info).single) await p.locator('.agency').filter({ hasText: '自动协作' }).click()
       await p.locator('.agency').filter({ hasText: '仅当前模型' }).waitFor()
       assert.equal(await box.inputValue(), draft)
       const db = await state(),

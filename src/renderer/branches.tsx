@@ -224,6 +224,7 @@ export function mergeInfo(t?: Task) {
 }
 
 export function MergePrompt({
+  notice,
   project,
   task,
   act,
@@ -237,6 +238,7 @@ export function MergePrompt({
   close: () => void
   blocked: boolean
   warning?: string
+  notice?: React.ReactNode
 }) {
   const [initial] = useState(() => ({
     id: task.id,
@@ -272,6 +274,7 @@ export function MergePrompt({
         合并整个分支，包含此前提交。文本冲突交给 {names[task.provider]}{' '}
         处理，在临时目录运行可识别的测试。
       </p>
+      {notice}
       {warning ? (
         <p className="gold">{warning}</p>
       ) : unavailable ? (
@@ -354,7 +357,13 @@ export function MergeStatus({
         {!done && !busy && retry && <button onClick={retry}>重试合并</button>}
       </div>
       {message && message !== '已停止合并' && <p>{message}</p>}
-      {test && <small className={test === '未识别项目测试' ? 'gold' : ''}>合并验证 · {test}</small>}
+      {test && (
+        <small
+          className={test.includes('未识别项目测试') || test.includes('仅命令成功') ? 'gold' : ''}
+        >
+          合并验证 · {test}
+        </small>
+      )}
     </div>
   )
 }

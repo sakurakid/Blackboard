@@ -45,7 +45,7 @@ export function Resume({
 }) {
   const [anchor, open] = useState<HTMLElement | null>(null)
   const dispatch = task.runs.at(-1)?.dispatch
-  if (!dispatch?.planner || task.single || (draft.trim() || '请描述所附图片') !== dispatch.message)
+  if (!dispatch?.planner || task.single)
     return null
   const failed = task.runs.filter(
     (r) => r.dispatch?.id === dispatch.id && (r.state === '失败' || r.state === '已中断'),

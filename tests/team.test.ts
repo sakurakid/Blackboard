@@ -461,7 +461,7 @@ test('重启后重试仍可使用已完成的工作树改动，无须重复调�
   assert.equal(task.draft, '')
 })
 
-test('草稿、引用文件或任务上下文变化后禁止直接重试，保留现场', async (ctx) => {
+test('引用文件或任务上下文变化后禁止直接重试，保留现场', async (ctx) => {
   const { t, e, send, act, done, calls } = scenario(ctx, {
     codex: [plan(step('base', 'claude'), step('review', 'google', 'base'))],
     claude: [file('value.js', 'export default 1\n')],
@@ -473,10 +473,6 @@ test('草稿、引用文件或任务上下文变化后禁止直接重试，保�
   const group = t.runs[0].dispatch!.id
   const originalRuns = t.runs.map((r) => r.id)
   const retry = () => act('retry', group, hash(e.detail(t).context))
-  act('draft', '这段是下一条消息')
-  assert.throws(retry)
-  assert.equal(t.draft, '这段是下一条消息')
-  act('draft', message)
   const source = path.join(t.dir, 'rotation.ts')
   const original = fs.readFileSync(source)
   fs.appendFileSync(source, '// external edit\n')
@@ -492,6 +488,78 @@ test('草稿、引用文件或任务上下文变化后禁止直接重试，保�
   assert.deepEqual(calls(), ['claude-0.txt', 'codex-0.txt', 'google-0.txt'])
   assert(!e.stops.has(t.id))
   assert(!t.proposal)
+})
+
+test('重试只使用保存的请求，下一条草稿独立，成功步骤只运行一次', async (ctx) => {
+  const { t, e, send, act, done, calls, stdin } = scenario(ctx, {
+    codex: [plan(step('base', 'claude'), step('review', 'google', 'base'))],
+    claude: [file('value.js', 'export default 1\n')],
+    google: [{ answer: '', fail: true }, { answer: '复核完成' }],
+  })
+  send('创建文件再做检查')
+  act('draft', '保留下一条消息')
+  await done()
+  act('retry', t.runs[0].dispatch!.id, hash(e.detail(t).context))
+  await done()
+  assert.equal(t.draft, '保留下一条消息')
+  assert.equal(t.runs.at(-1)?.state, '已完成')
+  assert.match(stdin('google-1'), /创建文件再做检查/)
+  assert.doesNotMatch(stdin('google-1'), /保留下一条消息/)
+  assert.deepEqual(calls(), ['claude-0.txt', 'codex-0.txt', 'google-0.txt', 'google-1.txt'])
+})
+
+test('已有分支模糊请求只读，手动写入仅一轮，只读锁和单模型跟随任务', async (ctx) => {
+  const { t, e, send, act, done, disk, root } = scenario(ctx, {
+    codex: Array.from({ length: 5 }, () => ({ answer: 'OK' })),
+  })
+  act('single', 'yes')
+  for (const [i, msg, access] of [
+    [0, '梳理下当前我们开发进度如何', 'read-only'],
+    [1, '按刚才说的来', 'workspace-write'],
+    [2, '先给我讲讲方案，暂时不要动代码', 'read-only'],
+    [3, '修改代码', 'read-only'],
+    [4, '重构登录页', 'read-only'],
+  ] as const) {
+    if (i === 1) act('access', 'write')
+    if (i === 3) act('access', 'read')
+    send(msg)
+    await done()
+    assert(disk('codex-' + i).args.includes(access))
+    assert(t.single)
+  }
+  assert.equal(new Engine(root).db.tasks[0].single, true)
+  act('quick')
+  assert(!e.db.tasks[0].single)
+})
+
+test('只读 CLI 意外写文件时停止后续步骤并保留现场', async (ctx) => {
+  const { t, send, done, calls } = scenario(ctx, {
+    codex: [plan(step('a', 'claude'), step('b', 'google', 'a'))],
+    claude: [file('unexpected.txt', 'note')],
+    google: [{ answer: '不应执行' }],
+  })
+  send('只读，检查文件')
+  await done()
+  assert.equal(t.runs[0].state, '失败')
+  assert.match(t.runs[0].error || '', /只读工作树/)
+  assert.deepEqual(calls(), ['claude-0.txt', 'codex-0.txt'])
+  assert(fs.existsSync(path.join(t.dir, 'unexpected.txt')))
+})
+
+test('三路独立任务限并发二，空出位置就继续', async (ctx) => {
+  const { send, done, called, release, calls } = scenario(ctx, {
+    codex: [plan(step('a', 'claude'), step('b', 'google'), step('c', 'codex')), { answer: '三' }],
+    claude: [{ answer: '一', gate: 'a' }],
+    google: [{ answer: '二', gate: 'b' }],
+  })
+  send('只读，分别给出意见')
+  await until(() => called('claude-0') && called('google-0'), '前两步未运行')
+  assert(!called('codex-1'))
+  release('a')
+  await until(() => called('codex-1'), '第三步没有补位')
+  release('b')
+  await done()
+  assert.equal(calls().length, 4)
 })
 
 test('获准请教后只读回答回到提问者，后继读取最新文件', async (ctx) => {
@@ -563,7 +631,8 @@ test('只依据磁盘差异，不把模型回复误作文件或验证通过', as
   send('看看文件')
   await done()
   assert(!t.proposal && !t.test)
-  assert.deepEqual(t.runs[0].files, [])
+  assert.equal(t.runs[0].mode, '审阅')
+  assert.deepEqual(t.runs[0].files ?? [], [])
   assert(!fs.existsSync(path.join(t.dir, 'surprise.js')))
 })
 

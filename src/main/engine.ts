@@ -1,15 +1,16 @@
 import { startMerge } from './branch-merge'
 import { undo } from './checkpoints'
-import { startTurn, restrictEdits } from './turn'
+import { startTurn } from './turn'
+import { canWrite } from '../intent'
 import { History } from './history'
-import { pinAnswer, questionOnly, repairDraft, ruleFiles } from './task-context'
+import { pinAnswer, repairDraft, ruleFiles } from './task-context'
 import { attach, storeImages } from './images'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { sources, setRefs, pruneReferences } from './suggestions'
 import { canBorrow, withLocalDependencies } from './local-dependencies'
-import { runTests, testPlan } from './project-tests'
+import { runTests, testPlan, testPlanKey } from './project-tests'
 import { z } from 'zod'
 import {
   date,
@@ -386,7 +387,11 @@ export class Engine {
         if (
           t.test &&
           t.test.state !== '测试中' &&
-          (t.test.version !== d.version || d.testPlan?.command !== t.test.command)
+          (t.test.version !== d.version ||
+            d.testPlan?.command !== t.test.command ||
+            !d.testPlan ||
+            ((t.test.planKey || t.test.state === '通过' || t.test.state === '人工确认') &&
+              t.test.planKey !== testPlanKey(d.testPlan)))
         )
           t.test.state = '已过期'
       }
@@ -631,7 +636,7 @@ export class Engine {
     const d = this.detail(t)
     if (d.warning) throw Error(d.warning)
     if (!expected || expected !== hash(d.context)) throw Error('上下文已变化，请刷新后重新发送')
-    if ((!t.draft.trim() && !t.attachments?.length) || t.proposal)
+    if ((!retry && !t.draft.trim() && !t.attachments?.length) || t.proposal)
       throw Error('请输入消息，或先处理文件建议')
     const p = this.db.projects.find((item) => item.id === t.pid)!
     const before = t.closed ? new Map<string, string>() : sources(t)
@@ -642,7 +647,7 @@ export class Engine {
         if (!d.context.includes('引用文件 ' + key + '\n' + text))
           throw Error('引用文件有变化，请刷新后重新发送')
     }
-    const needsCheckout = !retry && !restrictEdits(t.draft) && !questionOnly(t.draft)
+    const needsCheckout = !retry && canWrite(t.draft, t.access)
     if (!t.branch && p.git && p.base && needsCheckout) {
       // Never grant write access to the original project, even for an ambiguous request.
       this.attachBranch(p, t, t.base || p.base, 'task/' + t.id.slice(0, 12))
@@ -706,6 +711,7 @@ export class Engine {
       throw Error('测试环境或改动已变化，请刷新后再试')
     const result: TestResult = {
       command: d.testPlan.command,
+      planKey: testPlanKey(d.testPlan),
       version: d.version,
       state: '测试中',
       output: '',
@@ -715,7 +721,8 @@ export class Engine {
       const after = this.detail(t)
       if (after.warning || after.version !== version) result.state = '已过期'
       activity(t, '项目测试 · ' + result.command + ' · ' + result.state)
-      if (result.state !== '已停止') this.finished(t, '测试' + result.state)
+      if (result.state !== '已停止')
+        this.finished(t, result.state === '仅命令成功' ? result.state : '测试' + result.state)
       this.save()
       this.notify()
     }
@@ -918,6 +925,27 @@ export class Engine {
             }
             t.attachments = t.attachments?.filter((x) => x.src !== v)
             break
+          case 'confirmTest': {
+            const detail = this.detail(t)
+            if (
+              t.commit ||
+              t.closed ||
+              detail.warning ||
+              !detail.testPlan ||
+              t.test?.state !== '仅命令成功' ||
+              version !== detail.version ||
+              t.test.version !== version ||
+              t.test.planKey !== testPlanKey(detail.testPlan)
+            )
+              throw Error('命令或改动已变化，请重新测试')
+            t.test.state = '人工确认'
+            activity(t, '人工确认命令结果，仅允许当前版本的本地提交')
+            break
+          }
+          case 'access':
+            if (!['read', 'write', 'auto'].includes(v)) throw Error('权限选项无效')
+            t.access = v === 'read' || v === 'write' ? v : undefined
+            break
           case 'single':
             t.single = v === 'yes'
             break
@@ -1078,7 +1106,9 @@ export class Engine {
                 else if (t.verified !== version) throw Error('请重新检查')
                 if (
                   (d.testPlan || t.test) &&
-                  (t.test?.state !== '通过' || t.test.version !== d.version)
+                  (!t.test ||
+                    !['通过', '人工确认'].includes(t.test.state) ||
+                    t.test.version !== d.version)
                 )
                   throw Error('请先通过当前版本的项目测试')
                 commit(t, d.changes, a === 'deliver')

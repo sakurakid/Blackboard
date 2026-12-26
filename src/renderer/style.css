@@ -546,6 +546,17 @@ article {
 .foot svg.lucide {
   width: 14px;
 }
+.access-select {
+  color: inherit;
+  background: #222;
+  border: 1px solid #414141;
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 3px;
+  width: auto;
+  max-width: 108px;
+  cursor: pointer;
+}
 .foot button,
 .chip {
   font-size: 12px;

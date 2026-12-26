@@ -266,7 +266,7 @@ async function validate(
   git(dir, 'init', '-q')
   const plan = testPlan(dir, files)
   if (!plan) {
-    if (t.test?.state === '通过') throw Error('合并后未能识别原项目测试，未更新基准分支')
+    if (t.test) throw Error('合并后未能识别原项目测试，未更新基准分支')
     job.test = '仅 Git 检查 · 未识别项目测试'
     return
   }
@@ -298,6 +298,8 @@ async function validate(
     ' · ' +
     result.state +
     (count && result.state === '通过' ? ' ' + count + '/' + count : '')
+  if (result.state === '仅命令成功')
+    throw Error('命令执行成功，但无法确认执行了用例。未更新基准分支，请手动核对。')
   if (result.state !== '通过')
     throw Error(label + '未通过，未更新基准分支。' + result.output.trim().slice(-220))
   verify()

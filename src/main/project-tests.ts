@@ -6,9 +6,11 @@ import type { Detail, TestResult } from '../shared'
 import { inheritedDependency } from './local-dependencies'
 import { jvmPlan, runJvmTests } from './jvm-tests'
 import { redact } from './providers'
-import { readProjectText } from './workspace'
+import { hash, readProjectText } from './workspace'
+import { testEvidence } from './test-evidence'
 
 type Plan = NonNullable<Detail['testPlan']>
+export const testPlanKey = (plan: Plan) => hash(JSON.stringify([plan.command, plan.script]))
 export function testPlan(dir: string, changed: string[] = []): Plan | undefined {
   const exists = (file: string) => fs.existsSync(path.join(dir, file))
   if (exists('package.json')) {
@@ -120,8 +122,13 @@ export function runTests(dir: string, result: TestResult, done: () => void, tool
   })
   let stopped = '',
     output = ''
+  let failedEarlier = false
   function append(chunk: string) {
-    output = (output + chunk).slice(-24000)
+    output += chunk
+    if (output.length > 48000) {
+      if (testEvidence(stripVTControlCharacters(output)) === 'failed') failedEarlier = true
+      output = output.slice(-24000)
+    }
   }
   child.stdout.setEncoding('utf8').on('data', append)
   child.stderr.setEncoding('utf8').on('data', append)
@@ -141,10 +148,8 @@ export function runTests(dir: string, result: TestResult, done: () => void, tool
   child.once('close', (code) => {
     clearTimeout(timer)
     const plain = stripVTControlCharacters(output).trim()
-    const empty =
-      /^(?:ℹ |# )?tests?[: ]+0\s*$/im.test(plain) ||
-      (exe === 'cargo' && /running 0 tests/.test(plain) && !/running [1-9]/.test(plain)) ||
-      (exe === 'go' && /\[no test files\]/.test(plain) && !/^ok\s/m.test(plain))
+    const evidence = failedEarlier ? 'failed' : testEvidence(plain)
+    const empty = evidence === 'empty'
     result.exitCode = code
     result.duration = Date.now() - start
     result.output = redact(
@@ -152,7 +157,13 @@ export function runTests(dir: string, result: TestResult, done: () => void, tool
     )
       .replaceAll(dir, '.')
       .slice(-16000)
-    result.state = stopped ? '已停止' : code === 0 && !empty ? '通过' : '失败'
+    result.state = stopped
+      ? '已停止'
+      : code !== 0 || empty || evidence === 'failed'
+        ? '失败'
+        : evidence === 'passed'
+          ? '通过'
+          : '仅命令成功'
     done()
   })
   return stop

@@ -1,86 +1,38 @@
+import { canWrite, restrictEdits, stepIsReadOnly } from '../intent'
+import path from 'node:path'
+import fs from 'node:fs'
 import { NativeWork } from './native-work'
-import { hash } from './workspace'
+import { git, hash } from './workspace'
 import { pruneReferences } from './suggestions'
 import { randomUUID } from 'node:crypto'
 import { date, names, providers, type Provider, type Run, type Task } from '../shared'
 import type { Engine } from './engine'
-import { storeImages } from './images'
+import { loadImage, storeImages } from './images'
 import { coordinator, predecessors, readPlan, readInquiry, overlaps, type Job } from './planning'
 import { run, redact } from './providers'
 
-const readInstructions =
-  '只读，直接回答，不使用工具。图片可用 Markdown 内嵌 data URL 或独立 SVG 代码块。'
-const roleName: Record<Provider, RegExp> = {
-  codex: /codex|gpt/i,
-  claude: /claude/i,
-  google: /gemini|google|谷歌|antigravity/i,
-}
-const assignsWork =
-  /实现|开发|修复|改动|编写|调整|修改|补(?:充|上)?(?:单测|测试)|写代码|implement|\bfix\b/i
-const review =
-  /只读|评审|审阅|审查|(?:只|仅)(?:做|负责)?(?:分析|检查|核对|解释|回答|讨论)|\breview\b|read[- ]only/i
-const explicitlyReadOnly =
-  /只读|(?:只|仅)(?:做|负责|评审|审阅|分析|检查|核对|解释|回答|讨论)|不改|别改|read[- ]only|review only/i
-// Keep a named reviewer and its delayed instruction together. Never join
-// sentences or a standalone global restriction to a preceding assignment.
-const clausesOf = (text: string) =>
-  text
-    .replace(
-      /((?:^|[，,。；;、！!\n])\s*(?:请|由|让)?\s*(?:codex|gpt|claude|google|gemini|谷歌|antigravity)\s*(?:等|待|在)[^，,。；;、！!\n]{0,36}(?:完成|结束|写完|合并|汇入)(?:以|之)?后)\s*[，,]\s*(?=只读(?:打开|读取|检查|复核|核对|查看|审阅|评审|分析|审查))/gi,
-      '$1 ',
-    )
-    .split(/[，,。；;、！!\n]/)
-function namedAgent(text: string) {
-  const names = providers.filter((p) => roleName[p].test(text))
-  return names.length === 1 ? names[0] : undefined
-}
-function reviewerRole(text: string) {
-  if (!review.test(text) || (assignsWork.test(text) && !explicitlyReadOnly.test(text))) return
-  return namedAgent(text)
+export { restrictEdits } from '../intent'
+
+// Porcelain also reports the tip and branch. Include metadata for already dirty
+// paths so an edit to an untracked / modified file doesn't look unchanged.
+function gitStamp(dir: string) {
+  const status = git(dir, 'status', '--porcelain=v2', '--branch', '--no-renames', '-z', '-uall')
+  const metadata = status
+    .split('\0')
+    .filter((row) => /^[1u?] /.test(row))
+    .map((row) => {
+      const name = row
+        .split(' ')
+        .slice(row[0] === '?' ? 1 : row[0] === '1' ? 8 : 10)
+        .join(' ')
+      const stat = fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false })
+      return stat && [stat.size, stat.mtimeMs, stat.ctimeMs]
+    })
+  return hash(status + JSON.stringify(metadata))
 }
 
-// Intent stays with the agent. An explicit prohibition can only reduce access.
-export function restrictEdits(message: string) {
-  // Only recognise global restrictions. “不要修改 package.json，改 README” still needs edits.
-  const clauses = clausesOf(message)
-  const writers = new Set(
-    clauses.filter((part) => assignsWork.test(part) && !review.test(part)).map(namedAgent),
-  )
-  return clauses.some((part, index) => {
-    // “Claude 实现，Google 评审，别改代码” limits the reviewer, not its sibling.
-    // Never infer a writer from the reviewer's own mention of existing code.
-    const reviewer = reviewerRole(clauses[index - 1] || '')
-    if (reviewer && [...writers].some((actor) => actor && actor !== reviewer)) return false
-    const clause = part
-      .trim()
-      .replace(/^(?:请|本轮|这次|先|请先|请你)+/, '')
-      .trim()
-    if (/^(?:用|以)?只读(?!文件系统|属性|变量|字段|接口|标志|类型)/.test(clause)) return true
-    if (
-      /^只(?:做)?(?:审阅|评审|分析|讨论|解释|回答|看一看|看看|看)(?:一下|即可|就好)?$/.test(clause)
-    )
-      return true
-    if (
-      /^(?:不要|别|禁止|不允许|不用|无需|不准|不)(?:直接|动手|去)?(?:修改|写入|改动|改|写|动|做改动)(?:任何|任何的|项目的?|我的|现有的?)?(?:代码|文件|内容|东西|项目|改动)?(?:了|哦)?$/.test(
-        clause,
-      )
-    )
-      return true
-    return /^(?:please )?(?:(?:read[- ]only|review only)(?:$|[:. ])|(?:do not|don't|never) (?:change|edit|modify|write)(?: (?:the |any )?(?:code|files?))?\.?$)/i.test(
-      clause,
-    )
-  })
-}
-function stepIsReadOnly(job: Job, message: string) {
-  if (job.readonly || job.advice || restrictEdits(job.instruction)) return true
-  if (review.test(job.instruction) && !assignsWork.test(job.instruction)) return true
-  // A missing or mistaken planner flag must not override a named read-only role.
-  return clausesOf(message).some(
-    (part, index, clauses) =>
-      reviewerRole(part) === job.provider &&
-      (explicitlyReadOnly.test(part) || restrictEdits(clauses[index + 1] || '')),
-  )
-}
+const readInstructions =
+  '只读，直接回答，不使用工具。图片可用 Markdown 内嵌 data URL 或独立 SVG 代码块。'
 const stepReviewInstructions =
   '本步只读。按需读取当前工作目录并直接回答，不修改文件、不运行项目代码或测试。'
 const reviewInstructions =
@@ -136,14 +88,21 @@ export function startTurn(
   retry?: string,
   route?: { provider: Provider; step: string },
 ) {
-  const message = redact(t.draft.trim() || '请描述所附图片')
-  const attachments = t.attachments?.slice() || []
-  const single = !!t.single
   const previous = retry ? t.runs.filter((r) => r.dispatch?.id === retry) : []
   const plan = previous[0]?.dispatch
+  const message = plan?.message ?? redact(t.draft.trim() || '请描述所附图片')
+  const attachments = (retry ? previous[0]?.attachments : t.attachments)?.slice() || []
+  const attachmentKey = attachments.length
+    ? hash(JSON.stringify(attachments.map((a) => hash(loadImage(engine.root, a.src)))))
+    : undefined
+  const single = !!t.single
   const saved = new Map(previous.map((r) => [plan?.steps[r.dispatch!.index]?.id, r]))
   const leader = plan?.planner?.provider || t.provider
-  const writing = !!t.branch && !restrictEdits(message)
+  const writing =
+    !!t.branch &&
+    (retry
+      ? !!previous[0]?.native && t.access !== 'read' && !restrictEdits(message)
+      : canWrite(message, t.access))
   const project = engine.db.projects.find((p) => p.id === t.pid)
   const readable = !!t.branch || !!(project?.git && project.base && t.dir === project.path)
   const mode = writing ? '修改' : readable ? '审阅' : '讨论'
@@ -187,6 +146,7 @@ export function startTurn(
       prompt,
       context,
       attachments,
+      attachmentKey,
       time: date(),
       startedAt: Date.now(),
       state: '执行中',
@@ -200,16 +160,15 @@ export function startTurn(
     if (
       !plan?.planner?.id ||
       single ||
-      message !== plan.message ||
       writing !== !!previous[0].native ||
-      JSON.stringify(attachments) !== JSON.stringify(previous[0].attachments || []) ||
+      attachmentKey !== previous[0].attachmentKey ||
       !previous.some((r) => r.state === '失败' || r.state === '已中断') ||
       (previous[0].retryContext
         ? previous[0].retryContext !==
           (previous[0].retryContext.startsWith('tree:') ? workspace?.retryKey(base) : hash(base))
         : previous[0].context !== [base, '用户原始请求\n' + message].join('\n\n'))
     )
-      throw Error('草稿或上下文已变化，请重新发送')
+      throw Error('权限、附件或工作目录的上下文已变化，请核对后重新发送')
     if (route) {
       const target = previous.find((r) => r.id === route.step)
       if (
@@ -272,9 +231,15 @@ export function startTurn(
         (runs.size ? ' · 沿用 ' + runs.size + ' 项结果' : ''),
     )
   }
-  t.draft = ''
-  t.attachments = []
-  t.single = false
+  if (
+    !retry ||
+    (t.draft.trim() === message &&
+      JSON.stringify(t.attachments || []) === JSON.stringify(attachments))
+  ) {
+    t.draft = ''
+    t.attachments = []
+  }
+  if (!retry && t.access === 'write') delete t.access
   delete t.archived
   delete t.unread
   engine.stops.set(t.id, cancel)
@@ -344,6 +309,11 @@ export function startTurn(
                 independent || !!r.recovery,
                 deps.map((d) => d.id),
               )
+      const watch = new Set<string>()
+      if (project?.git && project.base) watch.add(project.path)
+      if (dir && r.mode === '审阅') watch.add(dir)
+      const stamp = () => [...watch].map(gitStamp).join(':')
+      const before = stamp()
       active.set(
         r.id,
         run(
@@ -359,7 +329,14 @@ export function startTurn(
             r.answer = wire.answer
             r.images = wire.images
             r.finishedAt = Date.now()
-            if (stopped) {
+            try {
+              if (stamp() !== before) throw Error('工作目录发生变化')
+            } catch {
+              r.state = '失败'
+              r.error = '原项目或只读工作树在运行中发生变化，已停止后续步骤。请核对本地文件。'
+              cancel()
+            }
+            if (stopped && r.state !== '失败') {
               r.state = '已中断'
               r.error = '本轮已停止'
             }
@@ -400,6 +377,7 @@ export function startTurn(
   }
   function launchReady() {
     for (const [index, job] of jobs.entries()) {
+      if (active.size >= 2) break
       if (stopped || runs.has(job.id) || !job.after.every((id) => runs.get(id)?.state === '已完成'))
         continue
       const deps = predecessors(jobs, job)
@@ -571,7 +549,7 @@ export function startTurn(
     if (jobs.length && !stopped) launchReady()
     if (!active.size) {
       engine.stops.delete(t.id)
-      if ((failed || stopped) && !t.draft && !t.attachments?.length) {
+      if (!retry && (failed || stopped) && !t.draft && !t.attachments?.length) {
         t.draft = message
         t.attachments = attachments.slice()
         t.single = single

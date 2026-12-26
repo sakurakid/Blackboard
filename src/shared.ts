@@ -125,6 +125,7 @@ export type Run = {
   actions?: string[]
   isolated?: boolean
   retryContext?: string
+  attachmentKey?: string
   planning?: boolean
   solo?: boolean
   preview?: string
@@ -165,7 +166,8 @@ export type TestResult = {
   localDependencies?: true
   command: string
   version: string
-  state: '测试中' | '通过' | '失败' | '已停止' | '已过期'
+  planKey?: string
+  state: '测试中' | '通过' | '仅命令成功' | '人工确认' | '失败' | '已停止' | '已过期'
   output: string
   duration?: number
   exitCode?: number | null
@@ -202,6 +204,7 @@ export type Task = {
   draft: string
   attachments?: Attachment[]
   single?: boolean
+  access?: 'read' | 'write'
   preferences?: Partial<Record<Provider, Pick<Task, 'modelId' | 'model' | 'effort' | 'fast'>>>
   provider: Provider
   model: string
@@ -301,6 +304,7 @@ export function status(t: Task) {
   if (t.runs.some((r) => r.state === '执行中')) return '执行中'
   if (t.proposal) return '待写入'
   if (t.test?.state === '测试中') return '测试中'
+  if (!t.commit && t.test?.state === '仅命令成功') return '待核对'
   if (!t.commit && t.test?.state === '失败') return '测试失败'
   if (r && r.state !== '已完成') return r.state
   if (t.commit && t.integration?.source === t.commit && t.integration.state === '已合并')

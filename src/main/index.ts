@@ -21,7 +21,7 @@ const root = app.isPackaged
 const data = path.join(
   root,
   '.local-data',
-  process.env.DESK_TEST === '1' ? 'smoke-' + process.pid : 'desktop',
+  process.env.DESK_TEST === '1' ? 'smoke-' + process.pid + '-' + randomUUID().slice(0, 8) : 'desktop',
 )
 for (const key of ['userData', 'sessionData', 'logs', 'crashDumps', 'temp'] as const) {
   const dir = path.join(data, key)

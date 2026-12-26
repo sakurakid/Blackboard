@@ -49,7 +49,7 @@ const { setTimeout: delay } = require('node:timers/promises')
 if(process.argv.includes('--version')){console.log('fixture');process.exit(0)}
 const fs = require('node:fs')
 fs.readFileSync(0)
-if (!process.argv.includes('workspace-write') || !fs.existsSync('README.md')) process.exit(2)
+if (!process.argv.includes(fs.existsSync('index.html') ? 'read-only' : 'workspace-write') || !fs.existsSync('README.md')) process.exit(2)
 if (fs.existsSync('index.html')) {
   console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'页面入口还是 index.html'}}))
   console.log(JSON.stringify({type:'turn.completed'}))

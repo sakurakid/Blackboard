@@ -40,7 +40,7 @@ test('后台测试完成只提醒一次，迟到的已读不能清除新提醒�
   call('read', '', failed)
   assert.equal(task.unread, failed)
   const passed = await go(0)
-  assert.deepEqual(notes, ['测试失败', '测试通过'])
+  assert.deepEqual(notes, ['测试失败', '仅命令成功'])
   assert.notEqual(failed, passed)
   call('select')
   call('read', '', failed)

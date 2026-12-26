@@ -509,13 +509,13 @@ export function Picker({
                   <button
                     key={String(single)}
                     aria-pressed={!!t.single === single}
-                    title={single ? '仅本轮使用当前模型' : '当前模型按需调度其他模型'}
+                    title={single ? '此任务仅使用当前模型' : '当前模型按需调度其他模型'}
                     onClick={() =>
                       act({ action: 'single', id: t.id, value: single ? 'yes' : 'no' })
                     }
                   >
                     {single ? <UserRound /> : <UsersRound />}
-                    <span className="grow">{single ? '仅本轮当前模型' : '自动协作'}</span>
+                    <span className="grow">{single ? '仅当前模型' : '自动协作'}</span>
                     {!!t.single === single && <Check />}
                   </button>
                 ))}
