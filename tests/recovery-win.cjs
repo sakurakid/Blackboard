@@ -391,6 +391,15 @@ async function run() {
       release()
       if (child.exitCode === null && !child.killed) await fresh.close().catch(() => {})
     }
+    await require('./recovery-many-win.cjs').verifyConcurrentRecovery({
+      dir,
+      windows,
+      screens,
+      nonce,
+      until,
+      observe,
+      sentinel,
+    })
     assert.deepEqual(errors, [])
   } catch (err) {
     await shot('error').catch(() => {})

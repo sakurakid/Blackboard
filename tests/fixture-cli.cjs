@@ -20,4 +20,27 @@ function desktopEnv(dir) {
   return env
 }
 
-module.exports = { writeCli, desktopEnv }
+function portableEnv(fixture) {
+  const env = desktopEnv(fixture)
+  for (const key of Object.keys(env))
+    if (/^(?:DESK_|OPENAI_|ANTHROPIC_|GEMINI_|GOOGLE_|ELECTRON_)/i.test(key)) delete env[key]
+  for (const key of [
+    'USERPROFILE',
+    'HOME',
+    'APPDATA',
+    'LOCALAPPDATA',
+    'CODEX_HOME',
+    'CLAUDE_CONFIG_DIR',
+  ])
+    env[key] = fixture
+  // Keep Node for fixture .cmd files and Windows system tools. No global CLIs.
+  env.PATH = [
+    fixture,
+    path.dirname(process.execPath),
+    path.join(process.env.SystemRoot, 'System32'),
+    process.env.SystemRoot,
+  ].join(path.delimiter)
+  return env
+}
+
+module.exports = { writeCli, desktopEnv, portableEnv }

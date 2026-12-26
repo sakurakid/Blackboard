@@ -6,7 +6,7 @@ const path = require('node:path')
 const { execFileSync } = require('node:child_process')
 const assert = require('node:assert/strict')
 const { _electron } = require('playwright-core')
-const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+const { portableEnv, writeCli } = require('./fixture-cli.cjs')
 const { entries } = require('../scripts/copy-tree.cjs')
 const { inventory } = require('../scripts/portable.cjs')
 const { version } = require('../package.json')
@@ -31,25 +31,7 @@ console.log(JSON.stringify({type:'turn.completed'}))
 const bin = {}
 fs.mkdirSync(fixture)
 for (const name of ['codex', 'claude', 'agy']) bin[name] = writeCli(fixture, name, cli)
-const env = desktopEnv(fixture)
-for (const key of Object.keys(env))
-  if (/^(?:DESK_|OPENAI_|ANTHROPIC_|GEMINI_|GOOGLE_|ELECTRON_)/i.test(key)) delete env[key]
-for (const key of [
-  'USERPROFILE',
-  'HOME',
-  'APPDATA',
-  'LOCALAPPDATA',
-  'CODEX_HOME',
-  'CLAUDE_CONFIG_DIR',
-])
-  env[key] = fixture
-// Keep Node for fixture .cmd files and Windows system tools. No global CLIs.
-env.PATH = [
-  fixture,
-  path.dirname(process.execPath),
-  path.join(process.env.SystemRoot, 'System32'),
-  process.env.SystemRoot,
-].join(path.delimiter)
+const env = portableEnv(fixture)
 
 async function run(dir, expected, first) {
   const executablePath = path.join(dir, 'Blackboard.exe')
@@ -84,6 +66,21 @@ async function run(dir, expected, first) {
       assert.equal(tools.claude.path, bin.claude)
       assert.equal(tools.google.path, bin.agy)
       const home = p.locator('.welcome textarea')
+      if (dir === current) {
+        const guide = fs.readFileSync(path.join(dir, '使用说明.txt'), 'utf8')
+        assert(guide.includes('Blackboard ' + version))
+        assert(guide.includes('首页输入问题，按 Enter 发送，Shift+Enter 换行'))
+        for (const label of ['打开项目', '体验本地示例']) {
+          assert(guide.includes('「' + label + '」'))
+          assert(await p.getByRole('button', { name: label, exact: true }).isVisible())
+        }
+        assert(await home.isVisible())
+        await home.fill('第一行')
+        await home.press('Shift+Enter')
+        assert.equal(await home.inputValue(), '第一行\n')
+        assert.equal((await state()).tasks.length, 0)
+        console.log('Packaged instructions and first launch controls match')
+      }
       const firstInput = (await home.count()) ? home : box
       if (firstInput === box) await p.locator('.start-choice').first().click()
       await firstInput.fill(text)

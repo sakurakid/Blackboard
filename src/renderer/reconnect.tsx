@@ -21,7 +21,15 @@ function CopyText({ text }: { text: string }) {
   )
 }
 
-export function Reconnect({ text, reload }: { text: string; reload: () => Promise<void> }) {
+export function Reconnect({
+  text,
+  projects,
+  reload,
+}: {
+  text: string
+  projects?: string[]
+  reload: () => Promise<void>
+}) {
   const pending = useRef(false)
   const [loading, setLoading] = useState(false)
   const [failed, fail] = useState(false)
@@ -65,6 +73,11 @@ export function Reconnect({ text, reload }: { text: string; reload: () => Promis
             ? saved.reason + '已暂停命令。'
             : '上次操作的结果还不能确认，请先核对已写入的文件或其他操作。'}
         </p>
+        {!!projects?.length && (
+          <div className="offline-projects">
+            断开前的「进行中」　<span>{projects.join('、')}</span>
+          </div>
+        )}
         {text && !saved?.text.includes(text) && (
           <div className="offline-copy">
             <div className="row">

@@ -25,6 +25,18 @@
 .offline p {
   margin: 0 0 24px;
 }
+.offline-projects {
+  margin: -10px 0 20px;
+  line-height: 1.65;
+  max-height: 3.3em;
+  font-size: 13px;
+  color: var(--dim);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.offline-projects span {
+  color: var(--text);
+}
 .offline-copy {
   margin-bottom: 20px;
   padding: 10px 16px 14px;

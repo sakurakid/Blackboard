@@ -93,6 +93,7 @@ import {
   references,
   names,
   status,
+  taskFlags,
   type Command,
   type AnswerSource,
   type Direct,
@@ -1208,7 +1209,15 @@ function App() {
       setOffline(false)
       updates.end()
     }
-    return <Reconnect text={recoveryText(t, draft)} reload={reload} />
+    // This is the last accepted view. It cannot establish which operations
+    // finished before the connection failed or whether changes were written.
+    const activeProjects = new Set(
+      db?.tasks.filter((item) => taskFlags(status(item)).running).map((item) => item.pid),
+    )
+    const projects = db?.projects
+      .filter((item) => activeProjects.has(item.id))
+      .map((item) => projectLabel(item, hints))
+    return <Reconnect text={recoveryText(t, draft)} projects={projects} reload={reload} />
   }
   if (!db)
     return (
@@ -1423,6 +1432,7 @@ function App() {
     )
   }
   const home = !t && !db.projects.length && !db.tasks.length
+  const showResults = filter === '进行中' && !q && !activeCount && attentionCounts.total > 0
   // A draft, a pasted image and a change of recipient keep the same editor.
   // Results, notes and warnings take priority over the starting view.
   const starting = !!(
@@ -1784,8 +1794,14 @@ function App() {
               </button>
             )}
             {!shown.length && filter !== '全部' && (filter !== '待查看' || q) && (
-              <button className="empty-list" onClick={() => setFilter('全部')}>
-                暂无{filter}任务 · 查看全部
+              <button
+                className="empty-list"
+                onClick={() => setFilter(showResults ? '待查看' : '全部')}
+              >
+                暂无{filter}任务 ·{' '}
+                <span className="blue">
+                  {showResults ? '待查看 ' + attentionCounts.total : '查看全部'}
+                </span>
               </button>
             )}
             {lastTasks && lastTasks.length > 0 && (
