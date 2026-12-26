@@ -77,8 +77,18 @@ module.exports = async function pair({
   assert.notEqual(other.current, initial.id)
   assert(!other.tasks.find((t) => t.id === other.current).direct)
   await p.reload()
-  await group(p.locator('#task-' + initial.id)).waitFor()
-  await p.locator('#task-' + initial.id).click()
+  const restored = p.locator('#task-' + initial.id)
+  await group(restored).waitFor()
+  await restored.locator('.task-indicator').filter({ hasText: '草稿' }).waitFor()
+  await restored.hover()
+  const [draftIcon, groupIcon, more] = await Promise.all([
+    restored.locator('.task-symbol svg').boundingBox(),
+    group(restored).boundingBox(),
+    restored.locator('..').locator('.task-more').boundingBox(),
+  ])
+  assert(draftIcon.x + draftIcon.width < groupIcon.x && groupIcon.x + groupIcon.width < more.x)
+  await shot('compare-draft')
+  await restored.click()
   await toggle('Codex', false).waitFor()
   await p.locator('.attachments img').first().waitFor()
   assert.deepEqual((await task()).direct.providers, pair)

@@ -5,6 +5,7 @@ const path = require('node:path')
 const fs = require('node:fs')
 const { _electron } = require('playwright-core')
 const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+const { titleBox, inspectTitles } = require('./sidebar-layout.cjs')
 
 async function run() {
   const base = path.resolve('.local-data/checks')
@@ -129,6 +130,17 @@ finish()
     assert.equal(unchanged.tasks.find((t) => t.id === original).runs.length, 0)
     await search.press('ArrowDown')
     assert.equal(await selected(), ids.B)
+    const live = row('发版检查 B')
+    const running = await titleBox(live)
+    assert((await live.getAttribute('aria-label')).includes('执行中'))
+    assert(await live.locator('.task-symbol svg').isVisible())
+    assert.equal(
+      await live
+        .locator('.task-symbol')
+        .evaluate((el) => el.getAnimations({ subtree: true }).length),
+      0,
+    )
+    assert(await group.locator('.grow').first().isDisabled())
     await screenshot('sidebar-running')
     release('C')
     await row('发版检查 C').waitFor({ state: 'detached' })
@@ -286,6 +298,7 @@ finish()
       box,
       group,
     })
+    await inspectTitles(p, screenshot, sample, running)
     assert.deepEqual(
       fs
         .readdirSync(dir)

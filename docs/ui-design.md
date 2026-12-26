@@ -16,13 +16,13 @@
 
 [项目和讨论](previews/windows/navigation.png)共用一列。顶部保留淡紫色的「直接讨论」和蓝色的「打开项目」，中间只滚动任务列表。多任务时预留筛选位置，任务开始或结束不会把用户正在看的行推走。用淡紫底表示当前工作区，用蓝框表示键盘即将切换的任务。后台任务完成后按任务标识追踪蓝框，目标消失就提示重新选择。布局参考 [Windows 导航视图](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/navigationview)，当前项和焦点的区分参考 [W3C 键盘交互指南](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/)。
 
-任务树借鉴 [Zed 的项目分组](https://zed.dev/docs/ai/parallel-agents)。项目名下用细线引导视线，普通任务只显示标题。进行中保留蓝点和文字，异常、未读与草稿独立呈现。点中一行可见淡紫背景与短线。重名时补充分支或模型，搜索命中分支也会显示完整分支信息，悬停可查看被截断的内容。折叠时只滚动到能看清当前行的位置，浏览远处的项目时不跳回。
+参考 [Linear 的导航调整](https://linear.app/changelog/2026-03-12-ui-refresh)、[Zed 的项目分组](https://zed.dev/docs/ai/parallel-agents)和 [Orca 用户对分组状态的反馈](https://github.com/stablyai/orca/issues/23549)，项目与自由讨论分别用文件夹和对话图标。[执行、测试和草稿](previews/windows/running.png)共用任务左侧的固定位置。未读用蓝点，失败与待核对保留文字。普通行只显示标题，[相似标题](previews/windows/task-titles.png)优先显示差异或搜索命中，完全重名时补充分支或模型。悬停可看完整信息。筛选和搜索时展开结果，结束后恢复原有折叠状态。
 
 [右下角额度](previews/windows/quota-summary.png)借鉴 [Orca 状态栏](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/agents/usage-tracking.mdx)并排展示各家的做法。[窗口标注的反馈](https://github.com/stablyai/orca/issues/68408)指出同一百分比可能来自 5 小时或一周。这里把时段放在短横条前面，悬停可读完整含义，点开[详情](previews/windows/quota.png)按厂商查看账号、型号、各时段余量和重置时间。按 Esc 返回入口。
 
 ### 整理任务
 
-[任务菜单](previews/windows/task-menu.png)参考 [Gemini 的会话操作](https://support.google.com/gemini/answer/13666746?hl=en)和 [shadcn/ui 的侧栏操作按钮](https://ui.shadcn.com/docs/components/sidebar)。鼠标移入或键盘聚焦时才显示「…」，行内预留空间，标题不挪动。右键任务或按 Shift+F10 也能打开。只改这行，不切换当前对话。执行中的任务显示禁用原因，旧菜单不能覆盖更新的名称。
+[任务菜单](previews/windows/task-menu.png)参考 [Gemini 的会话操作](https://support.google.com/gemini/answer/13666746?hl=en)和 [shadcn/ui 的侧栏操作按钮](https://ui.shadcn.com/docs/components/sidebar)。鼠标移入或键盘聚焦时才显示「…」，普通标题借用空闲宽度，按钮出现时标题起点不挪动。状态和特意保留的尾字旁留有菜单位置。右键任务或按 Shift+F10 也能打开。只改这行，不切换当前对话。执行中的任务显示禁用原因，旧菜单不能覆盖更新的名称。
 
 按 ↑ ↓ 移动、Home 或 End 跳到首尾，Enter 确认，Esc 返回。命名输入框支持中文组词。操作后若原行消失，焦点移到相邻任务或搜索框。菜单行为参考 [W3C 菜单按钮](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/)与 [Windows 上下文菜单](https://learn.microsoft.com/en-us/windows/apps/design/controls/menus-and-context-menus)。
 

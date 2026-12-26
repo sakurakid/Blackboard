@@ -43,3 +43,52 @@ export function taskHints(tasks: readonly Task[]) {
   }
   return hints
 }
+
+// A single ellipsis can make two long titles look identical. Reserve room for
+// their first differing word, or a late search hit. Do not measure the DOM.
+let graphemes: Intl.Segmenter | undefined
+export function titleSplits(tasks: readonly Task[], terms: readonly string[]) {
+  const groups = new Map<string, Task[]>()
+  const splits = new Map<string, number>()
+  for (const t of tasks) {
+    if (t.title.length <= 7) continue
+    const key = [t.pid, !!t.archived, t.title.slice(0, 7)].join('\0')
+    const group = groups.get(key)
+    if (group) group.push(t)
+    else groups.set(key, [t])
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2 && !terms.length) continue
+    const shared = new Map<string, number>()
+    // Each title's closest prefix match is adjacent in lexical order.
+    const titles = [...new Set(group.map((t) => t.title))].sort()
+    for (let i = 1; i < titles.length; i++) {
+      const a = titles[i - 1],
+        b = titles[i]
+      let n = 7
+      while (n < a.length && a[n] === b[n]) n++
+      shared.set(a, Math.max(n, shared.get(a) || 0))
+      shared.set(b, n)
+    }
+    for (const { id, title } of group) {
+      const key = terms.length ? searchText(title) : ''
+      let match = -1
+      for (const term of terms) match = Math.max(match, key.indexOf(term))
+      const pivot = match >= 6 ? match : shared.get(title)
+      if (!pivot) continue
+      graphemes ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+      const segments = [...graphemes.segment(title)]
+      let index = 0,
+        normalized = 0
+      // Lowercasing may change the number of code units in a search term.
+      for (const part of segments) {
+        if ((match >= 6 ? normalized : part.index) > pivot) break
+        index = part.index
+        if (match >= 6) normalized += searchText(part.segment).length
+      }
+      const cut = Math.min(index, segments.at(-3)?.index ?? 0)
+      if (cut > 0) splits.set(id, cut)
+    }
+  }
+  return splits
+}

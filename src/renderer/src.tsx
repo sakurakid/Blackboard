@@ -6,7 +6,8 @@ import { projectHints, projectLabel, searchText } from './project-labels'
 import { rememberTask, recentTasks } from './recent'
 import { TaskEntry, TaskActions, type RowTarget } from './task-actions'
 import { TaskSwitcher, hasPendingNote } from './task-switcher'
-import { taskAgent, taskHints } from './sidebar-info'
+import { taskAgent, taskHints, titleSplits } from './sidebar-info'
+import { TaskLine } from './task-line'
 import { taskIndicator } from './task-indicator'
 import { tabs, usePanels } from './panels'
 import { useReadingPosition } from './reading-position'
@@ -48,8 +49,10 @@ import {
   Globe,
   Eye,
   FileDiff,
+  Folder,
   FolderOpen,
   FolderPlus,
+  MessageCircle,
   GitBranch,
   GitMerge,
   Layers,
@@ -847,13 +850,15 @@ function App() {
           : t?.archived && !q
             ? taskRows.filter((item) => !item.archived || item === t)
             : visibleTasks
-  const terms = searchText(q.trim()).split(/\s+/).filter(Boolean)
+  const fixedGroups = !!q || filter !== '全部' || searching
+  const terms = React.useMemo(() => searchText(q.trim()).split(/\s+/).filter(Boolean), [q])
+  const splits = React.useMemo(() => titleSplits(db?.tasks ?? [], terms), [db?.tasks, terms])
   const projects = new Map(
     (db?.projects ?? []).map((project) => [
       project.id,
       {
         project,
-        hidden: collapsed.includes(project.id) && !q && filter === '全部' && !searching,
+        hidden: collapsed.includes(project.id) && !fixedGroups,
         items: [] as Task[],
         issues: 0,
         active: 0,
@@ -1400,6 +1405,7 @@ function App() {
                     <div className="row project">
                       <button
                         aria-expanded={!hidden}
+                        disabled={fixedGroups}
                         title={project.discussion ? '自由讨论' : project.path}
                         className="grow"
                         onClick={() =>
@@ -1410,7 +1416,10 @@ function App() {
                           )
                         }
                       >
-                        {hidden ? <ChevronRight /> : <ChevronDown />}
+                        <span className="project-symbol" aria-hidden="true">
+                          {project.discussion ? <MessageCircle /> : <Folder />}
+                          {!fixedGroups && (hidden ? <ChevronRight /> : <ChevronDown />)}
+                        </span>
                         {hints.has(project.id) ? (
                           <span className="project-identity">
                             <b className="ellipsis">{project.name}</b>
@@ -1446,7 +1455,7 @@ function App() {
                         <Plus />
                       </button>
                     </div>
-                    {(!hidden || q || filter !== '全部') &&
+                    {!hidden &&
                       items.map((item) => {
                         const { compared, provider } = taskAgent(item)
                         const who = compared ? '分别回答' : names[provider]
@@ -1457,8 +1466,12 @@ function App() {
                             ? item.branch
                             : '')
                         const info = states.get(item)!
+                        const archivedHere = !!item.archived && filter !== '已归档'
                         const detail = [
                           item.title,
+                          item.unread && '有新结果',
+                          info.text,
+                          archivedHere && '已归档',
                           branch,
                           who,
                           hint && hint !== branch && hint !== who ? hint : undefined,
@@ -1478,6 +1491,7 @@ function App() {
                               aria-keyshortcuts="Shift+F10"
                               aria-current={item === t ? 'true' : undefined}
                               title={detail}
+                              aria-label={detail}
                               className={
                                 'task ' +
                                 (item === t ? 'active' : '') +
@@ -1488,28 +1502,14 @@ function App() {
                               }}
                               onClick={() => choose(item.id)}
                             >
-                              <span className="task-line row">
-                                {item.unread && (
-                                  <span
-                                    className="unread-dot"
-                                    title="有新结果"
-                                    aria-label="有新结果"
-                                  />
-                                )}
-                                {compared && (
-                                  <UsersRound
-                                    className="compared"
-                                    role="img"
-                                    aria-label="分别回答"
-                                  />
-                                )}
-                                <span className="task-title grow ellipsis">{item.title}</span>
-                                {(info.text || (item.archived && filter !== '已归档')) && (
-                                  <span className={'task-indicator ' + info.tone}>
-                                    {info.text || '已归档'}
-                                  </span>
-                                )}
-                              </span>
+                              <TaskLine
+                                title={item.title}
+                                split={splits.get(item.id)}
+                                info={info}
+                                compared={!!compared}
+                                unread={!!item.unread}
+                                archived={archivedHere}
+                              />
                               {hint && <small className="task-hint ellipsis">{hint}</small>}
                             </button>
                           </TaskEntry>
