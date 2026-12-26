@@ -1,3 +1,7 @@
+.prose .raw-reply {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .prose .output-link {
   display: inline;
   font: inherit;

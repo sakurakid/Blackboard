@@ -2,12 +2,13 @@ import React, { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, Check, Copy, FolderOpen, X } from 'lucide-react'
 import type { OutputResult } from '../shared'
-import Markdown, { type Components } from 'react-markdown'
-import { outputTarget, outputLinks, lineOf, relativeOutput } from './output-links'
-import gfm from 'remark-gfm'
-import math from 'remark-math'
-import katex from 'rehype-katex'
+import type { Components } from 'react-markdown'
+import { lineOf, relativeOutput } from './output-links'
+import { mayHaveMath, optionalModule } from './formatting'
 import './outputs.css'
+
+const markdown = optionalModule(() => import('./markdown'))
+const formulas = optionalModule(() => import('./math'))
 
 function Snippet({ children }: { children: React.ReactNode }) {
   const ref = React.useRef<HTMLPreElement>(null)
@@ -43,7 +44,12 @@ export const Rich = React.memo(function Rich({
         !href ? (
           <span>{children}</span>
         ) : navigate ? (
-          <button type="button" className="output-link" title={href} onClick={() => navigate(href)}>
+          <button
+            type="button"
+            className="output-link"
+            title={href}
+            onClick={() => navigate(href)}
+          >
             {children || href}
           </button>
         ) : (
@@ -57,23 +63,48 @@ export const Rich = React.memo(function Rich({
     }),
     [runId, navigate],
   )
+  const plain = /^[\p{L}\p{N} ，。！？、：；,.!?]+$/u.test(text) && !/^ {4}/.test(text)
+  const math = !plain && mayHaveMath(text)
+  const [failed, setFailed] = useState(false)
+  const [, repaint] = React.useReducer((i) => i + 1, 0)
+  const Formatted = markdown.current()?.Formatted
+  const ready = plain || (!!Formatted && (!math || !!formulas.current()))
+  React.useEffect(() => {
+    if (ready) return
+    let active = true
+    setFailed(false)
+    Promise.all([markdown.get(), math ? formulas.get() : undefined]).then(
+      () => {
+        if (active) repaint()
+      },
+      () => {
+        if (active) setFailed(true)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [ready, math])
   return (
     <div className="prose">
-      <Markdown
-        skipHtml
-        urlTransform={outputTarget}
-        remarkPlugins={[gfm, math]}
-        rehypePlugins={[
-          [
-            katex,
-            { trust: false, output: 'mathml', strict: 'ignore', maxSize: 16, maxExpand: 300 },
-          ],
-          outputLinks,
-        ]}
-        components={components}
-      >
-        {text}
-      </Markdown>
+      {plain ? (
+        <p>{text}</p>
+      ) : ready && Formatted ? (
+        <Formatted
+          text={text}
+          components={components}
+          formula={math ? formulas.current() : undefined}
+        />
+      ) : (
+        <>
+          <p className="raw-reply">{text}</p>
+          {/* Chromium caches a rejected module URL for this document. Reload only
+              the renderer, leaving drafts and active tasks in the worker. */}
+          {failed && (
+            <button onClick={() => window.desk.reloadView()}>排版不可用，重新加载窗口</button>
+          )}
+        </>
+      )}
     </div>
   )
 })

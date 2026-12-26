@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { type RunView, names } from '../shared'
 import { Logo } from './pickers'
 import { PreviewImage, summary } from './turns'
+import { RefreshQueue } from './refresh'
 import { Rich } from './outputs'
 import { Check, CircleAlert, FileDiff, Loader, Terminal } from 'lucide-react'
 
@@ -17,7 +18,7 @@ export function RunWindow() {
   const [error, fail] = useState('')
   useEffect(() => {
     let disposed = false
-    const update = () =>
+    const updates = new RefreshQueue(() =>
       window.desk
         .inspect()
         .then((v) => {
@@ -27,11 +28,15 @@ export function RunWindow() {
             document.title = v.title
           }
         })
-        .catch(() => fail('本轮暂时不可用'))
-    const off = window.desk.subscribe(update)
-    void update()
+        .catch(() => {
+          if (!disposed) fail('本轮暂时不可用')
+        }),
+    )
+    const off = window.desk.subscribe(updates.request)
+    updates.request()
     return () => {
       disposed = true
+      updates.begin()
       off()
     }
   }, [])
@@ -153,7 +158,11 @@ export function RunWindow() {
               {diffLines(f.diff || '没有可预览的文本差异').map((line, i) => (
                 <div
                   className={
-                    line.startsWith('+') ? 'add-line' : line.startsWith('-') ? 'remove-line' : ''
+                    line.startsWith('+')
+                      ? 'add-line'
+                      : line.startsWith('-')
+                        ? 'remove-line'
+                        : ''
                   }
                   key={i}
                 >

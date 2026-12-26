@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('desk', {
   output: (id: string, value: string, intent: 'open' | 'reveal' = 'open') =>
     ipcRenderer.invoke('desk', { action: 'output', id, value, intent }),
   openRun: (id: string) => ipcRenderer.invoke('desk', { action: 'openRun', id }),
+  reloadView: () => ipcRenderer.send('reload-view'),
   inspect: () => ipcRenderer.invoke('desk', { action: 'inspect' }),
   image: (value: string) => ipcRenderer.invoke('desk', { action: 'image', value }),
   invoke: (c: Command) => ipcRenderer.invoke('desk', c),

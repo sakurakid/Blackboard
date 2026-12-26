@@ -276,6 +276,7 @@ export type Command = {
 declare global {
   interface Window {
     desk: {
+      reloadView: () => void
       output: (id: string, value: string, intent?: 'open' | 'reveal') => Promise<OutputResult>
       openRun: (id: string) => Promise<void>
       inspect: () => Promise<RunView>

@@ -1,7 +1,7 @@
 {
  "name": "blackboard",
  "productName": "Blackboard",
- "version": "0.2.0",
+ "version": "0.2.1",
  "private": true,
  "main": "out/main/index.js",
  "scripts": {
@@ -10,6 +10,7 @@
   "start": "electron .",
   "test": "tsx --require ./tests/test-setup.cjs --test tests/*.test.ts",
   "smoke": "node tests/smoke.cjs",
+  "bench:win": "node tests/performance-win.cjs",
   "smoke:win": "node tests/windows-smoke.cjs",
   "clean:qa": "node scripts/cleanup.cjs",
   "win": "npm run build && node scripts/win.cjs",

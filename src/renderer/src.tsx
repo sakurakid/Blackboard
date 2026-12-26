@@ -1,4 +1,5 @@
 import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } from './branches'
+import { RefreshQueue } from './refresh'
 import { Mark, Starters, Welcome } from './start'
 import { Diff } from './review'
 import { canWrite, restrictEdits } from '../intent'
@@ -291,17 +292,26 @@ function App() {
     stream = useRef<HTMLDivElement>(null)
   const currentId = useRef(''),
     pending = useRef(false)
+  const [updates] = useState(() => new RefreshQueue(() => act({ action: 'get' })))
+  const editRevision = useRef(0)
   const act: Act = async (c) => {
     const lock = !['get', 'syncAccounts', 'fetch', 'probe'].includes(c.action)
     if (lock && pending.current) return
     if (c.action === 'fetch' || c.action === 'probe') setError('')
+    const current = updates.capture(currentId.current)
+    const before = editRevision.current
     if (lock) {
+      updates.begin()
       pending.current = true
       setBusy(true)
     }
     try {
       const snapshot = await window.desk.invoke(c)
       if (!snapshot) return
+      if (!lock && !current(currentId.current)) {
+        updates.request()
+        return
+      }
       if (lock) setError('')
       setDB(snapshot)
       if (
@@ -335,6 +345,7 @@ function App() {
         }
       } else if (
         c.action === 'get' &&
+        editRevision.current === before &&
         snapshot.tasks.some((t) => t.id === snapshot.current && lastError(t))
       ) {
         setDraft(
@@ -343,15 +354,17 @@ function App() {
       }
       return snapshot
     } catch (e) {
+      if (!lock && !current(currentId.current)) return
       setError((e as Error).message.replace(/^.*?Error: /, '').slice(0, 540))
     } finally {
       if (lock) {
         pending.current = false
         setBusy(false)
+        updates.end()
       }
     }
   }
-  const refresh = () => act({ action: 'get' })
+  const refresh = updates.request
   useEffect(() => {
     void refresh()
     const unsub = window.desk.subscribe((lost) => {
@@ -632,6 +645,7 @@ function App() {
     if (await action('send', draft, d.contextKey)) input.current?.focus()
   }
   function updateDraft(value: string) {
+    editRevision.current++
     setDraft(value)
     void window.desk
       .invoke({ action: 'draft', id: t?.id, value })

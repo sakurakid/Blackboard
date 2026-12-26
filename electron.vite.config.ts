@@ -8,5 +8,5 @@ export default defineConfig({
     },
   },
   preload: {},
-  renderer: { plugins: [react()] },
+  renderer: { plugins: [react()], build: { minify: 'esbuild' } },
 })

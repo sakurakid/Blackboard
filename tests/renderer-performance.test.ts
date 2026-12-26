@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
+import { RefreshQueue } from '../src/renderer/refresh'
+import { mayHaveMath, optionalModule } from '../src/renderer/formatting'
+
+test('并发刷新合并为一次在途读取和一次尾刷新，用户操作结束后再读取', async () => {
+  const calls: (() => void)[] = []
+  const queue = new RefreshQueue(() => new Promise<void>((resolve) => calls.push(resolve)))
+  for (let i = 0; i < 200; i++) queue.request()
+  assert.equal(calls.length, 1)
+  calls[0]()
+  await setImmediate()
+  assert.equal(calls.length, 2)
+  queue.begin()
+  for (let i = 0; i < 200; i++) queue.request()
+  calls[1]()
+  await setImmediate()
+  assert.equal(calls.length, 2)
+  queue.end()
+  assert.equal(calls.length, 3)
+  calls[2]()
+  await setImmediate()
+  assert.equal(calls.length, 3)
+})
+
+test('失效的后台读取不能替换切换后的对话，切回原任务也一样', () => {
+  const queue = new RefreshQueue(async () => {})
+  const old = queue.capture('A')
+  queue.begin()
+  const during = queue.capture('A')
+  assert(!during('A'))
+  queue.end()
+  assert(!old('B'))
+  assert(!old('A'))
+  assert(!during('A'))
+  const first = queue.capture('B'),
+    second = queue.capture('B')
+  assert(second('B'))
+  assert(!first('B'))
+  assert(!queue.capture('B')('A'))
+})
+
+test('只在公式出现时载入数学模块，区分代码、金额和转义', () => {
+  for (const text of [
+    '普通消息',
+    '价格 $10 或 $20',
+    '税费 $1.99',
+    '\\$x\\$',
+    '`$x$`',
+    '```ts\nconst a = "$a$"\n```',
+    '~~~\n$$\n~~~',
+  ])
+    assert.equal(mayHaveMath(text), false, text)
+  for (const text of [
+    '求 $x^2 + y$ 的解',
+    '$$\n\\frac{1}{2}\n$$',
+    '```math\nx^2\n```',
+    '示例 `$a$` 和 $b$',
+  ])
+    assert.equal(mayHaveMath(text), true, text)
+})
+
+test('并行回复共享一次可选模块加载，失败不会永久锁住重试', async () => {
+  let attempts = 0
+  const chunk = optionalModule(async () => {
+    if (++attempts === 1) throw Error('failed')
+    return 'ready'
+  })
+  const p = chunk.get()
+  assert.equal(p, chunk.get())
+  await assert.rejects(p, /failed/)
+  assert.equal(chunk.current(), undefined)
+  assert.equal(await chunk.get(), 'ready')
+  assert.equal(chunk.current(), 'ready')
+  assert.equal(await chunk.get(), 'ready')
+  assert.equal(attempts, 2)
+})

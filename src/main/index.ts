@@ -1,6 +1,14 @@
 import { loadImage } from './images'
 import { presentOutput, type OutputTarget } from './outputs'
-import { app, Notification, BrowserWindow, ipcMain, dialog, utilityProcess, shell } from 'electron'
+import {
+  app,
+  Notification,
+  BrowserWindow,
+  ipcMain,
+  dialog,
+  utilityProcess,
+  shell,
+} from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -21,7 +29,9 @@ const root = app.isPackaged
 const data = path.join(
   root,
   '.local-data',
-  process.env.DESK_TEST === '1' ? 'smoke-' + process.pid + '-' + randomUUID().slice(0, 8) : 'desktop',
+  process.env.DESK_TEST === '1'
+    ? 'smoke-' + process.pid + '-' + randomUUID().slice(0, 8)
+    : 'desktop',
 )
 for (const key of ['userData', 'sessionData', 'logs', 'crashDumps', 'temp'] as const) {
   const dir = path.join(data, key)
@@ -37,7 +47,8 @@ const panels = new Map<string, BrowserWindow>()
 // Follow the same turn even if its initial worker fails and a new attempt replaces it.
 const panelRoots = new WeakMap<BrowserWindow, string>()
 function refreshPanels() {
-  for (const panel of panels.values()) if (!panel.isDestroyed()) panel.webContents.send('refresh')
+  for (const panel of panels.values())
+    if (!panel.isDestroyed()) panel.webContents.send('refresh')
 }
 // Keep code, task titles, paths and account details off the lock screen.
 function showResult({ id, label }: { id: string; label: string }) {
@@ -161,9 +172,25 @@ async function openRun(id: string, rootId: string) {
   }
 }
 async function openOutput({ id, value, intent }: Command, panelRoot?: string) {
-  const target = (await call({ action: 'output', id, value, intent, panelRoot })) as OutputTarget
+  const target = (await call({
+    action: 'output',
+    id,
+    value,
+    intent,
+    panelRoot,
+  })) as OutputTarget
   return presentOutput(target, shell)
 }
+// Retry a missing local renderer chunk without permitting any renderer URL.
+ipcMain.on('reload-view', (e) => {
+  if (e.senderFrame !== e.sender.mainFrame) return
+  if (
+    [win, ...panels.values()].some(
+      (view) => view && !view.isDestroyed() && view.webContents === e.sender,
+    )
+  )
+    e.sender.reloadIgnoringCache()
+})
 ipcMain.handle('desk', async (e, c: Command) => {
   const child = [...panels].find(
     ([, panel]) => !panel.isDestroyed() && panel.webContents === e.sender,
@@ -241,7 +268,8 @@ ipcMain.handle('desk', async (e, c: Command) => {
     if (typeof location === 'string') shell.showItemInFolder(location)
     return call({ action: 'get' })
   }
-  if (['add', 'pin', 'quit', 'location'].includes(c.action)) throw Error('操作只能从系统选择器发起')
+  if (['add', 'pin', 'quit', 'location'].includes(c.action))
+    throw Error('操作只能从系统选择器发起')
   const result = await call(c)
   if (['apply', 'discard', 'stop', 'send', 'retry', 'undo'].includes(c.action)) refreshPanels()
   return result
@@ -260,21 +288,23 @@ else {
       if (!quitting) {
         quitting = true
         const finish = (discard = false): void => {
-          void call({ action: 'quit', value: discard ? 'discardDraft' : undefined }).catch(() => {
-            if (!worker) return
-            const choice = dialog.showMessageBoxSync({
-              type: 'warning',
-              message: '草稿保存失败',
-              detail: '请检查磁盘空间和目录权限。直接退出可能丢失最后输入的内容。',
-              buttons: ['重试保存', '放弃未保存的草稿并退出', '取消退出'],
-              defaultId: 0,
-              cancelId: 2,
-            })
-            if (choice === 2) {
-              quitting = false
-              if (!win || win.isDestroyed()) void create()
-            } else finish(choice === 1)
-          })
+          void call({ action: 'quit', value: discard ? 'discardDraft' : undefined }).catch(
+            () => {
+              if (!worker) return
+              const choice = dialog.showMessageBoxSync({
+                type: 'warning',
+                message: '草稿保存失败',
+                detail: '请检查磁盘空间和目录权限。直接退出可能丢失最后输入的内容。',
+                buttons: ['重试保存', '放弃未保存的草稿并退出', '取消退出'],
+                defaultId: 0,
+                cancelId: 2,
+              })
+              if (choice === 2) {
+                quitting = false
+                if (!win || win.isDestroyed()) void create()
+              } else finish(choice === 1)
+            },
+          )
         }
         finish()
       }
