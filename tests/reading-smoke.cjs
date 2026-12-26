@@ -24,7 +24,7 @@ if(raw.includes('失败标记')) {
 }
 const third=raw.includes('再补一条')
 const delayed=raw.includes('继续补充')
-const text=third?'第三条也到了。':delayed?'这是最后一条新回复。':Array.from({length:70},(_,i)=>(i+1)+'. 记录讨论结论和下一步，保留位置供后续阅读。').join('\\n')
+const text=third?'第三条也到了。':delayed?'这是最后一条新回复。':Array.from({length:70},(_,i)=>(i+1)+'. 记录讨论结论和下一步，保留位置供后续阅读。'+(i===35?' API-**v2** 处理 [42]，复核 a+b。':'')).join('\\n')
 function answer(){
   if(delayed&&!fs.existsSync(__dirname+(third?'/third':'/go')))return setTimeout(answer,80)
   console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))
@@ -104,6 +104,51 @@ answer()`,
     const snapshot = await state()
     assert(snapshot.tasks.find((t) => t.id === snapshot.current).unread)
     await shot('unread')
+    const streamBounds = await stream.boundingBox()
+    assert(
+      (await jump.boundingBox()).y >= streamBounds.y + streamBounds.height,
+      '回到底部挡住正文',
+    )
+    const key = process.platform === 'darwin' ? 'Meta+f' : 'Control+f'
+    const query = p.getByLabel('查找当前对话', { exact: true })
+    const status = (text) =>
+      p.locator('.thread-find').getByText(text, { exact: true }).waitFor()
+    await box.focus()
+    await p.keyboard.press(key)
+    await query.fill('记录讨论结论')
+    await status('1 / 70')
+    await query.press('Shift+Enter')
+    await status('70 / 70')
+    await query.press('Enter')
+    await status('1 / 70')
+    await p.keyboard.press(key)
+    assert(
+      await query.evaluate(
+        (el) => el.selectionStart === 0 && el.selectionEnd === el.value.length,
+      ),
+    )
+    await query.fill('api-V2')
+    await status('1 / 1')
+    assert.equal(
+      await p.evaluate(() => Array.from(CSS.highlights.get('thread-current'))[0].toString()),
+      'API-v2',
+    )
+    assert.equal(await p.locator('.prose strong').first().textContent(), 'v2')
+    await shot('thread-find')
+    await query.fill('a+b')
+    await status('1 / 1')
+    await query.fill('下一条草稿')
+    await status('无匹配')
+    await query.fill('阅读长回复')
+    await status('1 / 1')
+    await query.press('Escape')
+    await p.locator('.compose textarea:focus').waitFor()
+    assert.equal(await box.inputValue(), '长回复的下一条草稿')
+    assert(
+      await p.evaluate(
+        () => !CSS.highlights.has('thread-results') && !CSS.highlights.has('thread-current'),
+      ),
+    )
     await jump.click()
     await p.waitForFunction(() => {
       const el = document.querySelector('.stream')
@@ -122,14 +167,31 @@ answer()`,
       el.scrollTop = 240
     })
     await jump.waitFor()
+    await box.focus()
+    await p.keyboard.press(key)
+    await query.fill('第三条也到了')
+    await status('无匹配')
     fs.writeFileSync(path.join(dir, 'third'), 'ok')
     await p.getByText('第三条也到了。', { exact: true }).waitFor()
     await p.getByText('有新结果 · 回到底部', { exact: true }).waitFor()
+    await status('1 / 1')
+    assert(await query.evaluate((el) => el === document.activeElement))
     assert(Math.abs((await stream.evaluate((el) => el.scrollTop)) - 240) < 3)
+    await query.press('Escape')
     await jump.click()
     await chat('阅读长回复').locator('.unread-dot').waitFor({ state: 'detached' })
     await box.fill('   ')
+    await p.getByTitle('任务详情').click()
+    await p.getByText('查找当前对话').first().click()
+    await query.fill('下一步')
+    await status('1 / 70')
     await chat('失败标记').click()
+    await query.waitFor({ state: 'detached' })
+    assert(
+      await p.evaluate(
+        () => !CSS.highlights.has('thread-results') && !CSS.highlights.has('thread-current'),
+      ),
+    )
     await chat('阅读长回复').locator('.task-indicator').waitFor({ state: 'detached' })
     assert.deepEqual(errors, [])
     console.log(

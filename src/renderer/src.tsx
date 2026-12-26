@@ -1,5 +1,6 @@
 import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } from './branches'
 import { compareLabel, directKey, reviewPrompt } from '../direct'
+import { ThreadFind, type FindHandle } from './thread-find'
 import { taskIndicator } from './task-indicator'
 import { useReadingPosition } from './reading-position'
 import { RefreshQueue } from './refresh'
@@ -292,6 +293,7 @@ function App() {
     [right, setRight] = useState(innerWidth >= 1100),
     [collapsed, collapse] = useState<string[]>([]),
     [busy, setBusy] = useState(false)
+  const findThread = useRef<FindHandle>(null)
   const search = useRef<HTMLInputElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
     stream = useRef<HTMLDivElement>(null)
@@ -704,6 +706,11 @@ function App() {
     )
       return
     const cmd = e.metaKey || e.ctrlKey
+    if (cmd && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f' && findThread.current) {
+      e.preventDefault()
+      findThread.current.open()
+      return
+    }
     if (cmd && e.key === 'Enter' && e.keyCode !== 229) {
       e.preventDefault()
       void sendMessage()
@@ -1285,6 +1292,7 @@ function App() {
           />
         ) : (
           <>
+            <ThreadFind key={t.id} ref={findThread} stream={stream} />
             <div className="stream grow" ref={stream}>
               <div className="reading">
                 {d.warning && <p className="gold">{d.warning}</p>}
@@ -1431,12 +1439,6 @@ function App() {
               </div>
             </div>
             <div className="compose">
-              {paused && (
-                <button className="jump-latest" onClick={latest}>
-                  <ArrowDown />
-                  {t.unread ? '有新结果 · 回到底部' : '回到底部'}
-                </button>
-              )}
               {toolMissing ? (
                 <div className="row login-note">
                   <span className="grow">未找到 {names[t.provider]} CLI</span>
@@ -1565,6 +1567,16 @@ function App() {
                 />
                 <div className="row tools">
                   {pictures.button}
+                  {paused && (
+                    <button
+                      className={'jump-latest' + (t.unread ? ' new-result' : '')}
+                      title={t.unread ? '有新结果 · 回到底部' : '回到底部'}
+                      onClick={latest}
+                    >
+                      <ArrowDown />
+                      <span>{t.unread ? '有新结果 · 回到底部' : '回到底部'}</span>
+                    </button>
+                  )}
                   <span className="grow" />
                   {!direct && (
                     <button
@@ -1977,6 +1989,15 @@ function App() {
                   <GitBranch /> 选择工作分支
                 </button>
               )}
+              <button
+                onClick={() => {
+                  hide()
+                  requestAnimationFrame(() => findThread.current?.open())
+                }}
+              >
+                <Search /> 查找当前对话{' '}
+                <kbd>{navigator.platform.includes('Mac') ? '⌘F' : 'Ctrl F'}</kbd>
+              </button>
               <button disabled={running} onClick={() => setPop({ ...pop, kind: 'rename' })}>
                 <SquarePen />
                 重命名任务

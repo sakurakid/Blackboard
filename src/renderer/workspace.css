@@ -244,22 +244,64 @@ main .tab {
 .compose {
   position: relative;
 }
-.jump-latest {
-  position: absolute;
-  z-index: 2;
-  bottom: calc(100% + 9px);
-  left: 50%;
-  transform: translateX(-50%);
-  border-radius: 18px;
+.tools .jump-latest {
   color: var(--mint);
-  background: #253531;
-  border: 1px solid #486c60;
-  box-shadow: 0 3px 10px #0004;
-  padding: 5px 13px;
-  font-size: 12px;
+  border-radius: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
-.jump-latest:hover:not(:disabled) {
+.tools .jump-latest.new-result {
+  background: #253531;
+}
+.tools .jump-latest:hover:not(:disabled) {
   background: #2e453e;
+}
+@container (max-width: 460px) {
+  .tools .jump-latest span {
+    display: none;
+  }
+  .tools .jump-latest.new-result::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    background: var(--mint);
+    border-radius: 50%;
+  }
+}
+
+.thread-find {
+  padding: 5px 12px 5px 18px;
+  background: #1b1f22;
+  border-bottom: 1px solid var(--line);
+  gap: 4px;
+  flex-shrink: 0;
+}
+.thread-find input {
+  flex: 1;
+  min-width: 40px;
+  padding: 6px;
+  border: none;
+  outline: none;
+  background: transparent;
+}
+.thread-find:focus-within {
+  border-bottom-color: #4f846f;
+}
+.thread-find button {
+  padding: 6px;
+}
+.thread-find small {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+::highlight(thread-results) {
+  color: #e6f6ee;
+  background-color: #305c4c;
+}
+::highlight(thread-current) {
+  color: #10221b;
+  background-color: #a2efd0;
 }
 
 .direct-recipients {
