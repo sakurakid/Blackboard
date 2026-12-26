@@ -83,6 +83,20 @@ export function Usage({
 }) {
   const entries = quotaEntries(db)
   const info = entries.map((entry) => entry.name + ' ' + entry.description)
+  // A shared status can stand in for repeated missing readings, never for
+  // equal percentages, cached results or manual records.
+  const first = entries[0]?.source
+  const shared =
+    entries.length > 1 &&
+    ['未知', '读取中', '待刷新', '刷新中'].includes(first) &&
+    entries.every((entry) => entry.value === undefined && entry.source === first)
+  const caption = !entries.length
+    ? '模型与额度'
+    : shared
+      ? '额度' + first
+      : entries.some((entry) => entry.value !== undefined)
+        ? '剩余'
+        : '额度'
   return (
     <button
       title="账号与剩余额度"
@@ -93,7 +107,7 @@ export function Usage({
       onClick={toggle}
     >
       {!entries.length && <Gauge />}
-      <span className="quota-caption">{entries.length ? '剩余' : '模型与额度'}</span>
+      <span className="quota-caption">{caption}</span>
       {entries.map(({ provider, name, value, belowOne, window, source, description }) => {
         const low = value !== undefined && value <= 20
         return (
@@ -103,11 +117,8 @@ export function Usage({
             data-provider={provider}
             title={name + ' · ' + description}
           >
-            <span aria-hidden="true">
-              <Logo p={provider === 'partner' ? 'google' : provider} />
-            </span>
             <span className="quota-name">{name}</span>
-            {source && <span className="quota-source">{source}</span>}
+            {!shared && source && <span className="quota-source">{source}</span>}
             {value !== undefined && (
               <>
                 <span className="quota-window">{window}</span>
@@ -220,13 +231,16 @@ function Catalog({
     target?.scrollIntoView({ block: 'nearest' })
   }, [])
   if (!rows.length) return null
-  const labels = rows.map(({ model }) => displayModel(model)).join(' · ')
+  const labels = rows.map(({ model }) => displayModel(model))
+  const preview = labels.slice(0, 2).join(' · ') + (labels.length > 2 ? ' …' : '')
   return (
     <details className="quota-models" ref={list}>
       <summary title="展开查看可用型号">
         <ChevronRight />
         <span>{rows.length} 个型号</span>
-        <span className="ellipsis">{labels}</span>
+        <span className="ellipsis" title={preview}>
+          {preview}
+        </span>
       </summary>
       {locate && canLocate(group) ? (
         <div className="quota-families">
@@ -237,14 +251,14 @@ function Catalog({
               title={'查看 ' + group.name + ' · ' + displayModel(model) + '，不会自动切换'}
               onClick={() => locate(quotaTarget(db, group, model))}
             >
-              <span className="grow ellipsis">{displayModel(model)}</span>
+              <span className="grow">{displayModel(model)}</span>
               {count > 1 && <small>{count} 档</small>}
               <ChevronRight />
             </button>
           ))}
         </div>
       ) : (
-        <p>{labels}</p>
+        <p>{labels.join(' · ')}</p>
       )}
     </details>
   )

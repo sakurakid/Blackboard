@@ -63,7 +63,9 @@ const { _electron } = require('playwright-core'),
         'Claude',
       ])
       assert.equal(await quotaEntry.locator('.quota-value').count(), 0)
-      assert.equal(await quotaEntry.locator('.quota-source').first().innerText(), '未知')
+      assert.equal(await quotaEntry.locator('.quota-caption').innerText(), '额度未知')
+      assert.equal(await quotaEntry.locator('.quota-source').count(), 0)
+      assert.equal((await quotaEntry.innerText()).match(/未知/g)?.length, 1)
       await title('账号与剩余额度')
       assert.equal(await quotaEntry.getAttribute('aria-expanded'), 'true')
       await shot('usage')

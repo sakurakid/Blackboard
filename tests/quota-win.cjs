@@ -104,6 +104,18 @@ async function run() {
         )
       }),
     )
+    const preview = panel.locator('[data-provider=codex] summary')
+    assert.equal(await preview.locator('.ellipsis').innerText(), 'GPT Local · GPT Test …')
+    assert(
+      await panel.locator('.meter').evaluateAll((rows) =>
+        rows.every((row) => {
+          const cells = ['.ellipsis', 'b', '.rail', 'span:last-child'].map((selector) =>
+            row.querySelector(selector).getBoundingClientRect(),
+          )
+          return cells.every((rect, i) => i === 0 || rect.left >= cells[i - 1].right + 4)
+        }),
+      ),
+    )
     await capture('quota-popover')
     const models = panel.locator('[data-provider=google] summary')
     assert.match(await models.innerText(), /2 个型号/)
@@ -171,6 +183,35 @@ async function run() {
       .waitFor()
     assert.equal(await value('codex').textContent(), '62%')
     await p.keyboard.press('Escape')
+    await refreshAs('long')
+    const longModel = '加长型号名称'.repeat(8) + '甲'
+    await preview.filter({ hasText: longModel }).waitFor()
+    assert(
+      await preview.evaluate((el) => {
+        const count = el.querySelector('span')
+        return (
+          count.textContent === '5 个型号' &&
+          count.scrollWidth <= count.clientWidth + 1 &&
+          el.scrollWidth <= el.clientWidth + 1 &&
+          el.getBoundingClientRect().height >= 24
+        )
+      }),
+    )
+    await preview.focus()
+    await p.keyboard.press('Enter')
+    const longName = panel
+      .locator('.quota-families button .grow')
+      .filter({ hasText: longModel })
+    await longName.waitFor()
+    assert(
+      await longName.evaluate(
+        (el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1,
+      ),
+    )
+    assert.equal(await box.inputValue(), '对比两个方案的实施成本，先列出需要验证的假设。')
+    assert.equal((await state()).tasks[0].runs.length, 0)
+    await capture('quota-long')
+    await p.keyboard.press('Escape')
     await refreshAs('logout')
     await sources.first().waitFor({ state: 'detached' })
     assert.match(await footer.innerText(), /模型与额度/)
@@ -197,6 +238,9 @@ async function run() {
     await stale.locator('summary').click()
     assert.equal(await stale.locator('.quota-families button').count(), 0)
     assert.equal(await value('google').count(), 0)
+    assert.equal(await footer.locator('.quota-caption').innerText(), '额度待刷新')
+    assert.equal(await footer.locator('.quota-source,.quota-value').count(), 0)
+    assert.deepEqual(await sources.allTextContents(), ['Codex', 'Gemini'])
     await capture('quota-stale')
     await p.keyboard.press('Escape')
     assert(!fs.existsSync(path.join(root, 'unexpected-call')))

@@ -263,7 +263,33 @@ async function run() {
     await refresh('all')
     await third.filter({ hasText: 'Claude/GPT' }).waitFor()
     await footer.locator('[data-provider=claude]').waitFor()
-    assert.equal(await footer.locator('.quota-item').count(), 4)
+    assert.deepEqual(await footer.locator('.quota-name').allTextContents(), [
+      'Codex',
+      'Gemini',
+      'Claude Code',
+      'Claude/GPT · 反重力',
+    ])
+    assert.equal(await footer.locator('.quota-source').innerText(), '未知')
+    assert.equal(await footer.locator('img').count(), 0)
+    assert(
+      await footer.evaluate((el) => {
+        const groups = [...el.querySelectorAll('.quota-item')]
+        const base = groups[0].getBoundingClientRect()
+        return groups.slice(1).every((group, i) => {
+          const line = getComputedStyle(group, '::before')
+          const gap =
+            group.getBoundingClientRect().left - groups[i].getBoundingClientRect().right
+          const padding = parseFloat(getComputedStyle(group).paddingLeft)
+          return (
+            line.content !== 'none' &&
+            padding >= 8 &&
+            Math.abs(padding - gap) < 1 &&
+            Math.abs(group.getBoundingClientRect().top - base.top) < 1
+          )
+        })
+      }),
+      '四组额度需同排，分隔线两侧留白一致',
+    )
     await contained()
     await capture('partner-four')
     await input.press('Enter')
