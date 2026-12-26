@@ -67,7 +67,6 @@ export function shortcuts(db: Snapshot, task: Task) {
     lostAnswer,
     reviewers: others,
     attribution,
-    noReviewer: allowed && !!review && !others.length && !task.direct,
     authorSelected: !!(
       reviewing &&
       task.direct?.providers.some((p) => choices.includes(p) && !others.includes(p))
@@ -91,7 +90,6 @@ export function shortcuts(db: Snapshot, task: Task) {
         task.direct,
         reviewing ? others : task.direct.kind === 'follow' ? followers : choices,
       ),
-    review: allowed && revision ? others[0] : undefined,
     compare: allowed && choices.length >= 2 ? choices : undefined,
     revision,
   }
@@ -197,7 +195,7 @@ export function Resume({
   if (!dispatch?.planner && !dispatch?.direct) return null
   const follow = dispatch.direct?.kind === 'follow'
   if (
-    (task.single && !follow) ||
+    (task.single && !follow && !dispatch.direct?.reviewerKey) ||
     (task.direct?.source && directKey(task.direct) !== directKey(dispatch.direct))
   )
     return null
@@ -206,7 +204,8 @@ export function Resume({
   )
   if (!failed.length) return null
   const onlyReview =
-    dispatch.direct?.kind === 'pair' && failed.every((r) => r.dispatch?.index === 1)
+    !!dispatch.direct?.reviewerKey ||
+    (dispatch.direct?.kind === 'pair' && failed.every((r) => r.dispatch?.index === 1))
   const conflict = failed.some((r) => r.conflicts?.length)
   const options = dispatch.direct
     ? []

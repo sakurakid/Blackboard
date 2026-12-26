@@ -1,5 +1,11 @@
 import { sender } from '../partner'
-import { directJobs, directKey, matchesAnswer, matchesComparison } from '../direct'
+import {
+  directJobs,
+  directKey,
+  matchesAnswer,
+  matchesComparison,
+  reviewRevision,
+} from '../direct'
 import { preserveWriters, reviewOptions } from '../reviewers'
 import {
   checkWriter,
@@ -96,7 +102,17 @@ export function checkDirect(
   if (target.kind === 'partner') return engine.confirmedPartner(t, target)
   const recipients = target.providers
   const follow = target.kind === 'follow'
-  if (t.single && !(follow && recipients.length === 1 && recipients[0] === t.provider))
+  const quick = target.kind === 'review' && !!target.reviewerKey
+  if (
+    quick &&
+    (recipients[0] !== t.provider ||
+      target.reviewerKey !== recipientRevision(engine, t, recipients))
+  )
+    throw Error('审查型号或账号已变化，请重新选择')
+  if (
+    t.single &&
+    !((follow || quick) && recipients.length === 1 && recipients[0] === t.provider)
+  )
     throw Error('当前仅使用一个模型，请先恢复自动协作')
   if (
     (follow || target.source) &&
@@ -156,6 +172,8 @@ export function prepareTurn(
       detail,
       previous.filter((r) => r.state === '已完成').map((r) => r.provider),
     )
+  if (direct?.kind === 'review' && direct.revision !== reviewRevision(t, detail))
+    throw Error('待审查的改动已变化，请核对后重新发送')
   const message = plan?.message ?? turnMessage(t.draft, direct)
   const request = (direct?.kind === 'review' ? '本次审阅要求\n' : '用户原始请求\n') + message
   const attachments = (retry ? previous[0]?.attachments : t.attachments)?.slice() || []
@@ -247,7 +265,7 @@ export function prepareTurn(
       : base
     if (
       (!plan?.planner?.id && !plan?.direct) ||
-      (single && direct?.kind !== 'follow') ||
+      (single && direct?.kind !== 'follow' && !direct?.reviewerKey) ||
       writing !== !!previous[0].native ||
       attachmentKey !== previous[0].attachmentKey ||
       !previous.some((r) => r.state === '失败' || r.state === '已中断') ||
@@ -538,7 +556,8 @@ export function prepareTurn(
           .filter(Boolean)
           .join('\n\n')
       const r = create(job.provider, job.instruction, context)
-      if (partner || direct?.kind === 'follow') r.solo = single
+      if (partner || direct?.kind === 'follow' || direct?.reviewerKey) r.solo = single
+      if (direct?.kind === 'review') r.reviewedVersion = detail.version
       if (pair && index === 1) {
         r.reviewedVersion = review?.version
         r.retryContext = review?.key
@@ -764,8 +783,8 @@ export function prepareTurn(
     if (!active.size) {
       engine.stops.delete(t.id)
       if (!retry && !checking && (failed || stopped) && !t.draft && !t.attachments?.length) {
-        if (direct) t.direct = direct
-        t.draft = message
+        if (direct && !direct.reviewerKey) t.direct = direct
+        t.draft = direct?.defaultReview ? '' : message
         t.attachments = attachments.slice()
         t.single = single
       }

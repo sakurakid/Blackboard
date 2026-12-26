@@ -392,7 +392,8 @@ ipcMain.handle('desk', async (e, c: Command) => {
   if (['add', 'pin', 'quit', 'location'].includes(c.action))
     throw Error('操作只能从系统选择器发起')
   const result = await call(c)
-  if (['apply', 'discard', 'stop', 'send', 'retry', 'undo'].includes(c.action)) refreshPanels()
+  if (['apply', 'discard', 'stop', 'send', 'review', 'retry', 'undo'].includes(c.action))
+    refreshPanels()
   return result
 })
 if (!app.requestSingleInstanceLock()) app.quit()

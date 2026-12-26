@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('desk', {
     ipcRenderer.invoke('desk', { action: 'runContext', id, step }),
   inspect: () => ipcRenderer.invoke('desk', { action: 'inspect' }),
   image: (value: string) => ipcRenderer.invoke('desk', { action: 'image', value }),
+  previewReview: (id: string, directKey: string) =>
+    ipcRenderer.invoke('desk', { action: 'previewReview', id, directKey }),
   savedText: (id?: string) => ipcRenderer.invoke('desk', { action: 'savedText', id }),
   pendingText: () => ipcRenderer.invoke('desk', { action: 'pendingText' }),
   invoke: (c: Command) => ipcRenderer.invoke('desk', c),

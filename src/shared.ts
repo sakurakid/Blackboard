@@ -109,6 +109,8 @@ export type Step = {
 export type Recovery = { from: string; files: string[] }
 export type AnswerSource = { id: string; provider: Provider; revision: string }
 export type Direct = {
+  reviewerKey?: string
+  defaultReview?: true
   held?: { message: boolean; images: string[] }
   source?: AnswerSource
   kind: 'compare' | 'review' | 'synthesis' | 'partner' | 'pair' | 'follow'
@@ -305,7 +307,9 @@ export type Detail = {
   warning: string
   dirty: boolean
 }
+export type ReviewPreview = Pick<Detail, 'context' | 'reviewBasis'>
 export type Snapshot = State & {
+  reviewKey?: string
   detail?: Detail
   refreshing?: boolean
   refreshingProviders?: Provider[]
@@ -351,6 +355,7 @@ declare global {
       runContext: (task: string, step: string) => Promise<string>
       inspect: () => Promise<RunView>
       image: (key: string) => Promise<string>
+      previewReview: (id: string, key: string) => Promise<ReviewPreview>
       savedText: (id?: string) => Promise<OfflineText | undefined>
       pendingText: () => Promise<string>
       invoke: (c: Command) => Promise<Snapshot | null>

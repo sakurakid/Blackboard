@@ -234,7 +234,8 @@ async function run() {
     await p.reload()
     await p.locator('.filetitle').waitFor()
     const projectChecks = [
-      '.primary',
+      '.commit-work',
+      '.send-review',
       '.intro p',
       '.file.active',
       '.task.active',
@@ -246,7 +247,7 @@ async function run() {
     await check('workspace', ...projectChecks)
     await require('./panels-win.cjs').verifyPanels(p, check, resize, state)
     await resize(860, 600)
-    await check('workspace-small', '.task.active', '.access-select', '.primary')
+    await check('workspace-small', '.task.active', '.access-select', '.commit-work', '.send-review')
     const side = p.locator('.side')
     await side.waitFor({ state: 'detached' })
     await resize(1380, 880)

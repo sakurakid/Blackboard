@@ -60,7 +60,9 @@ export function PreviewImage({ src: key, name }: { src: string; name: string }) 
 function Question({ run }: { run: Run }) {
   const [expanded, expand] = useState(false)
   const source = run.dispatch?.direct?.source
-  const text = run.dispatch?.message || run.prompt
+  const automatic = run.dispatch?.direct?.defaultReview
+  if (automatic && !run.attachments?.length) return null
+  const text = automatic ? '' : run.dispatch?.message || run.prompt
   const long = text.length > 270 || text.split('\n').length > 6
   return (
     <div className="question">
@@ -76,7 +78,7 @@ function Question({ run }: { run: Run }) {
           ))}
         </div>
       ) : null}
-      <div className={long && !expanded ? 'excerpt' : ''}>{text}</div>
+      {text && <div className={long && !expanded ? 'excerpt' : ''}>{text}</div>}
       {long && (
         <button className="unfold" onClick={() => expand(!expanded)}>
           {expanded ? '收起' : '展开全文'}
@@ -99,6 +101,13 @@ function Time({ since }: { since: number }) {
     </small>
   ) : null
 }
+function displaySender(run: Run) {
+  return run.dispatch?.direct?.reviewerKey &&
+    run.provider === 'google' &&
+    run.modelId?.startsWith('gemini-')
+    ? run.model
+    : sender(run)
+}
 function Working({ runs }: { runs: Run[] }) {
   const active = runs.filter((x) => x.state === '执行中' && !x.preview)
   if (active.some((r) => r.native))
@@ -117,7 +126,7 @@ function Working({ runs }: { runs: Run[] }) {
               title={action + '\n在子窗口查看操作记录'}
             >
               <Logo p={r.provider} />
-              {sender(r)}
+              {displaySender(r)}
               <span className="sheen ellipsis">{action}</span>
               <Time since={r.startedAt || Date.now()} />
               <ExternalLink />
@@ -132,13 +141,15 @@ function Working({ runs }: { runs: Run[] }) {
   const done = runs.filter((r) => r.state === '已完成').length
   const title = first.planning
     ? '正在理解需求'
-    : active.length > 1
-      ? '并行处理'
-      : plan?.steps[plan.index].after?.length
-        ? '接力处理'
-        : first.mode === '修改'
-          ? '正在准备改动'
-          : '正在回复'
+    : plan?.direct?.kind === 'review'
+      ? '正在只读审查'
+      : active.length > 1
+        ? '并行处理'
+        : plan?.steps[plan.index].after?.length
+          ? '接力处理'
+          : first.mode === '修改'
+            ? '正在准备改动'
+            : '正在回复'
   return (
     <button
       className="working row"
@@ -152,7 +163,7 @@ function Working({ runs }: { runs: Run[] }) {
         ))}
       </span>
       <span className="sheen">
-        {[...new Set(active.map((r) => sender(r)))].join('、')} {title}
+        {[...new Set(active.map(displaySender))].join('、')} {title}
       </span>
       {plan && (
         <small>
@@ -232,6 +243,25 @@ function FollowAnswer({ run }: { run: Run }) {
 const needsNavigation = (r: Run) =>
   r.answer.length >= 720 || r.answer.split('\n', 13).length === 13
 
+const CurrentVersion = React.createContext<string | undefined>(undefined)
+function ReviewBadge({ run, show }: { run: Run; show: (id: string) => void }) {
+  const version = React.useContext(CurrentVersion)
+  const stale = !!run.reviewedVersion && !!version && run.reviewedVersion !== version
+  return (
+    <button
+      className={'review-badge role ' + (stale ? 'review-wait' : 'pair-role')}
+      title={'查看审查要求和资料 · ' + run.model}
+      onClick={() => show(run.id)}
+    >
+      {stale
+        ? '审查针对旧版'
+        : !version || !run.reviewedVersion
+          ? '审查 · 版本未确认'
+          : '只读审查'}
+    </button>
+  )
+}
+
 function Answer({
   run,
   show,
@@ -265,7 +295,10 @@ function Answer({
     <section className="message" id={'run-' + run.id}>
       <div className="by row">
         <Logo p={run.provider} />
-        <b>{sender(run)}</b>
+        <b className="ellipsis" title={run.model}>
+          {displaySender(run)}
+        </b>
+        {run.dispatch?.direct?.kind === 'review' && <ReviewBadge run={run} show={show} />}
         {run.dispatch?.direct?.kind === 'pair' && (
           <span className="role pair-role">
             {run.dispatch.index === 1 ? '只读复核' : '执行'}
@@ -504,6 +537,7 @@ const MemoTurn = React.memo(
 
 export function Turns({
   task,
+  reviewVersion,
   show,
   receipt,
   pin,
@@ -512,6 +546,7 @@ export function Turns({
   busy,
 }: {
   task: Task
+  reviewVersion?: string
   show: (id: string) => void
   receipt: React.ReactNode
   pin?: Pin
@@ -550,21 +585,23 @@ export function Turns({
   }, [task.runs])
   const anchor = receipt && commitAnchor(task)
   return (
-    <PinAction.Provider value={pin ? pinCurrent : undefined}>
-      <AnswerChoices.Provider value={choices}>
-        {(!anchor || anchor === 'initial') && receipt}
-        {groups.map((g) => (
-          <React.Fragment key={g[0].dispatch?.planner?.id || g[0].dispatch?.id || g[0].id}>
-            <MemoTurn runs={g} show={show} />
-            {task.restored && (g[0].dispatch?.id || g[0].id) === task.restored.group && (
-              <small className="restored" title={task.restored.files.join('\n')}>
-                已撤回本轮 {task.restored.files.length} 个文件的改动
-              </small>
-            )}
-            {g.some((r) => r.id === anchor) && receipt}
-          </React.Fragment>
-        ))}
-      </AnswerChoices.Provider>
-    </PinAction.Provider>
+    <CurrentVersion.Provider value={reviewVersion}>
+      <PinAction.Provider value={pin ? pinCurrent : undefined}>
+        <AnswerChoices.Provider value={choices}>
+          {(!anchor || anchor === 'initial') && receipt}
+          {groups.map((g) => (
+            <React.Fragment key={g[0].dispatch?.planner?.id || g[0].dispatch?.id || g[0].id}>
+              <MemoTurn runs={g} show={show} />
+              {task.restored && (g[0].dispatch?.id || g[0].id) === task.restored.group && (
+                <small className="restored" title={task.restored.files.join('\n')}>
+                  已撤回本轮 {task.restored.files.length} 个文件的改动
+                </small>
+              )}
+              {g.some((r) => r.id === anchor) && receipt}
+            </React.Fragment>
+          ))}
+        </AnswerChoices.Provider>
+      </PinAction.Provider>
+    </CurrentVersion.Provider>
   )
 }

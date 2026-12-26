@@ -214,7 +214,8 @@ export class Engine {
           t.draft = r.dispatch?.message || r.prompt
           t.attachments = r.attachments?.slice()
           t.single = !!r.solo
-          if (r.dispatch?.direct) t.direct = r.dispatch.direct
+          if (r.dispatch?.direct && !r.dispatch.direct.reviewerKey) t.direct = r.dispatch.direct
+          if (r.dispatch?.direct?.defaultReview) t.draft = ''
         }
         activity(t, r.error)
         this.record(t, r)
@@ -701,6 +702,7 @@ export class Engine {
     }
     if (t && !live && detail && !detail.warning && !detail.customLog)
       snapshot.runRevision = this.history.savedRuns(t)
+    if (t && !live && detail) snapshot.reviewKey = this.quickReview(t, detail)?.key
     if (this.saveIssue) snapshot.saveIssue = this.saveIssue
     if (
       !unavailable &&
@@ -852,17 +854,58 @@ export class Engine {
     activity(t, (checkout ? '检出已有分支 · ' : '创建独立工作树 · ') + t.branch)
     this.save()
   }
+  // One click names exactly the current model. A different account, changed
+  // files, replaced attachments or another task require a fresh click.
+  private quickReview(t: Task, d?: Detail) {
+    const revision = reviewRevision(t, d)
+    if (!revision || t.direct || t.proposal || t.access === 'write') return
+    const providers = [t.provider]
+    const target: Direct = {
+      kind: 'review',
+      providers,
+      revision,
+      reviewerKey: recipientRevision(this, t, providers),
+    }
+    const key = hash(
+      JSON.stringify([t.id, directKey(target), t.single, t.attachments?.map((x) => x.src)]),
+    )
+    return { target, key }
+  }
+
+  // Requested only when expanding the optional review material in Context.
+  // No composer mutation, file writes, planner, or alternate recipient.
+  previewReview(id?: string, key?: string) {
+    const task = this.db.tasks.find((t) => t.id === id && id === this.db.current)
+    if (!task || this.stops.has(task.id)) throw Error('请回到当前任务后再查看')
+    const direct: Direct = { kind: 'review', providers: [task.provider] }
+    const detail = this.detail({ ...task, direct })
+    const choice = this.quickReview(task, detail)
+    if (!choice || choice.key !== key) throw Error('改动或模型已变化，请刷新后重试')
+    checkDirect(this, task, choice.target, detail)
+    return { context: detail.context, reviewBasis: detail.reviewBasis }
+  }
+
   private send(
     t: Task,
     expected?: string,
-    retry?: string,
-    route?: { provider: Provider; step: string },
+    {
+      retry,
+      route,
+      reviewKey,
+    }: {
+      retry?: string
+      route?: { provider: Provider; step: string }
+      reviewKey?: string
+    } = {},
   ) {
     const target: LogTarget = { file: path.join(this.board(t), 'thread-log.md') }
     const d = this.detail(t, undefined, target)
     if (d.warning) throw Error(d.warning)
     if (!expected || expected !== hash(d.context)) throw Error('上下文已变化，请刷新后重新发送')
-    const direct = retry ? t.runs.at(-1)?.dispatch?.direct : t.direct
+    const quick = reviewKey !== undefined ? this.quickReview(t, d) : undefined
+    if (reviewKey !== undefined && (!quick || reviewKey !== quick.key))
+      throw Error('改动、型号或账号已变化，请核对后重新发送审查')
+    const direct = retry ? t.runs.at(-1)?.dispatch?.direct : (quick?.target ?? t.direct)
     if (retry && t.direct?.source && directKey(t.direct) !== directKey(direct))
       throw Error('已选中另一条回答或接收者。请先取消本轮选择。')
     if (retry && (direct?.kind === 'partner' || t.direct?.kind === 'partner'))
@@ -914,6 +957,10 @@ export class Engine {
             r.dispatch?.id === retry ? { ...r, dispatch: { ...r.dispatch } } : r,
           )
         : t.runs.slice()
+      if (quick) {
+        if (!t.draft.trim()) quick.target.defaultReview = true
+        t.direct = quick.target
+      }
       if (t.untitled && !retry) {
         if (direct) checkDirect(this, t, direct, d)
         t.title = firstTitle(t.draft, direct)
@@ -1612,7 +1659,14 @@ export class Engine {
           case 'retry':
             if (!v || t.runs.at(-1)?.dispatch?.id !== v) throw Error('记录已变化，无法继续')
             if (!!provider !== !!step) throw Error('请选择要改派的步骤和模型')
-            return this.send(t, version, v, provider && step ? { provider, step } : undefined)
+            return this.send(t, version, {
+              retry: v,
+              route: provider && step ? { provider, step } : undefined,
+            })
+          case 'review':
+            if (t.id !== db.current || !expectedDirect || t.direct || v !== t.draft)
+              throw Error('任务、草稿或接收者已变化，请核对后重新发送审查')
+            return this.send(t, version, { reviewKey: expectedDirect })
           case 'send':
             if (expectedDirect !== directKey(t.direct))
               throw Error('接收模型已变化，请核对后重新发送')

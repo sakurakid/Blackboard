@@ -73,6 +73,10 @@ port.on('message', async ({ data: { key, c, visibility } }) => {
       })
       return
     }
+    if (c.action === 'previewReview') {
+      port.postMessage({ key, value: engine.previewReview(c.id, c.directKey) })
+      return
+    }
     if (c.action === 'inspect') {
       port.postMessage({ key, value: engine.inspect(c.id) })
       return

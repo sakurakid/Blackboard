@@ -193,6 +193,8 @@ export function Picker({
   pending,
   settings,
   canChoose,
+  canReview,
+  reviewers,
 }: {
   db: Snapshot
   act: Act
@@ -202,9 +204,11 @@ export function Picker({
   pending: boolean
   settings: (provider?: Provider) => void
   canChoose: boolean
+  canReview?: boolean
+  reviewers?: Provider[]
 }) {
   const t = db.tasks.find((t) => t.id === db.current)
-  const [p, setP] = useState<Provider>(t?.provider || 'codex')
+  const [p, setP] = useState<Provider>(reviewers?.[0] || t?.provider || 'codex')
   const [page, setPage] = useState(kind)
   const [filter, search] = useState('')
   const [alias, name] = useState('')
@@ -250,6 +254,9 @@ export function Picker({
   const rows =
     page === 'model' && !previewExpired
       ? modelChoices(db, p, q, catalog(p))
+          .filter(
+            (row) => !reviewers || (!row.model.partner && reviewers.includes(row.provider)),
+          )
           .filter(
             (row) =>
               !preview ||
@@ -421,7 +428,7 @@ export function Picker({
             autoFocus
             aria-label={preview ? '已定位型号' : '搜索模型'}
             readOnly={!!preview}
-            placeholder="搜索模型…"
+            placeholder={reviewers ? '选择审查模型 · 选中不发送' : '搜索模型…'}
             value={filter}
             role={q ? 'combobox' : 'searchbox'}
             aria-expanded={q ? true : undefined}
@@ -467,7 +474,7 @@ export function Picker({
         <div className="row columns">
           {!q && (
             <div className="rail-list">
-              {providers.map((k) => (
+              {(reviewers ?? providers).map((k) => (
                 <button
                   className={p === k ? 'active' : ''}
                   key={k}
@@ -486,22 +493,24 @@ export function Picker({
                   </small>
                 </button>
               ))}
-              <div className="collaboration-choice" role="group" aria-label="本轮协作">
-                {[false, true].map((single) => (
-                  <button
-                    key={String(single)}
-                    aria-pressed={!!t.single === single}
-                    title={single ? '此任务仅使用当前模型' : '当前模型按需调度其他模型'}
-                    onClick={() =>
-                      act({ action: 'single', id: t.id, value: single ? 'yes' : 'no' })
-                    }
-                  >
-                    {single ? <UserRound /> : <UsersRound />}
-                    <span className="grow">{single ? '仅当前模型' : '自动协作'}</span>
-                    {!!t.single === single && <Check />}
-                  </button>
-                ))}
-              </div>
+              {!reviewers && (
+                <div className="collaboration-choice" role="group" aria-label="本轮协作">
+                  {[false, true].map((single) => (
+                    <button
+                      key={String(single)}
+                      aria-pressed={!!t.single === single}
+                      title={single ? '此任务仅使用当前模型' : '当前模型按需调度其他模型'}
+                      onClick={() =>
+                        act({ action: 'single', id: t.id, value: single ? 'yes' : 'no' })
+                      }
+                    >
+                      {single ? <UserRound /> : <UsersRound />}
+                      <span className="grow">{single ? '仅当前模型' : '自动协作'}</span>
+                      {!!t.single === single && <Check />}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           <div
@@ -777,6 +786,7 @@ export function Picker({
   if (page === 'context')
     return (
       <NextContext
+        canReview={canReview}
         key={t.id}
         db={db}
         t={t}

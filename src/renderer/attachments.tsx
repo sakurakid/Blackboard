@@ -1,8 +1,8 @@
 import { compareLabel } from '../direct'
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { FileText, ImagePlus, Plus, FileSearch, MessagesSquare, UserCheck } from 'lucide-react'
-import { names, type Provider } from '../shared'
+import { FileText, ImagePlus, Plus, MessagesSquare, UserCheck } from 'lucide-react'
+import { type Provider } from '../shared'
 import { Floating, type Act } from './pickers'
 import './attachments.css'
 
@@ -58,10 +58,8 @@ export function useImages(
   shortcuts?: {
     discussion?: boolean
     assign?: () => void
-    review?: Provider
-    reviewWait?: string
     compare?: Provider[]
-    choose: (reviewer?: Provider) => void
+    choose: () => void
   },
 ) {
   const file = useRef<HTMLInputElement>(null)
@@ -135,9 +133,9 @@ export function useImages(
     if (text) void act({ action: 'reference', id })
     else file.current?.click()
   }
-  function prepare(reviewer?: Provider) {
+  function prepare() {
     close()
-    shortcuts?.choose(reviewer)
+    shortcuts?.choose()
   }
   const button = (
     <>
@@ -196,44 +194,28 @@ export function useImages(
                 <ImagePlus />
                 添加图片<kbd aria-hidden="true">{pasteShortcut}</kbd>
               </button>
-              {shortcuts &&
-                !disabledForText &&
-                (shortcuts.assign ||
-                  shortcuts.review ||
-                  shortcuts.compare ||
-                  shortcuts.reviewWait) && (
-                  <>
-                    <small>本轮协作 · 确认后发送</small>
-                    {shortcuts.assign && (
-                      <button
-                        onClick={() => {
-                          close()
-                          shortcuts.assign?.()
-                        }}
-                      >
-                        <UserCheck />
-                        指定执行和复核
-                      </button>
-                    )}
-                    {shortcuts.review && (
-                      <button onClick={() => prepare(shortcuts.review)}>
-                        <FileSearch />请 {names[shortcuts.review]} 审阅改动
-                      </button>
-                    )}
-                    {shortcuts.reviewWait && (
-                      <div className="review-unavailable">
-                        <span>待独立复核</span>
-                        <div>{shortcuts.reviewWait}，暂无其他可用模型。</div>
-                      </div>
-                    )}
-                    {shortcuts.compare && (
-                      <button onClick={() => prepare()}>
-                        <MessagesSquare />
-                        {compareLabel(shortcuts.compare.length)}
-                      </button>
-                    )}
-                  </>
-                )}
+              {shortcuts && !disabledForText && (shortcuts.assign || shortcuts.compare) && (
+                <>
+                  <small>本轮协作 · 确认后发送</small>
+                  {shortcuts.assign && (
+                    <button
+                      onClick={() => {
+                        close()
+                        shortcuts.assign?.()
+                      }}
+                    >
+                      <UserCheck />
+                      指定执行和复核
+                    </button>
+                  )}
+                  {shortcuts.compare && (
+                    <button onClick={prepare}>
+                      <MessagesSquare />
+                      {compareLabel(shortcuts.compare.length)}
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           </Floating>,
           document.body,

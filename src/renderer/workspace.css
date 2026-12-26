@@ -1072,6 +1072,27 @@ main header > .header-changes {
   margin-left: 4px;
   color: var(--dim);
 }
+.box .tools .send-review,
+.box .tools .review-wait {
+  flex: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--blue);
+  margin-right: 4px;
+}
+.box .tools .primary-review { background: var(--blue-tint); }
+.by .review-badge.role { padding: 2px 5px; font-size: 12px; flex: none; }
+.by .review-badge:hover { color:var(--blue); }
+.box .tools .send-review:hover:not(:disabled) {
+  background: var(--blue-tint);
+}
+.box .tools .pick-reviewer,
+.box .tools .review-wait {
+  color: var(--soft);
+}
+.box .tools .model {
+  min-width: 0;
+}
 .review-wait {
   white-space: nowrap;
   color: var(--gold);

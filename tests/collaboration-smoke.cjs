@@ -163,15 +163,38 @@ if(input==='实现账单导出'){
     await page.locator('.tab').getByText('导出金额边界').waitFor()
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(860, 600))
     await box.fill('只看金额边界')
-    await page.getByTitle('添加附件').click()
-    await page.locator('.attachment-menu').getByText('请 Claude 审阅改动').click()
-    await page.locator('.direct-recipients').getByText('Claude').waitFor()
+    const change = page.getByRole('button', { name: '换人审查', exact: true })
+    await change.waitFor()
+    assert.match(await change.getAttribute('title'), /Codex 参与写入/)
+    await capture('author')
+    await change.click()
+    await page
+      .locator('.model-picker .rail-list')
+      .getByText('Claude', { exact: true })
+      .waitFor()
+    assert.equal(
+      await page
+        .locator('.model-picker .rail-list')
+        .getByText('Codex', { exact: true })
+        .count(),
+      0,
+    )
+    await page.locator('.model-picker .model-row:enabled').first().click()
+    const review = page.getByRole('button', { name: '发送审查', exact: true })
+    await review.waitFor()
+    assert.match(await review.getAttribute('title'), /仅发给 Claude/)
     assert.equal(await box.inputValue(), '只看金额边界')
-    assert.match(await page.locator('.review-source').innerText(), /Codex 参与写入/)
+    assert.equal(await page.locator('.direct-recipients').count(), 0)
+    assert(!fs.existsSync(path.join(dir, 'review-input')))
     await capture('choice')
     const final = await invoke('get')
     await page.getByTitle('查看下轮上下文').click()
     const panel = page.locator('.context-panel')
+    await panel.getByText('看审查资料').click()
+    await panel
+      .locator('.context-sources')
+      .getByText(/部分改动缺少原始要求/)
+      .waitFor()
     await panel.getByText('只读审阅', { exact: true }).waitFor()
     assert.doesNotMatch(await panel.innerText(), /独立审阅/)
     assert.match(await panel.innerText(), /部分改动缺少原始要求/)
@@ -185,7 +208,9 @@ if(input==='实现账单导出'){
     await capture('proof')
     await panel.locator('.context-raw summary').click()
     const evidence = await panel.locator('.context-text').textContent()
-    assert.equal(evidence, final.detail.context)
+    assert.notEqual(evidence, final.detail.context)
+    assert.equal(final.tasks[0].provider, 'claude')
+    assert.equal(final.tasks[0].direct, undefined)
     assert.equal(evidence.split('请实现账单导出、补上测试，再检查边界。').length, 2)
     assert.match(evidence, /金额单位需要统一/)
     assert.match(evidence, /项目测试 [^\n]*失败/)
@@ -197,7 +222,7 @@ if(input==='实现账单导出'){
       await page.locator('.box').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
       true,
     )
-    await box.press('Enter')
+    await review.click()
     await page.getByText('审阅结束，金额边界有遗漏。').waitFor()
     const reviewed = (await invoke('get')).tasks[0]
     const raw = fs.readFileSync(path.join(dir, 'review-input'), 'utf8')
@@ -220,11 +245,15 @@ if(input==='实现账单导出'){
     )
     fs.writeFileSync(path.join(original.dir, 'rotation.ts'), fromGit)
     await page.reload()
-    await page.getByTitle('添加附件').click()
-    await page.locator('.attachment-menu').getByText('请 Claude 审阅改动').click()
-    await page.locator('.direct-recipients').getByText('Claude').waitFor()
-    assert.equal(await page.locator('.review-source').innerText(), 'Codex 参与写入')
+    await review.waitFor()
+    assert.match(await review.getAttribute('title'), /Codex 参与写入/)
+    await page.getByText('审查针对旧版').waitFor()
     await page.getByTitle('查看下轮上下文').click()
+    await panel.getByText('看审查资料').click()
+    await panel
+      .locator('.context-sources')
+      .getByText(/未附历史回复/)
+      .waitFor()
     await panel.getByText('独立审阅', { exact: true }).waitFor()
     const complete = await panel.innerText()
     assert.doesNotMatch(complete, /部分改动缺少原始要求/)
@@ -232,7 +261,6 @@ if(input==='实现账单导出'){
     assert.match(complete, /测试已过期/)
     await capture('complete')
     await page.keyboard.press('Escape')
-    await page.getByTitle('取消本轮指定').click()
     await page.locator('.direct-recipients').waitFor({ state: 'hidden' })
     assert.equal((await invoke('get')).tasks[0].runs.length, 4)
     // A later author must not make the original writer eligible to certify the whole result.
@@ -253,35 +281,21 @@ if(input==='实现账单导出'){
       original.id,
     )
     await page.reload()
-    await page.locator('.result .review-wait').waitFor()
+    await page.locator('.tools .review-wait').waitFor()
     const updated = (await invoke('get')).tasks[0]
     assert.deepEqual(updated.runs.at(-1).files, ['说明.md'])
     const priorCalls = fs.readFileSync(path.join(dir, 'calls'), 'utf8')
     const draft = '先核对说明与实际行为'
     await box.fill(draft)
-    await page.getByTitle('添加附件', { exact: true }).click()
-    const reason = page.locator('.review-unavailable')
-    await reason.waitFor()
-    assert.match(await reason.innerText(), /待独立复核/)
-    assert.match(await reason.innerText(), /Codex、Claude 参与写入/)
-    assert.equal(
-      await page
-        .locator('.attachment-menu button')
-        .filter({ hasText: /审阅改动/ })
-        .count(),
-      0,
-    )
-    await reason.evaluate((el) =>
-      Promise.all(
-        el
-          .closest('.float')
-          .getAnimations()
-          .map((a) => a.finished),
-      ),
-    )
+    const reason = page.locator('.tools .review-wait')
+    assert.match(await reason.innerText(), /审查需其他模型/)
+    assert.match(await reason.getAttribute('title'), /Codex、Claude 参与写入/)
+    assert.equal(await page.locator('.send-review').count(), 0)
     await capture('waiting')
+    await reason.click()
+    await page.locator('dialog[open]').waitFor()
     await page.keyboard.press('Escape')
-    await reason.waitFor({ state: 'hidden' })
+    await page.locator('dialog[open]').waitFor({ state: 'hidden' })
     assert.equal(await box.inputValue(), draft)
     assert.equal(fs.readFileSync(path.join(dir, 'calls'), 'utf8'), priorCalls)
     assert(

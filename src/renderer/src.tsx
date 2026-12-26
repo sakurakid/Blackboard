@@ -283,6 +283,7 @@ function App() {
       updates.begin()
       pending.current = c
       setBusyAction(c.action)
+      if (c.action === 'model') setUnsent('')
       if (c.action === 'direct') {
         // Let the user type immediately. A late reply must never steal focus back.
         setUnsent('')
@@ -329,23 +330,19 @@ function App() {
         dismissCompactPanel()
         setRecent((list) => rememberTask(list, snapshot.current))
       }
-      if (
-        currentId.current !== snapshot.current ||
-        ['send', 'sample', 'retry'].includes(c.action)
-      ) {
+      const sent = ['send', 'review', 'retry'].includes(c.action)
+      if (currentId.current !== snapshot.current || sent || c.action === 'sample') {
         setUnsent('')
         currentId.current = snapshot.current
-        if (['send', 'retry'].includes(c.action))
-          setFilter((current) => (current === '待处理' ? current : '全部'))
+        if (sent) setFilter((current) => (current === '待处理' ? current : '全部'))
         else if (['quick', 'talk', 'new', 'sample'].includes(c.action)) setFilter('全部')
         setDraft((old) =>
-          (c.action === 'send' || c.action === 'retry') && old !== draft
+          sent && old !== draft
             ? old
             : snapshot.tasks.find((t) => t.id === snapshot.current)?.draft || '',
         )
         const chosen = snapshot.tasks.find((x) => x.id === snapshot.current)
-        if (c.action !== 'send' && c.action !== 'retry')
-          chooseFile(noteBook.lastFile(snapshot.current))
+        if (!sent) chooseFile(noteBook.lastFile(snapshot.current))
         setSourceView(false)
 
         if (['new', 'quick', 'sample', 'talk', 'select'].includes(c.action)) {
@@ -368,7 +365,8 @@ function App() {
         return
       // A rejected edit may mean the target changed. Refresh before the next attempt.
       if (c.action === 'direct') setUnsent('')
-      if (['mark', 'archive', 'rename', 'select'].includes(c.action)) updates.request()
+      if (['mark', 'archive', 'rename', 'select', 'review'].includes(c.action))
+        updates.request()
       setError((e as Error).message.replace(/^.*?Error: /, '').slice(0, 540))
     } finally {
       if (lock && issued === session.current.generation) {
@@ -559,8 +557,7 @@ function App() {
             : undefined,
     })
   }
-  const chooseDirect = (reviewer?: Provider) =>
-    reviewer ? setRecipients('review', [reviewer]) : setRecipients('compare', options?.compare)
+  const compare = () => setRecipients('compare', options?.compare)
   const pictures = useImages(offline ? undefined : t?.id, act, setError, running, {
     discussion: discussing,
     assign:
@@ -568,9 +565,7 @@ function App() {
         ? () => setRecipients('pair', options.pairs[0])
         : undefined,
     compare: direct ? undefined : options?.compare,
-    review: direct ? undefined : options?.review,
-    reviewWait: options?.noReviewer ? options.attribution : undefined,
-    choose: chooseDirect,
+    choose: compare,
   })
   const proposed = edits(t?.proposal)
   const selected = proposed[editIndex] || proposed[0]
@@ -789,10 +784,15 @@ function App() {
     setFilter('全部')
     requestAnimationFrame(() => input.current?.focus())
   }
-  async function sendMessage() {
+  async function sendMessage(review = false) {
     // A key press can arrive in the same event as the selection, before React
     // commits the busy state. Do not queue a send against either set of recipients.
-    if (pending.current?.action === 'direct' || busyAction === 'direct') {
+    if (
+      pending.current?.action === 'direct' ||
+      busyAction === 'direct' ||
+      pending.current?.action === 'model' ||
+      busyAction === 'model'
+    ) {
       if (
         t &&
         (draft.trim() || t.attachments?.length || pending.current?.value === 'synthesis')
@@ -803,7 +803,9 @@ function App() {
     if (
       !t ||
       !d ||
-      !hasMessage ||
+      (review
+        ? !db?.reviewKey || !!direct || !options?.reviewers.includes(t.provider)
+        : !hasMessage) ||
       db?.saveIssue ||
       running ||
       busy ||
@@ -817,11 +819,11 @@ function App() {
       return
     if (
       await act({
-        action: 'send',
+        action: review ? 'review' : 'send',
         id: t.id,
         value: draft,
         version: d.contextKey,
-        directKey: directKey(direct),
+        directKey: review ? db?.reviewKey : directKey(direct),
       })
     ) {
       latest()
@@ -1310,31 +1312,12 @@ function App() {
             {files.length} 个文件 {stats}
           </button>
           {openPage}
-          {!running &&
-            !direct &&
-            options?.review &&
-            (!pairResult || staleReview || r?.reviewGap) && (
-              <button
-                onClick={() => chooseDirect(options.review)}
-                title={options.attribution + ' · 请 ' + names[options.review] + ' 只读审阅改动'}
-              >
-                审阅
-              </button>
-            )}
-          {!running && options?.noReviewer && (
-            <small
-              className="review-wait"
-              title={options.attribution + '，暂无其他可用模型。可在普通对话中自查。'}
-            >
-              待独立复核
-            </small>
-          )}
           {testButton}
           {fixTests}
           {t.branch && !testButton && <small>未识别项目测试</small>}
           {t.branch && !needsTest && !running && (
             <button
-              className={pairResult || direct?.kind === 'pair' ? undefined : 'primary'}
+              className="commit-work"
               disabled={busy || files.some((x) => x.kind === '?')}
               onClick={() => {
                 commitVersion.current = d.version
@@ -1389,7 +1372,7 @@ function App() {
           options?.compare
             ? {
                 label: compareLabel(options.compare.length),
-                run: () => chooseDirect(),
+                run: compare,
               }
             : undefined
         }
@@ -1758,6 +1741,7 @@ function App() {
                 )}
                 <Turns
                   task={t}
+                  reviewVersion={d.warning ? undefined : d.version}
                   show={show}
                   pin={running || t.closed ? undefined : pin}
                   answers={
@@ -2104,8 +2088,47 @@ function App() {
                     {unsent === t.id &&
                       (busyAction === 'direct'
                         ? '未发送，正在确认接收者…'
-                        : '未发送，核对后再按 Enter')}
+                        : db.reviewKey
+                          ? '未发送'
+                          : '未发送，核对后再按 Enter')}
                   </span>
+                  {db.reviewKey &&
+                    options &&
+                    !running &&
+                    !direct &&
+                    (options.reviewers.includes(t.provider) ? (
+                      <button
+                        type="button"
+                        className={'send-review' + (!hasMessage ? ' primary-review' : '')}
+                        disabled={busy || !!db.saveIssue || pictures.uploading}
+                        title={`仅发给 ${names[t.provider]} · ${t.model}，只读审查${d.changes.length ? '当前改动' : '本地提交'}（${d.diffCount} 个文件）\n${options.attribution} · ${d.diffSummary}。不附历史回复。可在输入框填写重点。`}
+                        onClick={() => void sendMessage(true)}
+                      >
+                        发送审查
+                      </button>
+                    ) : options.reviewers.length ? (
+                      <button
+                        type="button"
+                        className="send-review pick-reviewer"
+                        disabled={busy}
+                        title={
+                          options.attribution + '。选择其他模型后可只读审查，选中不会发送。'
+                        }
+                        onClick={picker('reviewer')}
+                      >
+                        换人审查
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="review-wait"
+                        disabled={busy}
+                        title={options.attribution + '，暂无其他可用模型。打开设置。'}
+                        onClick={() => show('prefs')}
+                      >
+                        审查需其他模型
+                      </button>
+                    ))}
                   <button
                     className={'send' + (running ? ' stopping' : '')}
                     title={running ? stopLabel : '发送'}
@@ -2600,7 +2623,9 @@ function App() {
               act={act}
               draft={draft}
               pending={['direct', 'model', 'single', 'access', 'account'].includes(busyAction)}
-              kind={pop.kind}
+              kind={pop.kind === 'reviewer' ? 'model' : pop.kind}
+              canReview={!!(db.reviewKey && t && options?.reviewers.includes(t.provider))}
+              reviewers={pop.kind === 'reviewer' ? options?.reviewers : undefined}
               canChoose={!!t && !direct && !running && !busy}
               close={() => {
                 hide()

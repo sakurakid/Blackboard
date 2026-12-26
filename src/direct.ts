@@ -31,6 +31,8 @@ export function matchesAnswer(source: AnswerSource | undefined, d?: Detail) {
 }
 
 export function directKey(target?: Direct) {
+  if (target?.kind === 'review' && target.reviewerKey)
+    return [target.kind, ...target.providers, target.revision, target.reviewerKey].join('/')
   if (target?.source) {
     const { id, provider, revision } = target.source
     return [target.kind, ...target.providers, target.revision, id, provider, revision].join('/')

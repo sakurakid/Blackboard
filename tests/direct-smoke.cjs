@@ -502,9 +502,21 @@ async function exercise(count, pair = false) {
       await p.reload()
       await p.locator('#task-' + sample.current + '.active').waitFor()
       const testTask = sample.tasks.find((x) => x.id === sample.current)
-      const review = p.locator('.attachment-menu button').filter({ hasText: /审阅改动/ })
-      await p.getByTitle('添加附件', { exact: true }).click()
-      await earlyEnter(review, 'filtered')
+      // Reopen a review drafted by versions that used a separate recipient row.
+      const review = p.locator('.tools .send-review')
+      await review.waitFor()
+      await p.evaluate(
+        ({ id, version }) =>
+          window.desk.invoke({
+            action: 'direct',
+            value: 'review',
+            id,
+            recipients: ['codex'],
+            version,
+          }),
+        { id: sample.current, version: sample.detail.version + '/' + (testTask.commit || '') },
+      )
+      await p.reload()
       const reviewer = p.getByLabel('审阅模型')
       await reviewer.waitFor()
       assert.equal(await note.textContent(), '')
@@ -518,7 +530,9 @@ async function exercise(count, pair = false) {
       await checkNote()
       await earlyEnter(p.getByTitle('取消本轮指定'))
       await reviewer.waitFor({ state: 'hidden' })
-      await readyAgain.waitFor()
+      await review.waitFor()
+      await note.filter({ hasText: /^未发送$/ }).waitFor()
+      assert.equal((await state()).tasks.find((x) => x.id === sample.current).runs.length, 0)
       await checkNote()
       assert.equal(await box.inputValue(), testTask.draft)
       await shot('early-cancel')
@@ -527,14 +541,13 @@ async function exercise(count, pair = false) {
       assert((await box.inputValue()).includes('\n'))
       assert.equal(await note.textContent(), '')
       await box.fill('核对下最新的变化')
-      await p.getByTitle('添加附件', { exact: true }).click()
       await review.waitFor()
-      // Make the menu's review revision stale in this disposable example.
+      // A stale one-click review must not fall back to an ordinary send.
       const changed = path.join(testTask.dir, 'rotation.ts')
       assert.match(fs.realpathSync(changed), /[\\/]smoke-\d+-[0-9a-f]+[\\/]/)
       fs.appendFileSync(changed, '\n// changed externally\n')
-      await earlyEnter(review)
-      await p.locator('.error').filter({ hasText: '改动已变化' }).waitFor()
+      await review.click()
+      await p.locator('.error').filter({ hasText: /变化/ }).waitFor()
       assert.equal(await note.textContent(), '')
       assert.equal(await box.inputValue(), '核对下最新的变化')
       assert.equal(await p.locator('.direct-recipients').count(), 0)

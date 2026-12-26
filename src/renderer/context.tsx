@@ -1,6 +1,7 @@
 import React, { useMemo, useRef } from 'react'
 import { ChevronRight, X } from 'lucide-react'
-import { type Snapshot, type Task } from '../shared'
+import type { Direct, Snapshot, Task, ReviewPreview } from '../shared'
+import { reviewRevision } from '../direct'
 import { contextInfo, previewText } from './context-info'
 import { Logo } from './quota'
 import type { Act } from './pickers'
@@ -48,21 +49,76 @@ export function ContextPreview({ text }: { text: string }) {
   )
 }
 
-export function NextContext({
-  db,
-  t,
-  draft,
-  act,
-  close,
-  pending,
-}: {
+type Props = {
+  canReview?: boolean
   db: Snapshot
   t: Task
   draft: string
   act: Act
   close: () => void
   pending: boolean
-}) {
+}
+
+// Switching this preview never changes the draft, the next Enter key or
+// the current model. Only fetch the alternate text while someone reads it.
+export function NextContext(props: Props) {
+  const { t, db, canReview } = props
+  const [review, choose] = React.useState(false)
+  const [result, set] = React.useState<{ key: string; preview?: ReviewPreview }>()
+  const id = t.id
+  const identity = canReview && review ? db.reviewKey : undefined
+  const key = (identity || '') + db.detail?.contextKey
+  React.useEffect(() => {
+    if (!identity) return
+    let current = true
+    void window.desk.previewReview(id, identity).then(
+      (preview) => {
+        if (current) set({ key, preview })
+      },
+      () => {
+        if (current) set({ key })
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [id, identity, key])
+  const toggle = canReview ? () => choose(!review) : undefined
+  if (!identity || !db.detail) return <Materials {...props} toggle={toggle} />
+  const preview = result?.key === key ? result.preview : undefined
+  const direct: Direct = {
+    kind: 'review',
+    providers: [t.provider],
+    revision: reviewRevision(t, db.detail),
+  }
+  const detail = {
+    ...db.detail,
+    hasThread: undefined,
+    ...preview,
+    context: preview?.context || '',
+    warning: preview ? '' : result?.key === key ? '审查资料已变化' : '',
+  }
+  return (
+    <Materials
+      key="review"
+      {...props}
+      toggle={toggle}
+      t={{ ...t, direct }}
+      db={{ ...db, detail }}
+      pending={props.pending || result?.key !== key}
+    />
+  )
+}
+
+function Materials({
+  db,
+  t,
+  draft,
+  act,
+  close,
+  pending,
+  toggle,
+}: Props & { toggle?: () => void }) {
   const info = contextInfo(db, t, draft)
   const initial = useRef(info.route)
   const stale = initial.current !== info.route
@@ -96,6 +152,11 @@ export function NextContext({
     <div className="usage-panel context-panel">
       <div className="row">
         <b className="grow">本轮上下文</b>
+        {toggle && (
+          <button className="context-switch" type="button" onClick={toggle}>
+            {direct ? '看普通发送' : '看审查资料'}
+          </button>
+        )}
         <span className="context-mode">
           {direct
             ? {

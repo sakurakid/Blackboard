@@ -27,6 +27,12 @@
 .context-panel > .row button {
   margin-right: -6px;
 }
+.context-panel > .row .context-switch {
+  color: var(--blue);
+  font-size: 12px;
+  padding-block: 4px;
+  margin-right: 0;
+}
 .context-mode,
 .context-hint,
 .context-place {
