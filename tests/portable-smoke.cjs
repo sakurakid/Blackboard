@@ -65,10 +65,14 @@ async function run(dir, expected, first) {
     console.log('Checking main window')
     const p = await app.firstWindow()
     p.setDefaultTimeout(14000)
-    const info = await app.evaluate(({ app }) => ({
-      version: app.getVersion(),
-      data: app.getPath('userData'),
-    }))
+    const info = await app.evaluate(({ app, Notification }) => {
+      // Keep the real profile and instance lock, but never send a system toast.
+      Notification.isSupported = () => false
+      return {
+        version: app.getVersion(),
+        data: app.getPath('userData'),
+      }
+    })
     assert.equal(info.version, expected)
     assert.equal(info.data, path.join(dir, '.local-data', 'desktop', 'userData'))
     const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))

@@ -1,7 +1,7 @@
 // Exercise a byte-verified Windows build. All model calls use local fixtures.
 const { runWindows } = require('./windows-path-smoke.cjs')
 
-runWindows([
+const scenarios = [
   ['smoke'],
   ['appearance-win', ...(process.argv.includes('--capture') ? ['--capture'] : [])],
   ['discussion-smoke'],
@@ -21,7 +21,16 @@ runWindows([
   ['collaboration-smoke'],
   ['dependencies-smoke'],
   ['performance-win', '1', '--fallback'],
-]).catch((error) => {
+]
+
+const args = process.argv.slice(2)
+const single = args[0] === '--only'
+if (
+  single ? !scenarios.some(([name]) => name === args[1]) : args.some((x) => x !== '--capture')
+)
+  throw Error('Usage: npm run smoke:win -- [--only <scenario> [arguments]] [--capture]')
+
+runWindows(single ? [args.slice(1)] : scenarios).catch((error) => {
   console.error(error)
   process.exitCode = 1
 })

@@ -31,10 +31,23 @@ npm run smoke:win
 
 - `npm test` 在临时仓库中运行测试。测试进程单独使用 [测试 Git 配置](../tests/gitconfig)，避免机器上的换行、身份和签名设置影响结果。正常运行时仍沿用目标项目的 Git 配置。
 - `npm run win` 先执行 TypeScript 检查，再编译主进程、工作进程、预加载脚本和界面，最后生成 `dist/windows/Blackboard.exe` 和所需资源。重新打包前关闭应用，保留 `dist/windows` 内的构建清单。
-- `npm run smoke:win` 在系统临时目录的 `win-suite-*` 下生成副本，应用路径包含中文和空格。需要改用其他磁盘时，将环境变量 `BLACKBOARD_TEST_TMP` 设为已有目录的绝对路径。运行前后分别验证临时程序和交付目录的构建清单及文件内容。所有场景共用一份临时程序，各用独立数据，使用本机模拟 CLI。全部通过后只回收本次创建的目录，若测试失败、目录标记不符或发现链接则保留现场，路径见 `Windows suite evidence`。后续测试不会扫描或清理其他副本。使用 `--capture` 时，截图保存在项目的 `.local-data/ui-*`。可在 PowerShell 中执行 `node -e "require('./tests/windows-path-smoke.cjs').runWindows([['workflow-smoke']])"` 单独复测中文路径与开发流程。
+- `npm run smoke:win` 在系统临时目录的 `win-suite-*` 下生成副本，应用路径包含中文和空格。需要改用其他磁盘时，将环境变量 `BLACKBOARD_TEST_TMP` 设为已有目录的绝对路径。运行前后分别验证临时程序和交付目录的构建清单及文件内容。所有场景共用一份临时程序，各用独立数据，使用本机模拟 CLI。全部通过后只回收本次创建的目录，若测试失败、目录标记不符或发现链接则保留现场，路径见 `Windows suite evidence`。后续测试不会扫描或清理其他副本。使用 `--capture` 时，截图保存在项目的 `.local-data/ui-*`。可在 PowerShell 中执行 `npm run smoke:win -- --only workflow-smoke` 单独复测中文路径与开发流程。
 
 - `npm run zip:win` 只从已构建的 Windows 目录按清单归档，核对文件、解压后的逐文件摘要和 ZIP 摘要。在独立临时目录启动解压后的应用，检查离线模拟讨论、退出保存、重启和重复启动。需要 Windows PowerShell 和 .NET Framework。通过后输出到 `dist`，不覆盖同名产物。程序未经代码签名。
 - 可用 `npm run zip:win -- --upgrade-from .local-data/win-prior` 验证原位置升级。只指定由自己构建且信任的旧版本，脚本会复制并实际运行旧程序。使用前确认该目录确为要验证的版本。
+
+### 在后台验证界面
+
+Windows 上的 `npm run smoke`、`smoke:win`、`zip:win`、`bench:win`、`bench:typing`、`bench:review` 和 `bench:multi` 都经过[测试入口](../tests/windows-desktop.cjs)。需要本机 Windows PowerShell 和允许执行本地脚本的环境。运行时会占用 CPU 和内存。桌面无法创建、继承失败或无法确认输入桌面时，命令会报错退出。直接用 Node 运行单个底层脚本会绕开这层保护。交互式 `npm run dev` 和 `npm start` 仍会在当前桌面显示窗口。
+
+[启动脚本](../tests/windows-desktop.ps1)为每次运行创建单独的 [Win32 桌面](https://learn.microsoft.com/en-us/windows/win32/winstation/desktops)，用 [STARTUPINFO.lpDesktop](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-startupinfow) 指定子进程桌面。先将挂起的测试进程加入独立 [Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)，再恢复进程。运行界面前在子进程核对实际桌面名。退出时关闭 Job，回收本次测试进程树。输出中记录隔离桌面采样数和可见窗口采样数，性能只与相同桌面、缩放和负载条件下的结果比较。
+
+独立桌面不能隔离剪贴板和系统通知。测试在页面里模拟复制粘贴，常规场景使用临时数据和测试模式。ZIP 验收使用解压目录中的真实配置结构，在临时应用里禁用系统通知。生产程序不打包上述脚本。
+
+```powershell
+npm run smoke:win -- --only sidebar-win --150 --capture
+npm run bench:review -- --smoke --files --125
+```
 
 ### 0.7.15 的 Windows x64 验证
 
@@ -70,6 +83,8 @@ npm run smoke:win
 二十组打包版测试均通过。它们不验证真实模型的登录、额度、回答质量或线上权限。macOS 需在对应平台运行 `npm run mac` 验证。
 
 本轮 20 组桌面验证使用系统临时目录，成功后回收此次创建的 567.7 MiB。另用[目录测试](../tests/windows-suite.test.ts)检查自定义中文目录、拒绝相对路径与链接、并行套件隔离和错误现场保留。
+
+另用 Windows PowerShell 5.1 的[独立桌面入口](../tests/windows-desktop.ps1)复跑完整套件和含空格中文目录的 ZIP 升级。分别采样 1,063 和 166 次，其中 988 和 34 次能看到隔离桌面内的窗口，前台匹配均为零。[保护测试](../tests/windows-desktop.test.ts)验证桌面名不一致时终止、拒绝任意脚本与场景名、失败退出码及临时日志回收。
 
 ### 0.7.15 核对本轮上下文
 
@@ -246,7 +261,9 @@ npm run bench:typing -- --scroll --refresh
 [窗口测试](../tests/reading-layout.cjs)在 70 条长列表中读到第 36 条，切到另一任务，把窗口从 1420 × 880 缩到 860 × 600 再切回。旧版按滚动距离恢复，条目距顶部从 6 px 变为 925 px。新版在本机默认、100% 和 125% 缩放下偏移不超过 1 个 CSS 像素。另一段连续长文里指定句子的偏移最多一行。另测关闭光标定位后的退回方式、未读状态、草稿与手动和自动收栏。可用下面的命令复验。
 
 ```powershell
-node -e "require('./tests/windows-path-smoke.cjs').runWindows([['reading-smoke','--100'],['reading-smoke','--scale'],['appearance-win','--scale']])"
+npm run smoke:win -- --only reading-smoke --100
+npm run smoke:win -- --only reading-smoke --scale
+npm run smoke:win -- --only appearance-win --scale
 ```
 
 ### 0.6.2 未加入草稿的行批注
@@ -262,7 +279,7 @@ node -e "require('./tests/windows-path-smoke.cjs').runWindows([['reading-smoke',
 切换两个同名 Git 项目时，从松开 Ctrl 到目标任务高亮、原草稿已恢复且输入框获得焦点的首个动画帧，中位数为 72 ms，范围 69–82 ms。每次启动后连续切换 10 次，共两次独立启动。使用小型本地示例，未涵盖大型仓库或网络盘。
 
 ```powershell
-node -e "require('./tests/windows-path-smoke.cjs').runWindows([['discussion-smoke','--timing']])"
+npm run smoke:win -- --only discussion-smoke --timing
 ```
 
 ### 0.6.0 深色界面与响应
@@ -270,7 +287,8 @@ node -e "require('./tests/windows-path-smoke.cjs').runWindows([['discussion-smok
 执行 `npm run smoke:win -- --capture`，通过后本轮模拟场景的截图保存在独立的 `.local-data/ui-*`。省略参数则不导出。另用以下命令以 100% 和 125% 缩放复测，在 Chromium 强制设备缩放比例，未修改 Windows 系统设置。
 
 ```powershell
-node -e "require('./tests/windows-path-smoke.cjs').runWindows([['appearance-win','--100'],['appearance-win','--scale']])"
+npm run smoke:win -- --only appearance-win --100
+npm run smoke:win -- --only appearance-win --scale
 ```
 
 在普通和 860×600 窗口抽查首页、输入和工作台，确认键盘焦点可见。按 [W3C 文字对比度](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) 对指定的前景与底色检查 4.5 倍下限，并按[目标尺寸](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)对场景中的主要按钮检查 24 CSS 像素下限。取样不包括图标、装饰图案、禁用按钮或全部页面，未做完整的无障碍评估。
@@ -426,7 +444,7 @@ npm run bench:typing -- --scroll --software
 | 首次公式回复，ms | 89（84–95） | 102（90–185） |
 | 表格和公式都加载后，MiB | 337.3（328.2–347.4） | 337.5（328.4–341.2） |
 
-首轮单独测得首屏 437 和 427 ms。五次样本适合比较本机趋势，不能证明冷启动更快或优于其他产品。按需加载会把部分开销移到首次使用。用 `node tests/performance-win.cjs 1 --fallback` 可单独验证排版模块加载失败时仍可阅读原文，重新加载窗口后草稿保留。
+首轮单独测得首屏 437 和 427 ms。五次样本适合比较本机趋势，不能证明冷启动更快或优于其他产品。按需加载会把部分开销移到首次使用。用 `npm run bench:win -- 1 --fallback` 可单独验证排版模块加载失败时仍可阅读原文，重新加载窗口后草稿保留。
 
 ### 0.2.2 多文件任务切换
 
