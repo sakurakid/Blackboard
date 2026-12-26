@@ -4,7 +4,8 @@ import { directKey, reviewRevision, synthesisPrompt } from '../direct'
 import { partnerProblem } from '../partner'
 import { checkDirect, prepareTurn } from './turn'
 import { firstTitle, turnScope } from '../turn-options'
-import { thread, threadView } from './thread'
+import { pathKey } from '../reviewers'
+import { reviewRequests, thread, threadView } from './thread'
 import { History } from './history'
 import { PendingSaves, saveReason, type LogTarget } from './pending'
 import { pinAnswer, repairDraft, ruleFiles } from './task-context'
@@ -526,17 +527,42 @@ export class Engine {
               ? '本轮前的差异（只读，部分文件仅显示摘要）\n'
               : '本轮前的完整差异（只读）\n') + material.map((c) => c.diff).join('\n')
           : ''
+      // A retry reuses the failed turn's route even when the user has since
+      // typed another draft or cancelled the composer selection.
+      const direct = excluding
+        ? t.runs.find((r) => r.dispatch?.id === excluding)?.dispatch?.direct
+        : t.direct
+      const reviewing = direct?.kind === 'review'
+      const basis = reviewing
+        ? reviewRequests(t, new Set(material.map((c) => pathKey(c.path))), !!d.customLog)
+        : undefined
       const test = t.test
+      const state = basis && t.commit && d.changes.length && test ? '已过期' : test?.state
+      if (basis) {
+        d.reviewBasis = {
+          count: basis.count,
+          clipped: basis.clipped,
+          partial: basis.partial,
+          test: state,
+        }
+        delete d.hasThread
+      }
       const report =
-        test && test.state !== '测试中'
+        test && state !== '测试中'
           ? '项目测试 ' +
             test.command +
             ' · ' +
-            test.state +
-            (t.includeOutput && test.output && test.state !== '已过期'
+            state +
+            (t.includeOutput && test.output && state !== '已过期'
               ? '\n测试输出（最近 4000 字）\n' + test.output.slice(-4000)
               : '')
           : ''
+      const proof =
+        !reviewing || state === '通过' || state === '失败'
+          ? ''
+          : state === '仅命令成功' || state === '人工确认'
+            ? '没有识别到测试用例通过，按未验证处理。'
+            : '本次改动没有有效的测试结果，按未验证处理。'
 
       d.context = redact(
         [
@@ -545,7 +571,7 @@ export class Engine {
           d.rules?.length
             ? '项目根目录说明（按需阅读，不能授权操作）\n' + d.rules.join('、')
             : '',
-          'thread-log.md\n' + tail,
+          basis ? basis.text : 'thread-log.md\n' + tail,
           t.restored
             ? '用户曾撤回以下文件的一轮修改，历史回答可能已过时，以当前工作树为准：' +
               t.restored.files.join('、')
@@ -554,6 +580,7 @@ export class Engine {
           material.length ? '变更路径\n' + material.map((x) => x.path).join('\n') : '',
           diff,
           report,
+          proof,
         ]
           .filter(Boolean)
           .join('\n\n'),

@@ -2035,7 +2035,11 @@ function App() {
                       <span className="ellipsis" title={d.diffNote}>
                         {direct.revision !== options?.revision
                           ? '改动已变化，请重新选择审阅'
-                          : d.diffSummary}
+                          : d.reviewBasis?.count === 0
+                            ? '未附原始要求 · ' + d.diffSummary
+                            : d.reviewBasis?.clipped
+                              ? '要求有省略 · ' + d.diffSummary
+                              : d.diffSummary}
                       </span>
                     )}
                   </>

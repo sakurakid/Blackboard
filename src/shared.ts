@@ -276,6 +276,7 @@ export type State = {
   profilesRoot: string
 }
 export type Detail = {
+  reviewBasis?: { count: number; clipped: boolean; partial: boolean; test?: TestResult['state'] }
   comparison?: { revision: string; providers: Provider[]; excerpt: boolean }
   canBorrow?: boolean
   rules?: string[]

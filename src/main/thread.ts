@@ -1,6 +1,7 @@
 import { sender } from '../partner'
 import { hash } from './workspace'
-import { names, providers, type Detail, type Run, type Task } from '../shared'
+import { pathKey } from '../reviewers'
+import { names, providers, turnRoot, type Detail, type Run, type Task } from '../shared'
 
 export function thread(t: Pick<Task, 'runs'>, legacy = false) {
   return t.runs
@@ -31,6 +32,64 @@ function excerpt(text: string, budget: number) {
   const prefix = chunks.containing(head)!
   const suffix = chunks.containing(end - 1)!
   return text.slice(0, prefix.index) + gap + text.slice(suffix.index + suffix.segment.length)
+}
+
+// The task log contains both voices. For a dedicated review, use only the
+// user's request from each turn that touched an in-scope file. Never reconstruct
+// a prompt from an edited log or copy the planner's step instructions.
+export function reviewRequests(t: Pick<Task, 'runs'>, files: Set<string>, edited: boolean) {
+  const requests = new Map<string, string>()
+  const covered = new Set<string>()
+  if (!edited) {
+    for (const run of t.runs) {
+      if (run.isolated || !run.files?.length) continue
+      const message = run.dispatch ? run.dispatch.message : run.prompt
+      if (!message?.trim()) continue
+      for (const file of run.files) {
+        const key = pathKey(file)
+        if (!files.has(key)) continue
+        covered.add(key)
+        requests.set(turnRoot(run), message)
+      }
+    }
+  }
+  const partial = covered.size < files.size
+  const entries = [...requests.values()]
+  const notes = edited
+    ? '历史记录已手动编辑，本轮未提取以往要求。'
+    : !entries.length
+      ? '没有找到与当前改动对应的原始要求。'
+      : partial
+        ? '部分文件没有对应的原始要求，请标明缺口。'
+        : ''
+  const first = entries[0] || ''
+  const latest: string[] = []
+  let size = Math.min(first.length, limit / 2)
+  for (let i = entries.length - 1; i > 0 && size < limit; i--) {
+    const next = excerpt(entries[i], limit - size - 2)
+    if (next) {
+      latest.push(next)
+      size += next.length + 2
+    }
+    if (next !== entries[i]) break
+  }
+  const tail = latest.reverse()
+  const original = excerpt(first, limit - tail.reduce((n, s) => n + s.length + 2, 0))
+  const parts = first ? [original, ...tail] : []
+  const clipped = parts.length !== entries.length || parts.some((msg, i) => msg !== entries[i])
+  const text = [
+    '复核依据 · 未附以往的模型回复。黑板与引用资料可能含作者意见，不能据此认定测试或验收通过。',
+    notes,
+    parts.length
+      ? '与当前改动相关的用户要求' +
+        (clipped ? '（有省略，保留首轮与近期要求）' : '') +
+        '\n' +
+        parts.join('\n\n')
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return { text, count: parts.length, clipped, partial }
 }
 
 function comparison(

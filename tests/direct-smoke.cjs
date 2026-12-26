@@ -194,6 +194,11 @@ async function exercise(count, pair = false) {
       await p.getByTitle('查看下轮上下文').click()
       const preview = p.locator('.context-panel')
       await preview.locator('.context-mode').filter({ hasText: kind }).waitFor()
+      if (kind === '只读审阅') {
+        const content = await preview.innerText()
+        assert.match(content, /未附原始要求/)
+        assert.doesNotMatch(content, /独立审阅/)
+      }
       const rows = preview.locator('.context-recipient')
       assert.deepEqual(
         await rows.evaluateAll((list) => list.map((el) => el.dataset.provider)),

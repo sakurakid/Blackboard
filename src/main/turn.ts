@@ -137,6 +137,7 @@ export function prepareTurn(
       previous.filter((r) => r.state === '已完成').map((r) => r.provider),
     )
   const message = plan?.message ?? turnMessage(t.draft, direct)
+  const request = (direct?.kind === 'review' ? '本次审阅要求\n' : '用户原始请求\n') + message
   const attachments = (retry ? previous[0]?.attachments : t.attachments)?.slice() || []
   const attachmentKey = attachments.length
     ? hash(JSON.stringify(attachments.map((a) => hash(loadImage(engine.root, a.src)))))
@@ -217,8 +218,10 @@ export function prepareTurn(
       !previous.some((r) => r.state === '失败' || r.state === '已中断') ||
       (previous[0].retryContext
         ? previous[0].retryContext !==
-          (previous[0].retryContext.startsWith('tree:') ? workspace?.retryKey(base) : hash(base))
-        : previous[0].context !== [base, '用户原始请求\n' + message].join('\n\n'))
+          (previous[0].retryContext.startsWith('tree:')
+            ? workspace?.retryKey(base)
+            : hash(base))
+        : previous[0].context !== [base, request].join('\n\n'))
     )
       throw Error('权限、附件或工作目录的上下文已变化，请核对后重新发送')
     if (route && direct) throw Error('指定接收者的步骤不能改派')
@@ -475,7 +478,7 @@ export function prepareTurn(
       const recovery = relays.get(job.id) || retried?.recovery
       const context = [
         base,
-        '用户原始请求\n' + message,
+        request,
         ...replies,
         retried?.conflicts?.length
           ? '上次并行改动有冲突。请在先完成的版本上接着处理，保留前序成果。'

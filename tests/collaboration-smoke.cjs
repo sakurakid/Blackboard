@@ -38,7 +38,8 @@ const assert = require('node:assert/strict')
 if(process.argv.includes('--version')){console.log('fixture');process.exit()}
 const fs=require('node:fs')
 const provider=require('node:path').basename(process.argv[1])
-const input=fs.readFileSync(0,'utf8').trim().split('本轮要求\n').at(-1).trim()
+const raw=fs.readFileSync(0,'utf8')
+const input=raw.trim().split('本轮要求\n').at(-1).trim()
 fs.appendFileSync(__dirname+'/calls',provider+' '+input+'\n')
 function reply(text){
  console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))
@@ -46,6 +47,7 @@ function reply(text){
 }
 if(provider==='claude' && input.startsWith('独立审阅当前改动')) {
  if(!process.argv.includes('dontAsk'))process.exit(3)
+ fs.writeFileSync(__dirname+'/review-input',raw)
  console.log(JSON.stringify({type:'result',result:'审阅结束，金额边界有遗漏。'}))
  process.exit(0)
 }
@@ -87,7 +89,11 @@ if(input==='实现账单导出'){
     const screens = path.resolve('.local-data/screens')
     fs.mkdirSync(screens, { recursive: true })
     const capture = (name) =>
-      page.screenshot({ path: path.join(screens, 'review-' + name + '.png'), scale: 'css' })
+      page.screenshot({
+        path: path.join(screens, 'review-' + name + '.png'),
+        scale: 'css',
+        animations: 'disabled',
+      })
     const shot = (name) =>
       page.screenshot({ path: path.join(dir, name + '.png'), scale: 'css' })
     await page.locator('.open-project').waitFor()
@@ -164,6 +170,27 @@ if(input==='实现账单导出'){
     assert.match(await page.locator('.review-source').innerText(), /Codex 参与写入/)
     await capture('choice')
     const final = await invoke('get')
+    await page.getByTitle('查看下轮上下文').click()
+    const panel = page.locator('.context-panel')
+    await panel.getByText('只读审阅', { exact: true }).waitFor()
+    assert.doesNotMatch(await panel.innerText(), /独立审阅/)
+    assert.match(await panel.innerText(), /部分改动缺少原始要求/)
+    assert.equal(await panel.locator('.context-access').innerText(), '只读')
+    const summary = await panel.locator('.context-sources').innerText()
+    assert.match(summary, /1 条原始要求/)
+    assert.match(summary, /测试失败/)
+    assert.match(summary, /未附历史回复/)
+    assert.doesNotMatch(summary, /近期对话/)
+    assert(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    await capture('proof')
+    await panel.locator('.context-raw summary').click()
+    const evidence = await panel.locator('.context-text').textContent()
+    assert.equal(evidence, final.detail.context)
+    assert.equal(evidence.split('请实现账单导出、补上测试，再检查边界。').length, 2)
+    assert.match(evidence, /金额单位需要统一/)
+    assert.match(evidence, /项目测试 [^\n]*失败/)
+    assert.doesNotMatch(evidence, /thread-log\.md|已实现导出。|已新增导出测试。|未验证处理/)
+    await page.keyboard.press('Escape')
     assert.equal(final.tasks[0].runs.length, 3)
     assert.equal(final.tasks[0].branch, original.branch)
     assert.equal(
@@ -173,10 +200,41 @@ if(input==='实现账单导出'){
     await box.press('Enter')
     await page.getByText('审阅结束，金额边界有遗漏。').waitFor()
     const reviewed = (await invoke('get')).tasks[0]
+    const raw = fs.readFileSync(path.join(dir, 'review-input'), 'utf8')
+    assert(raw.includes(evidence))
+    assert.match(raw, /本次审阅要求\n只看金额边界/)
+    assert.doesNotMatch(raw, /thread-log\.md|已实现导出。|已新增导出测试。/)
     assert.equal(reviewed.runs.length, 4)
     assert.equal(reviewed.runs.at(-1).provider, 'claude')
     assert.equal(reviewed.runs.at(-1).mode, '审阅')
     assert.equal(reviewed.direct, undefined)
+    // Remove only the two unassigned edits from this disposable fixture.
+    // All remaining files now have a known writer. Never reuse the stale test.
+    const guide = path.join(original.dir, 'AGENTS.md')
+    assert.equal(fs.readFileSync(guide, 'utf8'), 'never-add-rule-contents-automatically\n')
+    fs.unlinkSync(guide)
+    const fromGit = require('node:child_process').execFileSync(
+      'git',
+      ['show', 'HEAD:rotation.ts'],
+      { cwd: original.dir, windowsHide: true },
+    )
+    fs.writeFileSync(path.join(original.dir, 'rotation.ts'), fromGit)
+    await page.reload()
+    await page.getByTitle('添加附件').click()
+    await page.locator('.attachment-menu').getByText('请 Claude 审阅改动').click()
+    await page.locator('.direct-recipients').getByText('Claude').waitFor()
+    assert.equal(await page.locator('.review-source').innerText(), 'Codex 参与写入')
+    await page.getByTitle('查看下轮上下文').click()
+    await panel.getByText('独立审阅', { exact: true }).waitFor()
+    const complete = await panel.innerText()
+    assert.doesNotMatch(complete, /部分改动缺少原始要求/)
+    assert.match(complete, /1 条原始要求/)
+    assert.match(complete, /测试已过期/)
+    await capture('complete')
+    await page.keyboard.press('Escape')
+    await page.getByTitle('取消本轮指定').click()
+    await page.locator('.direct-recipients').waitFor({ state: 'hidden' })
+    assert.equal((await invoke('get')).tasks[0].runs.length, 4)
     // A later author must not make the original writer eligible to certify the whole result.
     await page.evaluate(
       async ({ id, model }) => {

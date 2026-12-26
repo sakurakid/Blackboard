@@ -86,11 +86,17 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
   ])
   const count = !t.closed && !project?.discussion ? references(t).length : 0
   const images = t.attachments?.length || 0
+  const basis = d?.reviewBasis
+  const testState = basis ? basis.test : t.test?.state
   const sources = [
     !!t.board && '黑板',
     d?.hasThread && '近期对话',
+    basis &&
+      (basis.count
+        ? basis.count + ' 条原始要求' + (basis.clipped ? '（有省略）' : '')
+        : '未附原始要求'),
     !!count && count + ' 个引用文件',
-    !!(t.test && t.test.state !== '测试中') && '测试结果',
+    testState && testState !== '测试中' && (basis ? '测试' + testState : '测试结果'),
     d?.diffSummary === '仅附路径' && '变更路径',
   ].filter(Boolean)
   const place = checkout
@@ -108,6 +114,7 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
     place,
     changed,
     sources,
+    testState,
     images,
     reviewUnknown: review?.unknown,
   }

@@ -10,6 +10,7 @@ import './context.css'
 export function ContextPreview({ text }: { text: string }) {
   const area = useRef<HTMLPreElement>(null)
   const anchors = [
+    ['要求', '复核依据 · '],
     ['引用', '引用文件 '],
     ['差异', '本轮前的'],
     ['测试', '项目测试 '],
@@ -76,6 +77,7 @@ export function NextContext({
   )
   const unavailable = pending || stale || info.invalid
   const { direct } = t
+  const basis = db.detail?.reviewBasis
   const status = pending
     ? '正在更新接收者…'
     : stale
@@ -156,6 +158,16 @@ export function NextContext({
             : '任务标题 · 暂无历史对话'}
           {info.images > 0 && ' · ' + info.images + ' 张图片'}
         </div>
+        {basis && (
+          <div className="context-hint">
+            未附历史回复。
+            {db.detail?.customLog
+              ? '记录已编辑，请在草稿补充要求。'
+              : basis.partial
+                ? '部分改动缺少原始要求，可在草稿补充。'
+                : '引用过往方案时，请补充到草稿或黑板。'}
+          </div>
+        )}
         {!!db.detail?.rules?.length && (
           <div className="context-hint">项目说明 · {db.detail.rules.join('、')}</div>
         )}
@@ -179,7 +191,7 @@ export function NextContext({
                 附带差异 · {count} 个文件
               </label>
             ))}
-          {t.test?.output && t.test.state !== '已过期' && t.test.state !== '测试中' && (
+          {t.test?.output && info.testState !== '已过期' && info.testState !== '测试中' && (
             <label>
               <input
                 type="checkbox"

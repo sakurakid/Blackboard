@@ -13,7 +13,7 @@ function identity(provider: Provider, id?: string): Provider {
 
 // Git uses slash-separated paths and reports renames as delete + add. Keep a
 // conservative boundary for Windows worktrees and case-only renames.
-const pathKey = (name: string) => name.normalize('NFC').toLowerCase()
+export const pathKey = (name: string) => name.normalize('NFC').toLowerCase()
 
 // Retry replaces failed attempts, including stopped and interrupted ones.
 // Keep only their file attribution. Never retain prompts, prior replies or a
