@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createPatch } from 'diff'
+import { batchedPatches } from './diff-batch'
 import { rasterType } from './images'
 import { edits, type Change, type Project, type Task, type Proposal } from '../shared'
 export const hash = (s: string | Buffer) => createHash('sha256').update(s).digest('hex')
@@ -459,17 +460,62 @@ export function revisionDiff(dir: string, base: string, after: string, file: str
   return bounded(git(dir, ...diffArgs, base, after, '--', file))
 }
 
+// Use the same path conventions for both single and grouped diffs. Pathspecs
+// are literal, and no project-defined diff command or text converter can run.
+const worktreeDiff = (dir: string, files: string[]) =>
+  git(
+    dir,
+    '-c',
+    'diff.mnemonicPrefix=false',
+    '-c',
+    'diff.noPrefix=false',
+    ...diffArgs,
+    '--no-relative',
+    '--no-color',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+    'HEAD',
+    '--',
+    ...files,
+  )
+
+function textChange(file: string, kind: Change['kind'], diff: string, digest: string): Change {
+  return {
+    path: file,
+    kind,
+    diff,
+    plus: (diff.match(/^\+(?!\+\+)/gm) || []).length,
+    minus: (diff.match(/^-(?!--)/gm) || []).length,
+    ...(diff === omittedDiff ? { omitted: true as const } : {}),
+    key: hash(JSON.stringify([file, kind, diff, digest])),
+  }
+}
+
+function checkedDiff(diff: string) {
+  if (!diff.trim() || diff.includes('GIT binary patch') || diff.includes('Binary files '))
+    throw Error('请用外部工具检查此文件')
+  return diff
+}
+
 export function changes(t: Task): Change[] {
   const files = paths(t.dir).sort()
   if (files.length > 80) throw Error('变更超过 80 个文件，请在外部工具核对')
   // Resolve all HEAD entries in one process, including when the checkout has many small edits.
   if (!files.length) return []
   const entries = new Map<string, string>()
-  for (const line of git(t.dir, 'ls-tree', '--long', '-z', 'HEAD', '--', ...files).split('\0')) {
-    const tab = line.indexOf('\t')
-    if (tab !== -1) entries.set(line.slice(tab + 1), line)
+  // Bound long Windows command lines even for 80 deeply nested files.
+  const stride = files.join('   ').length > 12000 ? 16 : files.length
+  for (let i = 0; i < files.length; i += stride) {
+    const group = files.slice(i, i + stride)
+    for (const line of git(t.dir, 'ls-tree', '--long', '-z', 'HEAD', '--', ...group).split(
+      '\0',
+    )) {
+      const tab = line.indexOf('\t')
+      if (tab !== -1) entries.set(line.slice(tab + 1), line)
+    }
   }
-  return files.map((file) => {
+  const pending: { path: string; bytes: number; digest: string }[] = []
+  const prepared = files.map((file): Change | undefined => {
     const full = path.join(t.dir, file)
     if (path.isAbsolute(file) || file.split('/').includes('..')) throw Error('异常路径')
     let diff = '',
@@ -487,28 +533,37 @@ export function changes(t: Task): Change[] {
       if (!entry && !current) throw Error('无法确认变更，请在 Git 中查看')
       kind = !entry ? 'A' : current ? 'M' : 'D'
       if ((current?.size || 0) > referenceLimit || Number(old?.[1]) > referenceLimit) {
-        if (entry && git(t.dir, ...diffArgs, '--numstat', 'HEAD', '--', file).startsWith('-\t-'))
+        if (
+          entry &&
+          git(t.dir, ...diffArgs, '--numstat', 'HEAD', '--', file).startsWith('-\t-')
+        )
           throw Error('请用外部工具检查此文件')
         diff = omittedDiff
       } else if (!entry) {
         diff = bounded(createPatch(file, '', current!.text))
+      } else if (current && !/[\x00-\x1f"\\]/.test(file)) {
+        // Only plain, allowed files enter a grouped call. Keep their content
+        // hashes, never their bodies. The map below restores path order.
+        pending.push({ path: file, bytes: current.size + Number(old![1]), digest })
+        return
       } else {
-        diff = bounded(git(t.dir, ...diffArgs, 'HEAD', '--', file))
+        diff = bounded(worktreeDiff(t.dir, [file]))
       }
-      if (!diff.trim() || diff.includes('GIT binary patch') || diff.includes('Binary files '))
-        throw Error('请用外部工具检查此文件')
+      return textChange(file, kind, checkedDiff(diff), digest)
     } catch (e) {
-      kind = '?'
-      diff = (e as Error).message
+      return textChange(file, '?', (e as Error).message, digest)
     }
-    return {
-      path: file,
-      kind,
-      diff,
-      plus: (diff.match(/^\+(?!\+\+)/gm) || []).length,
-      minus: (diff.match(/^-(?!--)/gm) || []).length,
-      ...(diff === omittedDiff ? { omitted: true as const } : {}),
-      key: hash(JSON.stringify([file, kind, diff, digest])),
+  })
+  const patches = batchedPatches(pending, (names) => worktreeDiff(t.dir, names))
+  let index = 0
+  return prepared.map((change) => {
+    if (change) return change
+    const { path: file, digest } = pending[index++]
+    try {
+      const patch = patches.get(file) ?? worktreeDiff(t.dir, [file])
+      return textChange(file, 'M', checkedDiff(bounded(patch)), digest)
+    } catch (e) {
+      return textChange(file, '?', (e as Error).message, digest)
     }
   })
 }
