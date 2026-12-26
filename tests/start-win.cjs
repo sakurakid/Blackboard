@@ -1,6 +1,7 @@
 // Exercise first launch without opening the user's desktop or invoking an online CLI.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const { setTimeout: wait } = require('node:timers/promises')
 const path = require('node:path')
 const { _electron } = require('playwright-core')
 const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
@@ -17,12 +18,22 @@ const fixture = [
   'console.log(JSON.stringify({type:"turn.completed"}))',
 ].join('\n')
 
-async function fresh(verify, missing = false) {
+async function launch(script) {
   const root = path.resolve('.local-data/checks')
   fs.mkdirSync(root, { recursive: true })
   const dir = fs.mkdtempSync(path.join(root, 'start-'))
-  for (const name of ['codex', 'agy', 'claude'])
-    writeCli(dir, name, missing ? 'process.exit(1)' : fixture)
+  for (const name of ['codex', 'agy', 'claude']) writeCli(dir, name, script)
+  const app = await _electron.launch({
+    executablePath: process.env.DESK_APP,
+    args: process.env.DESK_APP ? [] : ['.'],
+    env: desktopEnv(dir),
+    timeout: 25000,
+  })
+  return { dir, app }
+}
+
+async function fresh(verify, missing = false) {
+  const { dir, app } = await launch(missing ? 'process.exit(1)' : fixture)
   const calls = () =>
     fs.existsSync(path.join(dir, 'calls'))
       ? fs
@@ -31,12 +42,6 @@ async function fresh(verify, missing = false) {
           .split('\n')
           .map((line) => JSON.parse(line))
       : []
-  const app = await _electron.launch({
-    executablePath: process.env.DESK_APP,
-    args: process.env.DESK_APP ? [] : ['.'],
-    env: desktopEnv(dir),
-    timeout: 25000,
-  })
   try {
     const p = await app.firstWindow()
     p.setDefaultTimeout(9000)
@@ -226,7 +231,56 @@ async function unavailable({ p, home, state, box, calls }) {
   )
 }
 
+// Hold CLI discovery across a reload. Quit while both pages are still waiting
+// for their first snapshot, then let the worker finish its ordinary shutdown.
+async function closeDuringStartup() {
+  const { dir, app } = await launch(
+    [
+      'const fs = require("node:fs")',
+      'const name = require("node:path").basename(process.argv[1])',
+      'fs.appendFileSync(__dirname+"/"+name+".hits",process.argv.includes("--version")?"v":"!")',
+      'const deadline = Date.now() + 4200',
+      'function check() {',
+      '  if (!fs.existsSync(__dirname+"/release") && Date.now() < deadline) return setTimeout(check, 20)',
+      '  console.log("fixture")',
+      '}',
+      'check()',
+    ].join('\n'),
+  )
+  const release = () => fs.writeFileSync(path.join(dir, 'release'), '')
+  const hits = ['agy', 'claude', 'codex'].map((name) => path.join(dir, name + '.hits'))
+  let closed = false
+  try {
+    const p = await app.firstWindow()
+    const deadline = Date.now() + 3000
+    while (!hits.every((file) => fs.existsSync(file)) && Date.now() < deadline) await wait(20)
+    assert(
+      hits.every((file) => fs.existsSync(file)),
+      'Waiting for version probes',
+    )
+    await p.reload()
+    assert.equal(await p.locator('.welcome textarea').count(), 0)
+    const workers = await app.evaluate(
+      ({ app }) => app.getAppMetrics().filter((x) => x.name === 'Blackboard tasks').length,
+    )
+    assert.equal(workers, 1)
+    const closing = app.waitForEvent('close', { timeout: 9000 })
+    await app.evaluate(({ app }) => app.quit())
+    release()
+    await closing
+    closed = true
+    for (const file of hits) assert.equal(fs.readFileSync(file, 'utf8'), 'v')
+    console.log('Reload and quit during CLI discovery, one worker and one probe per CLI OK')
+  } finally {
+    if (!closed) {
+      release()
+      await app.close().catch(() => {})
+    }
+  }
+}
+
 async function run() {
+  await closeDuringStartup()
   await fresh(send)
   await fresh(choose)
   await fresh(attach)

@@ -51,13 +51,33 @@ async function run() {
   try {
     const p = await app.firstWindow()
     p.setDefaultTimeout(15000)
-    const memory = async () => {
-      await wait(1000)
+    const memory = async (idle = 1000) => {
+      await wait(idle)
       const processes = await app.evaluate(({ app }) =>
         app.getAppMetrics().map((x) => x.memory.privateBytes),
       )
       assert(processes.every((bytes) => bytes > 0))
       return Math.round((processes.reduce((a, b) => a + b, 0) / 1024) * 10) / 10
+    }
+    if (process.argv.includes('--startup')) {
+      await p.waitForFunction(() => {
+        const box = document.querySelector('.welcome textarea')
+        return box && !box.readOnly && !box.disabled && document.activeElement === box
+      })
+      const startupMs = Math.round(performance.now() - t)
+      const db = await p.evaluate(() => window.desk.invoke({ action: 'get' }))
+      assert.equal(db.tasks.length, 0)
+      for (const name of ['codex', 'agy', 'claude']) {
+        const tool = db.tools[name === 'agy' ? 'google' : name]
+        assert.equal(tool.path, path.join(cli, name + '.cmd'))
+        assert.equal(tool.version, 'fixture')
+      }
+      const idleMiB = await memory(850)
+      const workers = await app.evaluate(
+        ({ app }) => app.getAppMetrics().filter((x) => x.name === 'Blackboard tasks').length,
+      )
+      assert.equal(workers, 1)
+      return { startupMs, idleMiB, workers }
     }
     // Chromium omits file:// requests from Resource Timing. Capture later imports
     // via Playwright and include the initial entry even if it ran before attach.

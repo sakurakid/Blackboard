@@ -235,9 +235,20 @@ async function create() {
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   w.webContents.on('will-navigate', (e) => e.preventDefault())
   w.webContents.session.setPermissionRequestHandler((_a, _b, done) => done(false))
-  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL)
-    await w.loadURL(process.env.ELECTRON_RENDERER_URL)
-  else await w.loadFile(page)
+  const loading =
+    !app.isPackaged && process.env.ELECTRON_RENDERER_URL
+      ? w.loadURL(process.env.ELECTRON_RENDERER_URL)
+      : w.loadFile(page)
+  // The first view always requests the engine. Let its normal protected
+  // startup overlap the renderer load. Never restart a disconnected worker.
+  if (!worker && !quitting && !disconnected) {
+    try {
+      startWorker()
+    } catch {
+      // A synchronous fork failure still has the normal first IPC error path.
+    }
+  }
+  await loading
 }
 async function openRun(id: string, rootId: string) {
   const issued = generation
