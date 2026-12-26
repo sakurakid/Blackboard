@@ -33,8 +33,9 @@
   padding-top: 6px;
 }
 .tools {
+  --tool-gap: 4px;
   padding: 2px 10px 9px;
-  gap: 4px;
+  gap: var(--tool-gap);
   container-type: inline-size;
 }
 .tools button:not(.send) {
@@ -174,53 +175,47 @@
 .send-note:not(:empty) + button {
   margin-left: auto;
 }
-/* A review is an explicit alternative to sending the draft. */
+/* Sending a review never changes what Enter does. */
 .tools :is(.send-review, .review-wait) {
   flex: none;
   font-weight: 500;
-  margin-right: 14px;
+  margin-right: calc(16px - var(--tool-gap));
   color: var(--soft);
+}
+.tools button.send-review {
+  padding-inline: 10px;
+  min-height: 30px;
+  border-radius: 18px;
+  background: var(--hover);
 }
 .tools .send-review:not(.pick-reviewer) {
   color: var(--blue);
+  background: var(--blue-tint);
 }
 .tools .send-review svg.lucide {
   width: 16px;
 }
 .tools .send-review:hover:not(:disabled) {
-  background: var(--blue-tint);
-  color: var(--blue);
+  background: #a3c6ff29;
+  color: #d0e2ff;
 }
 
-/* Only join an adjacent summary. Login notices and proposals stand alone. */
+/* The project state stands apart from the draft. Its controls stay in
+   the same order when the side panel opens or the editor gains focus. */
 .result.work-summary {
+  container-type: inline-size;
   border: 0;
   border-radius: 0;
   background: none;
-  max-height: 76px;
-  overflow: auto;
-  margin-bottom: 5px;
-}
-.result.work-summary:has(+ .box) {
-  background: #1a1a1d;
-  border: 1px solid var(--stroke);
-  border-bottom: 0;
-  border-radius: 16px 16px 0 0;
-  margin-bottom: 0;
-  padding-inline: 8px;
-}
-.result.work-summary:has(+ .box:focus-within) {
-  border-color: #666374;
-}
-.result.work-summary + .box {
-  border-top-color: var(--edge);
-  border-radius: 0 0 16px 16px;
+  padding-inline: 4px;
+  margin-bottom: 4px;
 }
 .result.work-summary .delivery {
-  gap: 4px 8px;
+  gap: 4px;
+  flex-wrap: nowrap;
   border: 0;
   padding: 0;
-  min-height: 33px;
+  min-height: 30px;
 }
 .work-summary .delivery button,
 .project-links button {
@@ -228,23 +223,44 @@
   padding: 3px 7px;
   font-size: 12.8px;
 }
+.work-summary .delivery button {
+  gap: 4px;
+  flex: none;
+}
 .work-summary .delivery > button.change-count {
-  flex: 0 0 auto;
-  gap: 7px;
   margin-right: auto;
-  padding-left: 5px;
+  gap: 6px;
 }
-.work-summary .change-count > svg:last-child {
-  width: 13px;
-  color: var(--dim);
+.work-summary .delivery > small {
+  margin-inline: 7px;
+  white-space: nowrap;
 }
-.work-summary .change-count:hover > svg {
-  color: var(--blue);
+.work-summary .delivery > button.test-link {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.test-total {
+  font-variant-numeric: tabular-nums;
 }
 .work-summary .delivery button svg,
 .project-links svg {
   width: 15px;
   height: 15px;
+}
+@container (max-width: 610px) {
+  .work-summary .delivery button,
+  .work-summary .delivery > button.change-count {
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  .work-summary .delivery:has(.page-link) button:not(.change-count) svg:not(.spin) {
+    display: none;
+  }
+}
+@container (max-width: 530px) {
+  .work-summary .delivery:has(.page-link) .stats {
+    display: none;
+  }
 }
 
 @media (max-height: 720px) {
@@ -263,52 +279,72 @@
   .tools {
     padding-block: 1px 8px;
   }
-  .result.work-summary .delivery {
-    min-height: 31px;
-  }
 }
-/* Keep the mode readable. Only shorten the labels when the controls
-   actually compete for space, based on the width of the editor. */
+/* For review, keep the action names and remove redundant icons first. */
 @container (max-width: 635px) {
-  .tools:has(.send-review, .review-wait) .context-size span {
+  .tools:has(.send-review, .review-wait) .context-size svg {
     display: none;
   }
 }
 @container (max-width: 575px) {
   .tools .foot {
-    gap: 3px;
+    gap: 2px;
   }
-  .tools .agency-long,
+  .tools:not(:has(.send-review, .review-wait)) .agency-long,
+  .tools .agency[aria-pressed='false'] .agency-long,
   .permission > svg.lucide:first-child {
     display: none;
   }
-  .tools .agency-short {
+  .tools:not(:has(.send-review, .review-wait)) .agency-short,
+  .tools .agency[aria-pressed='false'] .agency-short {
     display: inline;
   }
+  .tools:has(.send-review, .review-wait) .agency svg,
+  .tools:has(.review-wait) .model svg:last-child {
+    display: none;
+  }
   .permission {
-    margin-inline: 1px;
+    margin-inline: 0;
   }
   .tools button:not(.send) {
-    padding-inline: 5px;
+    padding-inline: 4px;
+  }
+  .tools button.send-review {
+    padding-inline: 7px;
   }
 }
 @container (max-width: 550px) {
   .tools {
-    gap: 2px;
+    --tool-gap: 2px;
   }
   .tools .review-wait {
     font-size: 12px;
   }
-  .tools:has(.review-wait) .agency svg {
+  .tools:has(.send-review, .review-wait) .model-suffix {
     display: none;
   }
 }
 @container (max-width: 515px) {
   .tools button:not(.send) {
-    padding-inline: 4px;
     gap: 4px;
   }
-  .tools .context-size span,
+  .tools button.review-wait {
+    padding-inline: 1px;
+  }
+  .tools button.model {
+    gap: 3px;
+    padding-inline: 3px;
+  }
+  .tools .access-select {
+    padding-right: 17px;
+  }
+  .tools .permission > svg.lucide:last-child {
+    right: 2px;
+  }
+  .tools button.send-review {
+    padding-inline: 6px;
+  }
+  .tools:not(:has(.send-review, .review-wait)) .context-size span,
   .tools .send-review svg.lucide {
     display: none;
   }

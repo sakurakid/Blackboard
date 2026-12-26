@@ -76,6 +76,7 @@ import {
   FolderOpen,
   FolderPlus,
   GitBranch,
+  GitCommitHorizontal,
   GitMerge,
   Layers,
   MessagesSquare,
@@ -84,6 +85,7 @@ import {
   MoreHorizontal,
   PanelLeft,
   PanelRight,
+  PanelRightClose,
   Plus,
   RefreshCw,
   ScanEye,
@@ -668,11 +670,10 @@ function App() {
   const passed = t?.test?.state === '通过'
   const result = mergeInfo(t)
   const integrated = result?.state === '已合并' ? result : undefined
-  const counts = testCounts(t?.test?.output)
   const needsDeps = t?.test?.state === '失败' && !!t.test.missingDependency
   const testCommand = d?.testPlan?.command || t?.test?.command
   const junit = testCommand?.startsWith('JUnit 4 ')
-  const testLabel = needsDeps
+  const testStatus = needsDeps
     ? '未运行 · 缺少依赖'
     : !t?.test
       ? t?.restored?.retest
@@ -686,21 +687,33 @@ function App() {
           ? '需重测'
           : t.test.state === '仅命令成功' || t.test.state === '人工确认'
             ? t.test.state
-            : (junit ? 'JVM 单测' : '测试') + t.test.state + (counts ? ' · ' + counts : '')
+            : (junit ? 'JVM 单测' : '测试') + t.test.state
+  const counts =
+    !needsDeps && (passed || t?.test?.state === '失败') ? testCounts(t?.test?.output) : ''
+  const testLabel = testStatus + (counts ? ' · ' + counts : '')
   const manual = t?.test?.state === '人工确认'
   const needsTest = (d?.testPlan || t?.test) && !passed && !manual
+  const testColor = !t?.test
+    ? 'blue'
+    : t.test.state === '失败'
+      ? 'red'
+      : passed && !unmerged
+        ? 'green'
+        : ''
   const testButton = (t?.test || d?.testPlan) && !t?.proposal && !executing && (
     <button
-      className={
-        'test-link ' +
-        (passed ? (unmerged ? '' : 'green') : t?.test?.state === '失败' ? 'red' : '')
-      }
+      className={'test-link ' + testColor}
       title={unmerged ? '只验证当前工作树，未包含尚未汇入的改动' : testCommand}
       onClick={() => show('test')}
     >
       {testing ? <Loader className="spin" /> : <FlaskConical />}
       {result && '提交前 · '}
-      {unmerged && passed ? '上次测试' + (counts ? ' · ' + counts : '') : testLabel}
+      {unmerged && passed ? '上次测试' : testStatus}
+      {counts && (
+        <span className="test-total ellipsis" title={counts}>
+          · {counts}
+        </span>
+      )}
     </button>
   )
   const fixTests = !needsDeps &&
@@ -1487,21 +1500,34 @@ function App() {
   function controls() {
     if (!t || !d || t.closed || t.commit || executing || t.proposal || !files.length)
       return null
+    const expanded = sideOpen && activeTab === '改动'
     return (
       <div className="result work-summary">
         <div className="row delivery">
           <button
             className="grow change-count"
-            onClick={() => reopenPanel('改动')}
-            title="查看全部改动"
+            aria-expanded={expanded}
+            onClick={expanded ? closePanel : () => reopenPanel('改动')}
+            title={expanded ? '收起改动' : '查看全部改动'}
           >
-            <FileDiff />
-            {files.length} 个文件 {stats} <ChevronRight />
+            {expanded ? (
+              <>
+                <PanelRightClose />
+                收起改动
+              </>
+            ) : (
+              <>
+                <FileDiff />
+                {files.length} 个文件 {stats}
+              </>
+            )}
           </button>
           {openPage}
           {testButton}
           {fixTests}
-          {t.branch && !testButton && <small>未识别项目测试</small>}
+          {t.branch && !testButton && (
+            <small title="未找到支持的测试命令，提交前只做 Git 空白检查">未识别项目测试</small>
+          )}
           {t.branch && !needsTest && !running && (
             <button
               className="commit-work"
@@ -1511,8 +1537,8 @@ function App() {
                 show('deliver')
               }}
             >
+              <GitCommitHorizontal />
               {unmerged ? '仅提交工作树改动' : '提交到分支'}
-              <ArrowRight />
             </button>
           )}
         </div>
@@ -1660,9 +1686,13 @@ function App() {
     >
       <Logo p={choice.provider} />
       <span className="ellipsis" title={names[choice.provider] + ' · ' + choice.model}>
-        {choice.model === '默认模型'
-          ? names[choice.provider] + ' 默认模型'
-          : displayModel({ label: choice.model, id: choice.modelId || '' })}
+        {choice.model === '默认模型' ? (
+          <>
+            {names[choice.provider]} 默认<span className="model-suffix">模型</span>
+          </>
+        ) : (
+          displayModel({ label: choice.model, id: choice.modelId || '' })
+        )}
       </span>
 
       <ChevronDown />
@@ -2535,7 +2565,9 @@ function App() {
                               value={access || 'auto'}
                               onChange={(e) => action('access', e.target.value)}
                             >
-                              <option value="auto">自动 · {automatic ? '可写' : '只读'}</option>
+                              <option value="auto">
+                                {automatic ? '自动·可写' : '自动·只读'}
+                              </option>
                               <option value="read">锁定只读</option>
                               <option value="write" disabled={restricted}>
                                 {suspendedWrite ? '按要求只读' : '本轮可写'}

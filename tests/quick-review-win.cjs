@@ -165,9 +165,9 @@ async function run() {
         ],
         clear:
           stream.bottom <= bar.top &&
-          // One shared edge can differ by a fraction of a CSS layout unit at 125%.
-          Math.round(bar.bottom * devicePixelRatio) ===
-            Math.round(edit.top * devicePixelRatio) &&
+          Math.abs(edit.top - bar.bottom - 4) <= 0.1 &&
+          parseFloat(getComputedStyle(document.querySelector('.box')).borderTopLeftRadius) >=
+            16 &&
           edit.bottom <= rect('.usage').top,
       }
     })
@@ -176,7 +176,13 @@ async function run() {
     assert(layout.left <= 1 && layout.right <= 1)
     assert(layout.bar <= 36 && layout.editor <= 96)
     assert(layout.stream >= 280)
-    assert.equal(await p.locator('main .change-count').count(), 1)
+    const count = p.locator('main .change-count')
+    const expanded = await p.locator('.side .review-panel').isVisible()
+    assert.equal(await count.getAttribute('aria-expanded'), String(expanded))
+    assert.equal(await p.locator('.side .stats,main .change-count .stats').count(), 1)
+    assert.equal(await count.locator('.stats').count(), expanded ? 0 : 1)
+    assert.match(await count.innerText(), expanded ? /收起改动/ : /1\s*个文件/)
+    assert.match(await p.locator('.delivery > small').getAttribute('title'), /Git 空白检查/)
     assert.equal(await p.locator('main header .stats,main header .header-changes').count(), 0)
     await fit()
     await longLabels()
@@ -239,6 +245,26 @@ async function run() {
     await p.locator('.side .filetitle').waitFor()
     await workspace()
     await shot('diff-small')
+    const reviewDraft = '请重点检查覆盖已有配置的风险。'
+    await box.fill(reviewDraft)
+    await p.locator('.send:enabled').waitFor()
+    await shot('review-draft')
+    const count = p.locator('.change-count')
+    await count.press('Enter')
+    await p.locator('.side').waitFor({ state: 'detached' })
+    assert.equal(await count.getAttribute('aria-expanded'), 'false')
+    assert.equal(await box.inputValue(), reviewDraft)
+    assert.match(await count.innerText(), /1\s*个文件/)
+    await count.press('Space')
+    await p.locator('.side .filetitle').waitFor()
+    await p.locator('.side header button').filter({ hasText: '黑板' }).click()
+    assert.equal(await count.getAttribute('aria-expanded'), 'false')
+    await count.click()
+    await p.locator('.side .filetitle').waitFor()
+    assert.equal(await count.getAttribute('aria-expanded'), 'true')
+    assert.equal(await box.inputValue(), reviewDraft)
+    assert.match(await send.getAttribute('title'), /Google.*Gemini/)
+    assert.equal(read('calls'), 'claude\n')
     await verifyAccess()
     const side = p.locator('.side')
     assert.equal(await side.locator('.file-label').count(), 1)

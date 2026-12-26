@@ -60,8 +60,12 @@ console.log(JSON.stringify({type:"turn.completed"}))
 `,
   )
   const env = desktopEnv(dir)
+  const dpi = process.argv.find((flag) => /^--(100|125|150|175|200)$/.test(flag))
   const app = await _electron.launch({
-    args: env.DESK_APP ? [] : ['.'],
+    args: [
+      ...(env.DESK_APP ? [] : ['.']),
+      ...(dpi ? ['--force-device-scale-factor=' + Number(dpi.slice(2)) / 100] : []),
+    ],
     executablePath: env.DESK_APP,
     env,
     timeout: 25000,
@@ -300,6 +304,7 @@ console.log(JSON.stringify({type:"turn.completed"}))
     console.log(
       'Checked undo effects, kept prior edits and draft, cleared old result, tested again',
     )
+    await require('./delivery-layout.cjs')({ app, p, dir: t.dir, box, shot, draft, run })
     assert.deepEqual(errors, [])
     console.log('Multi-file desktop workflow OK')
   } finally {

@@ -1,0 +1,98 @@
+// Exercise the real delivery row. This worktree already has one edited README,
+// a real passing test and a draft from the undo scenario.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+
+module.exports = async function checkDelivery({ app, p, dir, box, shot, draft, run }) {
+  const row = p.locator('.result.work-summary .delivery')
+  const refresh = p.getByTitle('刷新改动')
+  const count = row.locator('.change-count')
+  const plan = path.join(dir, 'batch.test.cjs')
+  const code = (fail) =>
+    "const test = require('node:test')\n" +
+    "for(let i=0;i<2303;i++)test('item '+i, () => { if(i===" +
+    (fail ? 0 : -1) +
+    ")throw Error('first failed') })\n"
+  const add = (name, content) => fs.writeFileSync(path.join(dir, name), content, { flag: 'wx' })
+  add('index.html', '<title>发布页</title>')
+  add('batch.test.cjs', code(true))
+  for (let n = 1; n <= 77; n++) add('说明-' + n + '.md', '一次发布记录。\n'.repeat(70))
+  await refresh.click()
+  await row.locator('.test-link').filter({ hasText: '需重测' }).waitFor()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(860, 600))
+  await p.waitForFunction(() => innerWidth < 900)
+  await row.locator('.page-link').waitFor()
+  // The app can already be compact at higher DPI. Wait for the layout to settle.
+  await p.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  if ((await count.getAttribute('aria-expanded')) === 'false') await count.click()
+  await p.locator('.side .filetitle').waitFor()
+  const check = async (name, failed) => {
+    await row.locator(failed ? '.fix-tests' : '.commit-work').waitFor()
+    assert.equal(await row.locator(failed ? '.commit-work' : '.fix-tests').count(), 0)
+    const value = failed ? '2303/2304' : '2304/2304'
+    assert.equal(await row.locator('.test-total').getAttribute('title'), value)
+    const layout = await row.evaluate((el) => {
+      const label = el.querySelector('.test-total')
+      const good =
+        el.clientHeight <= 32 &&
+        el.scrollWidth <= el.clientWidth + 1 &&
+        Array.from(el.querySelectorAll('button')).every(
+          (b) =>
+            b.offsetWidth >= 24 && b.offsetHeight >= 24 && b.scrollWidth <= b.clientWidth + 1,
+        )
+      const visible = label.scrollWidth <= label.clientWidth + 1
+      const cells = label.lastChild.nodeValue
+      try {
+        label.lastChild.nodeValue = '9'.repeat(40) + '/' + '9'.repeat(40)
+        return {
+          name: el.innerText.split('\n')[0],
+          width: el.clientWidth,
+          scale: devicePixelRatio,
+          good,
+          visible,
+          shortened:
+            label.scrollWidth > label.clientWidth && el.scrollWidth <= el.clientWidth + 1,
+        }
+      } finally {
+        label.lastChild.nodeValue = cells
+      }
+    })
+    assert(layout.good && layout.visible && layout.shortened, JSON.stringify(layout))
+    const model = p.locator('.tools .model > span')
+    assert.match(await model.innerText(), /Codex 默认/)
+    assert.match(await model.getAttribute('title'), /Codex · 默认模型/)
+    assert(
+      await model.evaluate((label) => label.scrollWidth <= label.clientWidth + 1),
+      'Truncated default model',
+    )
+    assert.equal(await box.inputValue(), draft)
+    await shot(name)
+    console.log('Delivery', name, JSON.stringify(layout))
+  }
+  await run('失败')
+  await check('delivery-failed', true)
+  fs.writeFileSync(plan, code(false))
+  await refresh.click()
+  await row.locator('.test-link').filter({ hasText: '需重测' }).waitFor()
+  await run('通过')
+  await check('delivery-passed', false)
+  await p.locator('.side header button').filter({ hasText: '黑板' }).click()
+  await check('delivery-board', false)
+  await count.click()
+  await p.locator('.side .filetitle').waitFor()
+  await count.click()
+  await p.locator('.side').waitFor({ state: 'hidden' })
+  assert.match(await count.innerText(), /80\s*个文件/)
+  await check('delivery-compact', false)
+  await row.locator('.test-link').click()
+  await p
+    .locator('dialog[open]')
+    .getByText(/2304\/2304/)
+    .first()
+    .waitFor()
+  await p.keyboard.press('Escape')
+  assert.equal(await box.inputValue(), draft)
+}

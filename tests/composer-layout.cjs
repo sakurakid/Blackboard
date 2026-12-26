@@ -22,6 +22,7 @@ module.exports = async function verifyComposer(p) {
       const text = context.measureText(option.textContent).width
       const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
       return {
+        availableReview: Boolean(el('.tools .send-review')),
         mode: option.textContent,
         available: tools.clientWidth,
         occupied: tools.scrollWidth,
@@ -47,10 +48,11 @@ module.exports = async function verifyComposer(p) {
   console.log('Long toolbar labels', JSON.stringify(values))
   assert(values.occupied <= values.available + 1 && values.sameLine)
   assert.match(values.modeText, /^(自动协作|协作|仅当前模型|单模型)$/)
+  if (values.review) assert(values.context > 0 && values.modeText !== '协作')
   if (values.available >= 700)
     assert(values.context > 0 && /自动协作|仅当前模型/.test(values.modeText))
+  assert(values.gap === null || (values.gap === 16 && values.review === '0px'))
   assert(
-    values.gap === null || (values.gap >= 16 && values.gap <= 20 && values.review === '0px'),
+    values.model >= (values.availableReview ? 66 : 56) && values.permission && values.visible,
   )
-  assert(values.model >= 56 && values.permission && values.visible)
 }
