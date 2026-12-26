@@ -87,7 +87,10 @@ async function run() {
         sample.current,
       )
     }
+    assert.equal(await p.locator('.side').count(), 0)
     await toOther()
+    await p.locator('.side header button').filter({ hasText: '黑板' }).click()
+    const board = p.locator('.side header [aria-pressed=true]')
     await box.fill('前台任务的草稿')
     const windows = [p, previous, active]
     for (const w of windows)
@@ -118,12 +121,14 @@ async function run() {
     await row(running.id).locator('.task-indicator').filter({ hasText: '执行中' }).waitFor()
     assert.equal(await box.inputValue(), '前台任务的草稿')
     const background = await counts()
+    assert.match(await board.textContent(), /黑板/)
     await row(running.id).click()
     await p.locator('.answer.streaming').getByText('片段3', { exact: false }).waitFor()
     assert.equal(await box.inputValue(), '检查的草稿')
     await next(4)
     await p.locator('.answer.streaming').getByText('片段4', { exact: false }).waitFor()
     const foreground = await counts()
+    assert.equal(await p.locator('.side').count(), 0)
     await toOther()
     for (let n = 5; n <= 8; n++) await next(n)
     const actions = await counts()
@@ -134,6 +139,7 @@ async function run() {
       .getByText('当前步骤已完成。', { exact: true })
       .waitFor()
     await row(running.id).locator('.unread-dot').waitFor()
+    assert.match(await board.textContent(), /黑板/)
     await p.keyboard.down('Control')
     await p.keyboard.press('Tab')
     await p.locator('.switch-row[aria-selected=true] .unread-dot').waitFor()

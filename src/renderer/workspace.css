@@ -329,6 +329,7 @@ aside .brand {
   background: var(--selected);
 }
 main header .tab {
+  min-width: 0;
   gap: 9px;
 }
 main header .tab img {
@@ -338,6 +339,14 @@ main header .tab img {
 main header > button:not(:hover),
 aside header button:not(:hover) {
   color: var(--dim);
+}
+main header > .header-changes:not(:hover) {
+  color: var(--blue);
+}
+main header > .header-changes {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  gap: 5px;
 }
 /* A single status bar spans the workspace even when either rail is closed. */
 .usage {

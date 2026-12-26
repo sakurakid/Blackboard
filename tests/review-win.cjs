@@ -104,8 +104,10 @@ async function run() {
     edit(1)
     fs.writeFileSync(path.join(t.dir, other), 'export const title = 2\n')
     if (files) files.fillChanges(t.dir)
-    const refresh = p.getByTitle('刷新改动')
-    await refresh.click()
+    assert.equal(await p.locator('.side').count(), 0)
+    await p.getByTitle('改动与黑板').click()
+    await p.locator('.side .filetitle').waitFor()
+    await p.getByTitle('刷新改动').click()
     if (files) {
       await files.checkFiles(app, p, t)
       assert.deepEqual(errors, [])

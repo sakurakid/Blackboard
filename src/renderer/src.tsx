@@ -8,6 +8,7 @@ import { TaskEntry, TaskActions, type RowTarget } from './task-actions'
 import { TaskSwitcher, hasPendingNote } from './task-switcher'
 import { taskAgent, taskHints } from './sidebar-info'
 import { taskIndicator } from './task-indicator'
+import { tabs, usePanels } from './panels'
 import { useReadingPosition } from './reading-position'
 import { applyPreview, RefreshQueue, restoreRuns, savedRuns, type SavedRuns } from './refresh'
 import { Mark, Starters, Welcome } from './start'
@@ -225,18 +226,14 @@ function App() {
     [searching, setSearching] = useState(false),
     [cursor, setCursor] = useState<string | null>(),
     [recent, setRecent] = useState<readonly string[]>([]),
-    [discussionPanel, setDiscussionPanel] = useState(false),
     [filter, setFilter] = useState('全部'),
     [undoRequest, setUndoRequest] = useState<{ task: string; id: string; file?: string }>(),
     [filePath, chooseFile] = useState<string>(),
     [sourceView, setSourceView] = useState(false),
     [editIndex, setEditIndex] = useState(0),
-    [tab, setTab] = useState('改动'),
     [draft, setDraft] = useState(''),
     [board, setBoard] = useState(''),
     [notes, setNotes] = useState(true),
-    [left, setLeft] = useState(true),
-    [right, setRight] = useState(innerWidth >= 1100),
     [collapsed, collapse] = useState<string[]>([]),
     [busyAction, setBusyAction] = useState(''),
     [unsent, setUnsent] = useState('')
@@ -301,6 +298,7 @@ function App() {
       setDB(snapshot)
       if (currentId.current !== snapshot.current) {
         remember()
+        dismissCompactPanel()
         setRecent((list) => rememberTask(list, snapshot.current))
       }
       if (
@@ -317,14 +315,6 @@ function App() {
             : snapshot.tasks.find((t) => t.id === snapshot.current)?.draft || '',
         )
         const chosen = snapshot.tasks.find((x) => x.id === snapshot.current)
-        if (c.action !== 'send' && c.action !== 'retry')
-          setTab(
-            chosen?.commit || (chosen?.runs.at(-1)?.native && chosen.changeCount)
-              ? '改动'
-              : chosen?.runs.at(-1)?.dispatch
-                ? '进展'
-                : '改动',
-          )
         if (c.action !== 'send' && c.action !== 'retry')
           chooseFile(noteBook.lastFile(snapshot.current))
         setSourceView(false)
@@ -359,23 +349,9 @@ function App() {
     }
   }
   const refresh = updates.request
-  // Remember which pane was displaced by a narrow layout. A pane the
-  // user explicitly closed stays closed when returning to wide mode.
-  const compact = useRef(innerWidth < 1100)
-  const folded = useRef<'left' | 'right' | undefined>(compact.current ? 'right' : undefined)
   const resize = React.useEffectEvent(() => {
     setPop(undefined)
-    const narrow = innerWidth < 1100
-    if (compact.current === narrow) return
-    compact.current = narrow
-    if (narrow) {
-      folded.current = left && right ? 'right' : undefined
-      if (folded.current) setRight(false)
-    } else if (folded.current) {
-      if (folded.current === 'right') setRight(true)
-      else setLeft(true)
-      folded.current = undefined
-    }
+    resizePanels()
   })
   useEffect(() => {
     void refresh()
@@ -406,8 +382,6 @@ function App() {
     </p>
   )
   const discussing = !!p?.discussion
-  const sideOpen = right && (!discussing || discussionPanel)
-  const activeTab = discussing && tab === '改动' ? '黑板' : tab
   const contextSize = React.useMemo(() => {
     const size = new TextEncoder().encode(d?.context ?? '').length
     return size < 1024 ? size + ' B' : (size / 1024).toFixed(size < 10240 ? 1 : 0) + ' KB'
@@ -455,23 +429,16 @@ function App() {
     stopLabel = integrating ? '停止合并' : testing ? '停止测试' : '停止执行'
   const filesChanged = !!d?.changes.length
   const contextRun = modal ? t?.runs.find((x) => x.id === modal) : undefined
-  // A fast handoff can finish before the first progress refresh. Derive one
-  // destination per phase from the snapshot, including a failure with no diff.
-  // A refresh of the same phase must leave a manually selected panel alone.
-  const phaseTab =
-    r?.dispatch || r?.native
-      ? executing
-        ? '进展'
-        : filesChanged
-          ? '改动'
-          : r.dispatch
-            ? '进展'
-            : undefined
-      : undefined
-  const phaseId = r?.dispatch?.id ?? (r?.native ? r.id : undefined)
-  useEffect(() => {
-    if (phaseTab) setTab((old) => (old === '黑板' ? old : phaseTab))
-  }, [phaseId, phaseTab])
+  const {
+    left,
+    setLeft,
+    activeTab,
+    sideOpen,
+    panel,
+    closePanel,
+    resizePanels,
+    dismissCompactPanel,
+  } = usePanels(t, discussing, filesChanged, executing)
   const options = t && db ? shortcuts(db, t) : undefined
   const missingRecipient = !!options?.recipients?.missing.length || !!options?.staleSource
   const setRecipients = async (kind: Direct['kind'], recipients?: Provider[]) => {
@@ -689,22 +656,6 @@ function App() {
     setFilter('全部')
     requestAnimationFrame(() => input.current?.focus())
   }
-  function dismissCompactPanel() {
-    setRight(false)
-    if (folded.current === 'left') {
-      folded.current = undefined
-      setLeft(true)
-    }
-  }
-  function panel(name: string) {
-    if (discussing) setDiscussionPanel(true)
-    setRight(true)
-    setTab(name)
-    if (innerWidth < 1100 && left) {
-      folded.current = 'left'
-      setLeft(false)
-    } else if (folded.current === 'right') folded.current = undefined
-  }
   async function sendMessage() {
     // A key press can arrive in the same event as the selection, before React
     // commits the busy state. Do not queue a send against either set of recipients.
@@ -803,7 +754,6 @@ function App() {
       if (e.keyCode === 229 || pending.current || hasPendingNote()) return
 
       setLeft(true)
-      if (innerWidth < 1100) dismissCompactPanel()
       setCursor(undefined)
       setFilter('全部')
       requestAnimationFrame(() => {
@@ -820,7 +770,6 @@ function App() {
       e.preventDefault()
 
       setLeft(!left)
-      if (innerWidth < 1100) dismissCompactPanel()
     }
     if (cmd && e.key === ',') {
       e.preventDefault()
@@ -1007,6 +956,12 @@ function App() {
     ) : null
   const imageFile =
     f && /\.(?:png|jpe?g|webp|gif)$/i.test(f.path) && f.kind !== 'D' && f.kind !== '?'
+  function reopenPanel(tab?: '改动') {
+    panel(tab)
+    // Edits made in an external editor while the panel was hidden should be
+    // visible on the first click, without polling idle projects.
+    if ((tab ?? activeTab) === '改动') refresh()
+  }
   function showRevision(source: boolean) {
     setSourceView(source && comparable)
     chooseFile(undefined)
@@ -1539,14 +1494,7 @@ function App() {
         ) : (
           <header className="row">
             {!left && (
-              <button
-                title="展开任务栏"
-                onClick={() => {
-                  setLeft(true)
-
-                  if (innerWidth < 1100) dismissCompactPanel()
-                }}
-              >
+              <button title="展开任务栏" onClick={() => setLeft(true)}>
                 <PanelLeft />
               </button>
             )}
@@ -1580,6 +1528,16 @@ function App() {
                     {label(t)}
                   </small>
                 )}
+                {!sideOpen && files.length > 0 && !discussing && (
+                  <button
+                    className="header-changes"
+                    title="查看文件改动"
+                    onClick={() => reopenPanel('改动')}
+                  >
+                    <FileDiff />
+                    改动 {files.length}
+                  </button>
+                )}
                 <button title="任务详情" onClick={picker('more')}>
                   <MoreHorizontal />
                 </button>
@@ -1588,7 +1546,7 @@ function App() {
             {!sideOpen && t && (
               <button
                 title={discussing ? '黑板与进展' : '改动与黑板'}
-                onClick={() => panel(activeTab)}
+                onClick={() => reopenPanel()}
               >
                 <PanelRight />
               </button>
@@ -2053,12 +2011,13 @@ function App() {
       {sideOpen && t && d && (
         <section className="side">
           <header className="row">
-            {['改动', '黑板', '进展'].map((n, i) =>
+            {tabs.map((n, i) =>
               discussing && !i ? null : (
                 <button
                   key={n}
                   className={n === activeTab ? 'active' : ''}
-                  onClick={() => setTab(n)}
+                  aria-pressed={n === activeTab}
+                  onClick={() => panel(n)}
                 >
                   {[<FileDiff />, <BookOpen />, <Clock3 />][i]}
                   {n} {i === 0 ? files.length : ''}
@@ -2066,14 +2025,7 @@ function App() {
               ),
             )}
             <span className="grow" />
-            <button
-              title="收起右栏"
-              onClick={() => {
-                folded.current = undefined
-                setRight(false)
-                if (innerWidth < 1100) setLeft(true)
-              }}
-            >
+            <button title="收起右栏" onClick={closePanel}>
               <PanelRight />
             </button>
           </header>
@@ -2240,7 +2192,7 @@ function App() {
                     duration: 1400,
                   })
                 }}
-                files={() => setTab('改动')}
+                files={() => panel('改动')}
                 test={() => show('test')}
               />
             )}

@@ -1,0 +1,56 @@
+const assert = require('node:assert/strict')
+
+async function verifyPanels(p, check, resize, state) {
+  const side = p.locator('.side')
+  const active = side.locator('header [aria-pressed=true]')
+  const count = p.getByTitle('查看文件改动', { exact: true })
+  const box = p.locator('.compose textarea')
+  const toggle = p.getByTitle('改动与黑板', { exact: true })
+  const close = p.getByTitle('收起右栏', { exact: true })
+  const select = async (title) => {
+    await p.keyboard.press('Control+Tab')
+    await p.locator('.tab').getByText(title, { exact: true }).waitFor()
+    await p.locator('.compose textarea:focus').waitFor()
+  }
+  const first = await state()
+  const sample = first.tasks.find((t) => t.id === first.current).title
+  const priorWidth = await p.locator('main').evaluate((el) => el.clientWidth)
+  await p.getByTitle('在当前项目新建对话').click()
+  await p.locator('.tab').getByText('新对话', { exact: true }).waitFor()
+  assert.equal(await side.count(), 0)
+  assert.equal(await count.count(), 0)
+  const gain = (await p.locator('main').evaluate((el) => el.clientWidth)) - priorWidth
+  assert(gain >= 300)
+  await check('project-blank', '.task.active', '.model', '.access-select')
+  await box.fill('等同事一起看')
+  await toggle.click()
+  await side.locator('header button').filter({ hasText: '黑板' }).click()
+  await select(sample)
+  await side.locator('.filetitle').waitFor()
+  assert.match(await active.textContent(), /改动/)
+  await close.click()
+  assert.match(await count.textContent(), /改动\s*1/)
+  for (let i = 0; i < 2; i++) {
+    await select('新对话')
+    assert.match(await active.textContent(), /黑板/)
+    assert.equal(await box.inputValue(), '等同事一起看')
+    await select(sample)
+    assert.equal(await side.count(), 0)
+    assert.match(await count.textContent(), /改动\s*1/)
+  }
+  await resize(860, 600)
+  await check('panel-closed', '.header-changes', '.tab')
+  await count.click()
+  await side.locator('.filetitle').waitFor()
+  assert.equal(await p.locator('aside').count(), 0)
+  await select('新对话')
+  assert.equal(await side.count(), 0)
+  assert.equal(await p.locator('aside').count(), 1)
+  await resize(1380, 880)
+  assert.match(await active.textContent(), /黑板/)
+  await select(sample)
+  await side.locator('.filetitle').waitFor()
+  assert.equal(await p.locator('aside').count(), 1)
+  console.log('Independent panels, narrow pane, remembered drafts, gained width', gain)
+}
+module.exports = { verifyPanels }

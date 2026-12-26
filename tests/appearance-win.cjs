@@ -236,6 +236,7 @@ async function run() {
       '.removed code',
     ]
     await check('workspace', ...projectChecks)
+    await require('./panels-win.cjs').verifyPanels(p, check, resize, state)
     await resize(860, 600)
     await check('workspace-small', '.task.active', '.access-select', '.primary')
     const side = p.locator('.side')

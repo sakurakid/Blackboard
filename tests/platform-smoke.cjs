@@ -120,6 +120,7 @@ const cases = [
       await run('失败')
       const [file, text] = Object.entries(files).at(-1)
       fs.writeFileSync(path.join(t.dir, file), text.replace(' 3', ' 2'))
+      if (!(await p.locator('.side').count())) await p.getByTitle('改动与黑板').click()
       await p.locator('.side').getByTitle(/刷新/).first().click()
       await run('通过')
       assert(!git('status', '--porcelain'))

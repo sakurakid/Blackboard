@@ -69,7 +69,7 @@ else {
       }
     })
     const active = p.locator('.side header button.active')
-    assert.match(await active.textContent(), /改动/)
+    assert.equal(await p.locator('.side').count(), 0, 'No change or handoff on a new task')
     await p.evaluate(async () => {
       const state = await window.desk.invoke({ action: 'get' })
       await window.desk.invoke({ action: 'draft', id: state.current, value: '列出两项' })
@@ -132,12 +132,18 @@ else {
       .locator('.inspect-body .answer')
       .getByText('重试中的预览')
       .waitFor({ timeout: 9000 })
+    await p.locator('.side header button').filter({ hasText: '黑板' }).click()
     fs.writeFileSync(path.join(dir, 'done'), 'ok')
     await panel
       .locator('.inspect-body .answer')
       .getByText('重试成功。')
       .waitFor({ timeout: 6800 })
     await p.getByTitle('复制代码').waitFor()
+    assert.match(
+      await active.textContent(),
+      /黑板/,
+      'A completed handoff must not replace an explicit tab',
+    )
     assert.equal(
       await p
         .locator('.code-block pre')
