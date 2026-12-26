@@ -142,7 +142,7 @@ function startWorker(recovering = false) {
   })
   return child
 }
-type Request = Command & { panelRoot?: string }
+type Request = Command & { panelRoot?: string; scope?: string }
 function post(child: Electron.UtilityProcess, c: Request) {
   const key = randomUUID()
   return new Promise<unknown>((resolve, reject) => {
@@ -290,17 +290,40 @@ async function openRun(id: string, rootId: string) {
     throw err
   }
 }
-async function openOutput({ id, value, intent }: Command, panelRoot?: string) {
+async function openOutput(
+  sender: Electron.WebContents,
+  { id, value, intent }: Command,
+  panelRoot?: string,
+) {
   const issued = generation
-  const target = (await call({
+  const request: Request = {
     action: 'output',
     id,
     value,
     intent,
     panelRoot,
-  })) as OutputTarget
-  if (issued !== generation || quitting) throw Error('请重新打开文件')
-  return presentOutput(target, shell)
+    scope: String(sender.id),
+  }
+  // Closing a destroyed inspector can skip the renderer's pagehide handler.
+  const reading = typeof intent === 'object' && intent?.action === 'hash'
+  const cancel = () => {
+    if (reading && worker && issued === generation && !quitting)
+      void post(worker, { ...request, intent: { ...intent, action: 'cancel' } }).catch(() => {})
+  }
+  if (reading) {
+    sender.once('destroyed', cancel)
+    sender.once('render-process-gone', cancel)
+  }
+  try {
+    const target = (await call(request)) as OutputTarget
+    if (issued !== generation || quitting || sender.isDestroyed()) throw Error('请重新打开文件')
+    return presentOutput(target, shell)
+  } finally {
+    if (reading) {
+      sender.off('destroyed', cancel)
+      sender.off('render-process-gone', cancel)
+    }
+  }
 }
 // Retry a missing local renderer chunk without permitting any renderer URL.
 ipcMain.on('reload-view', (e) => {
@@ -318,7 +341,8 @@ ipcMain.handle('desk', async (e, c: Command) => {
   )
   if (child && e.senderFrame === e.sender.mainFrame) {
     requireConnected(e, c?.action)
-    if (c?.action === 'output') return openOutput(c, panelRoots.get(child[1]) ?? child[0])
+    if (c?.action === 'output')
+      return openOutput(e.sender, c, panelRoots.get(child[1]) ?? child[0])
     if (c?.action !== 'inspect' && c?.action !== 'image') throw Error('此窗口只能查看本轮')
     const view = (await call({
       action: 'inspect',
@@ -351,7 +375,7 @@ ipcMain.handle('desk', async (e, c: Command) => {
     check()
     return openRun(c.id, turnRoot(view.runs[0]))
   }
-  if (c.action === 'output') return openOutput(c)
+  if (c.action === 'output') return openOutput(e.sender, c)
   if (c.action === 'image') return loadImage(data, c.value || '')
   if (c.action === 'reference') {
     const cwd = (await call({ action: 'location', id: c.id })) as string

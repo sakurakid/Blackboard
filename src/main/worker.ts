@@ -3,9 +3,11 @@ import { desktopSnapshot } from './history'
 import { Engine } from './engine'
 import { protectWorker } from './worker-job'
 import { drainStops } from './commands'
+import { PackageReader } from './package-reader'
 import { resolveOutput } from './outputs'
 import { hash, proposalKey } from './workspace'
 const port = process.parentPort
+const packages = new PackageReader()
 let closing = false
 let visible = process.argv[3] !== 'hidden'
 async function openWorker() {
@@ -48,6 +50,7 @@ port.on('message', async ({ data: { key, c, visibility } }) => {
       const discard = c.value === 'discardDraft'
       if (!discard) engine.flushDrafts()
       closing = true
+      packages.cancelAll()
       engine.accounts?.setVisible(false)
       try {
         for (const stop of engine.stops.values()) stop()
@@ -67,10 +70,17 @@ port.on('message', async ({ data: { key, c, visibility } }) => {
     const engine = await ready
     if (closing) throw Error('正在关闭')
     if (c.action === 'output') {
-      port.postMessage({
-        key,
-        value: resolveOutput(engine.root, engine.panelState(c.panelRoot), c),
-      })
+      const locate = (intent: 'info' | 'open' | 'reveal' = 'open') =>
+        resolveOutput(engine.root, engine.panelState(c.panelRoot), { ...c, intent })
+      const value =
+        typeof c.intent === 'object'
+          ? await packages.run(c.scope, c.intent, () => {
+              const result = locate('info')
+              if (result.kind !== 'package') throw Error('请选择安装包或压缩包')
+              return result
+            })
+          : locate(c.intent)
+      port.postMessage({ key, value })
       return
     }
     if (c.action === 'previewReview') {

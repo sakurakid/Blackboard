@@ -1,20 +1,29 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Command, OutputResult, Run, State, Task } from '../shared'
+import { packageTarget, verifyFile, type PackageTarget } from './package-reader'
+import {
+  packageFile,
+  type Command,
+  type OutputResult,
+  type Run,
+  type State,
+  type Task,
+} from '../shared'
 import { rasterType, svg } from './images'
 import { validatePath, isPlainPath, readBytes } from './workspace'
 
 type OutputRequest = Pick<Command, 'id' | 'value' | 'intent'> & { panelRoot?: string }
 export type OutputTarget =
-  | Extract<OutputResult, { name: string }>
+  | Extract<OutputResult, { content: string } | { kind: 'cancelled' }>
+  | PackageTarget
   | { kind: 'url'; url: string }
   | { kind: 'open' | 'reveal'; file: string; dir: string }
 
 const denied = '只能打开当前任务内的普通文件或目录'
 const pending = '此步改动尚未合入任务，请在步骤中查看差异'
 const textFile =
-  /^(?:readme|license|makefile|dockerfile|changelog|.*\.(?:txt|md|markdown|mdx|rst|log|diff|patch|css|less|s[ac]ss|[cm]?[jt]sx?|vue|svelte|astro|json[cl]?|ya?ml|toml|ini|conf|csv|tsv|xml|sql|graphql|proto|pyi?|go|rs|java|kt[s]?|swift|rb|php|dart|scala|lua|c|cc|cpp|h|hh|hpp|cs|m|mm|sh|zsh|bash|fish|ps1|bat|r|gradle|mod|sum|lock))$/i
+  /^(?:readme|license|makefile|dockerfile|changelog|.*\.(?:txt|sha256|md|markdown|mdx|rst|log|diff|patch|css|less|s[ac]ss|[cm]?[jt]sx?|vue|svelte|astro|json[cl]?|ya?ml|toml|ini|conf|csv|tsv|xml|sql|graphql|proto|pyi?|go|rs|java|kt[s]?|swift|rb|php|dart|scala|lua|c|cc|cpp|h|hh|hpp|cs|m|mm|sh|zsh|bash|fish|ps1|bat|r|gradle|mod|sum|lock))$/i
 
 function owner(db: State, id?: string, panelRoot?: string) {
   if (!id || typeof id !== 'string') throw Error('无效的输出来源')
@@ -97,8 +106,13 @@ export function resolveOutput(root: string, db: State, request: OutputRequest): 
     typeof value !== 'string' ||
     value.length > 8192 ||
     /[\x00-\x1f\x7f]/.test(value) ||
-    (value.includes('\\') && !(process.platform === 'win32' && /^[a-z]:[\\/]/i.test(value))) ||
-    !['open', 'reveal'].includes(intent)
+    (value.includes('\\') &&
+      !(
+        process.platform === 'win32' &&
+        (/^[a-z]:[\\/]/i.test(value) || (packageFile.test(value) && !value.startsWith('\\')))
+      )) ||
+    typeof intent !== 'string' ||
+    !['open', 'reveal', 'info'].includes(intent)
   )
     throw Error('链接格式不支持')
   if (/^https?:\/\/[^/]/i.test(value)) {
@@ -122,6 +136,9 @@ export function resolveOutput(root: string, db: State, request: OutputRequest): 
   const file = taskFile(root, t, localPath(value))
   const stat = checkLocal(t.dir, file)
   const name = path.basename(file)
+  if (intent !== 'reveal' && packageFile.test(name))
+    return packageTarget(t.dir, file, stat, r?.startedAt)
+  if (intent === 'info') throw Error('请选择安装包或压缩包')
   if (intent === 'reveal' || stat.isDirectory()) return { kind: 'reveal', file, dir: t.dir }
   if (/\.(html?|pdf)$/i.test(name)) {
     return { kind: 'open', file, dir: t.dir }
@@ -170,6 +187,10 @@ export async function presentOutput(
   if (!('file' in target)) return target
   // Recheck after the worker → main IPC hop. Never pass arbitrary file types to Launch Services.
   const stat = checkLocal(target.dir, target.file)
+  if (target.kind === 'package') {
+    verifyFile(target, stat)
+    return target.info
+  }
   const reveal = () => {
     try {
       shell.showItemInFolder(target.file)

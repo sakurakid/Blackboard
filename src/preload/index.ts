@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Command, PreviewFrame } from '../shared'
 contextBridge.exposeInMainWorld('desk', {
-  output: (id: string, value: string, intent: 'open' | 'reveal' = 'open') =>
+  output: (id: string, value: string, intent: Command['intent'] = 'open') =>
     ipcRenderer.invoke('desk', { action: 'output', id, value, intent }),
   openRun: (id: string) => ipcRenderer.invoke('desk', { action: 'openRun', id }),
   reloadView: () => ipcRenderer.send('reload-view'),

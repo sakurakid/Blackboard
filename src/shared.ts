@@ -328,7 +328,22 @@ export type Snapshot = State & {
   runRevision?: string
   reuseRuns?: true
 }
+export const packageFile = /\.(?:zip|7z|rar|tar\.gz|tgz|msi|msix|exe|apk|dmg)$/i
+export type PackageInfo = {
+  kind: 'package'
+  name: string
+  relative: string
+  size: number
+  modified: number
+  version: string
+  predates?: boolean
+  sha256?: string
+}
+export type PackageRead = { action: 'hash' | 'cancel'; token: string; version: string }
+export type OutputIntent = 'open' | 'reveal' | 'info' | PackageRead
 export type OutputResult =
+  | PackageInfo
+  | { kind: 'cancelled' }
   | { kind: 'opened' | 'revealed' }
   | { kind: 'text' | 'image'; name: string; content: string; relative?: string }
 export type OfflineText = {
@@ -344,7 +359,7 @@ export type Command = {
   directKey?: string
   firstKey?: string
   step?: string
-  intent?: 'open' | 'reveal'
+  intent?: OutputIntent
   action: string
   id?: string
   value?: string
@@ -360,7 +375,7 @@ declare global {
   interface Window {
     desk: {
       reloadView: () => void
-      output: (id: string, value: string, intent?: 'open' | 'reveal') => Promise<OutputResult>
+      output: (id: string, value: string, intent?: OutputIntent) => Promise<OutputResult>
       openRun: (id: string) => Promise<void>
       runContext: (task: string, step: string) => Promise<string>
       inspect: () => Promise<RunView>

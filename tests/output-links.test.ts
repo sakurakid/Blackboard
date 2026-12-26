@@ -144,3 +144,28 @@ test('单行短答与富文本结果一致，连字符不应吞掉列表、链�
   assert.match(render('1. 有序列表'), /<ol>/)
   assert.deepEqual(targets('打开foo-bar.md'), ['foo-bar.md'])
 })
+
+test('回复中包名和 Windows 中文路径可点，代码块和网络盘不自动变成本地链接', () => {
+  assert.deepEqual(
+    targets('已生成 dist/app.zip，新版.msi、\x60dist\\旧 版.7z\x60。安装包.sha256'),
+    ['dist/app.zip', '新版.msi', 'dist/旧 版.7z', '安装包.sha256'],
+  )
+  assert.deepEqual(targets('点击dist/agent.tar.gz 和 [安装包](build/Windows 版本.exe)。'), [
+    'dist/agent.tar.gz',
+    'build/Windows 版本.exe',
+  ])
+  assert.deepEqual(targets('已生成dist/App.zip 和 \x60dist\\App.zip.sha256\x60'), [
+    'dist/App.zip',
+    'dist/App.zip.sha256',
+  ])
+  assert.deepEqual(targets('~~~\ndist/app.zip\n~~~'), [])
+  for (const path of [
+    '\\\\host\\setup.exe',
+    'C:relative.zip',
+    'file+cmd:dist.zip',
+    'javascript:demo.exe',
+    'https:\\host\\demo.zip',
+  ]) {
+    assert.equal(outputTarget(path), '')
+  }
+})

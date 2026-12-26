@@ -1,3 +1,4 @@
+import { packageFile } from '../shared'
 import type { Element, ElementContent, Root } from 'hast'
 
 // Keep destinations as text until a user clicks. The main process checks every
@@ -7,7 +8,7 @@ const localServer = /^(?:localhost|127\.0\.0\.1|\[::1\]):\d{1,5}(?:[/?#]|$)/i
 const windowsDrive = /^[a-z]:(?:[\\/]|%5c)(?![\\/]|%5c)/i
 const suffix = /(?:#L|:)([1-9]\d*)(?:(?:-L?|:)\d+)?$/i
 const extension =
-  /\.(?:html?|pdf|png|jpe?g|webp|gif|svg|txt|md|markdown|mdx|rst|log|diff|patch|css|less|s[ac]ss|[cm]?[jt]sx?|vue|svelte|astro|json[cl]?|ya?ml|toml|ini|csv|tsv|xml|sql|graphql|proto|pyi?|go|rs|java|kt[s]?|swift|rb|php|dart|scala|lua|c|cc|cpp|h|hh|hpp|cs|m|mm|sh|zsh|bash|fish|ps1|bat|r|gradle|mod|sum|lock)(?:[?#].*)?$/i
+  /\.(?:html?|pdf|sha256|png|jpe?g|webp|gif|svg|txt|md|markdown|mdx|rst|log|diff|patch|css|less|s[ac]ss|[cm]?[jt]sx?|vue|svelte|astro|json[cl]?|ya?ml|toml|ini|csv|tsv|xml|sql|graphql|proto|pyi?|go|rs|java|kt[s]?|swift|rb|php|dart|scala|lua|c|cc|cpp|h|hh|hpp|cs|m|mm|sh|zsh|bash|fish|ps1|bat|r|gradle|mod|sum|lock)(?:[?#].*)?$/i
 export function lineOf(target: string) {
   return Number(suffix.exec(target)?.[1]) || undefined
 }
@@ -29,6 +30,12 @@ export function outputTarget(raw: string) {
   const value = raw.trim()
   if (!value || value.length > 8192 || /^[#?]|^\/\/|[\x00-\x1f]/.test(value)) return ''
   if (windowsDrive.test(value)) return value.replace(/\\|%5c/gi, '/')
+  if (
+    (packageFile.test(value) || /\.sha256$/i.test(value)) &&
+    !value.includes(':') &&
+    !/^(?:\\|%5c)/i.test(value)
+  )
+    return value.replace(/\\|%5c/gi, '/')
   if (value.includes('\\')) return ''
   if (localServer.test(value)) return 'http://' + value
   if (/^(?:https?:\/\/|file:\/\/(?:localhost)?\/)/i.test(value)) return value
@@ -47,7 +54,9 @@ function candidate(value: string) {
   const path = s.replace(suffix, '')
   if (
     !/[=<>*|\x60"'{}]/.test(path.split(/[?#]/)[0]) &&
-    (extension.test(path) || /(?:^|\/)(?:README|LICENSE|Makefile|Dockerfile)$/.test(path))
+    (extension.test(path) ||
+      packageFile.test(path) ||
+      /(?:^|\/)(?:README|LICENSE|Makefile|Dockerfile)$/.test(path))
   )
     return s
   return ''
@@ -69,7 +78,7 @@ function prose(value: string) {
     const prefix = destination
       ? ''
       : token.match(
-          /^\p{sc=Han}+(?=(?:https?:\/\/|file:\/\/|localhost:|127\.0\.0\.1:))|^\p{sc=Han}*?(?:打开|预览|查看|点击|参见|访问|创建|新建|新增|修改|保存到|位于)(?=[a-zA-Z./])/u,
+          /^\p{sc=Han}+(?=(?:https?:\/\/|file:\/\/|localhost:|127\.0\.0\.1:))|^\p{sc=Han}*?(?:打开|预览|查看|点击|参见|访问|创建|新建|新增|修改|保存到|位于|生成到|生成在|生成|打包到|输出到)(?=[a-zA-Z./])/u,
         )?.[0] || ''
     const bare = token.slice(prefix.length)
     const href = candidate(destination ?? bare)

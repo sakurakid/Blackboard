@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
+import { PackageReader } from '../src/main/package-reader'
 import { pathToFileURL } from 'node:url'
 import { test, type TestContext } from 'node:test'
 import type { Task, State } from '../src/shared'
@@ -228,4 +230,129 @@ test('拒绝隐藏文件、凭据、越界、符号链接、硬链接，重新�
   fs.symlinkSync(outside, page)
   await assert.rejects(presentOutput(target, shell), /普通文件/)
   assert.deepEqual(opens, [])
+})
+
+test('只在点包名时读元数据，ZIP、安装包和校验文件不交给系统执行', async (ctx) => {
+  const { write, get, t, shell, opens, home, db } = fixture(ctx)
+  const dir = '发布 准备/'
+  t.runs[1].startedAt = Date.now() + 30000
+  for (const ext of ['ZIP', '7z', 'rar', 'tar.gz', 'tgz', 'exe', 'msi', 'msix', 'apk', 'dmg']) {
+    const name = '小黑板.' + ext
+    const file = write(dir + name, 'local package')
+    const target = get(dir + name)
+    assert(target.kind === 'package')
+    const info = await presentOutput(target, shell)
+    assert(info.kind === 'package')
+    assert.equal(info.name, name)
+    assert.equal(info.relative, dir + name)
+    assert.equal(info.size, 13)
+    assert.equal(info.modified, fs.statSync(file).mtimeMs)
+    assert.equal(info.sha256, undefined)
+    assert.equal(info.predates, true)
+    assert(!('file' in info || 'dir' in info || 'content' in info))
+    assert(!JSON.stringify(info).includes(home))
+    if (process.platform === 'win32') assert.equal(get('发布 准备\\' + name).kind, 'package')
+  }
+  const sidecar = write(dir + '小黑板.zip.sha256', 'example')
+  assert.equal(get(sidecar).kind, 'text')
+  assert.throws(
+    () => resolveOutput(home, db, { id: t.id, value: sidecar, intent: 'info' }),
+    /压缩包/,
+  )
+  assert.throws(
+    () =>
+      resolveOutput(home, db, {
+        id: t.id,
+        value: 'https://example.org/releases/app.zip',
+        intent: 'info',
+      }),
+    /地址/,
+  )
+  assert.throws(() => get('dist/not-found.zip'), /不存在/)
+  assert.throws(() => get('../other.zip'), /普通文件/)
+  assert.throws(() => get(dir + '小黑板.7z', 'r3'), /尚未合入/)
+  assert.deepEqual(opens, [])
+  const packagePath = path.join(t.dir, dir + '小黑板.exe')
+  await presentOutput(
+    resolveOutput(home, db, { id: t.id, value: packagePath, intent: 'reveal' }),
+    shell,
+  )
+  assert.deepEqual(opens, ['reveal ' + packagePath])
+})
+
+test('按需分块计算真实大小和内容，核对空包、同名替换、删除及链接', async (ctx) => {
+  const { get, write, shell, opens, t } = fixture(ctx)
+  const file = write('dist/file.zip', Buffer.alloc(1300003, 23))
+  const locate = () => {
+    const target = get(file)
+    assert(target.kind === 'package')
+    return target
+  }
+  const reader = new PackageReader()
+  const first = locate()
+  const command = { action: 'hash', token: 'file', version: first.info.version } as const
+  const result = await reader.run('main', command, locate)
+  assert(result.kind === 'package')
+  const view = await presentOutput(result, shell)
+  assert(view.kind === 'package')
+  assert.equal(view.sha256, createHash('sha256').update(fs.readFileSync(file)).digest('hex'))
+  fs.renameSync(file, file + '.old')
+  fs.writeFileSync(file, Buffer.alloc(first.info.size, 24))
+  fs.utimesSync(file, new Date(), new Date(first.info.modified))
+  await assert.rejects(presentOutput(result, shell), /变化/)
+  await assert.rejects(reader.run('main', command, locate), /变化/)
+  const fresh = { ...command, version: locate().info.version }
+  let n = 0
+  await assert.rejects(
+    reader.run('main', fresh, () => {
+      if (++n === 2) fs.appendFileSync(file, 'changed')
+      return locate()
+    }),
+    /变化/,
+  )
+  fs.truncateSync(file, 0)
+  const empty = locate()
+  assert.equal(empty.info.size, 0)
+  await assert.rejects(
+    reader.run('main', { ...command, version: empty.info.version }, locate),
+    /空/,
+  )
+  fs.unlinkSync(file)
+  await assert.rejects(reader.run('main', command, locate), /不存在/)
+  fs.linkSync(file + '.old', file)
+  assert.throws(locate, /普通文件/)
+  assert.deepEqual(opens, [])
+  assert.throws(() => get('secret.zip'), /普通文件/)
+  assert.throws(() => get('..%2Fpackages%2Fdemo.zip'), /普通文件/)
+  t.closed = true
+  assert.throws(locate, /清理/)
+})
+
+test('读取期间可取消，重复点击被合并或拒绝，旧窗口不能取消后一次请求', async (ctx) => {
+  const { get, write } = fixture(ctx)
+  const file = write('dist/portable.zip', Buffer.alloc(2100000, 123))
+  const reader = new PackageReader()
+  const locate = () => {
+    const target = get(file)
+    assert(target.kind === 'package')
+    return target
+  }
+  const one = { action: 'hash', token: '1', version: locate().info.version } as const
+  const a = reader.run('main', one, locate)
+  await assert.rejects(reader.run('main', one, locate), /上一次/)
+  await reader.run('main', { ...one, action: 'cancel' }, locate)
+  const two = { ...one, token: '2' }
+  const b = reader.run('main', two, locate)
+  await reader.run('main', { ...one, action: 'cancel' }, locate)
+  await reader.run('other', { ...two, action: 'cancel' }, locate)
+  assert.equal((await a).kind, 'cancelled')
+  assert.equal((await b).kind, 'package')
+  let reads = 0
+  const pending = reader.run('main', one, () => {
+    reads++
+    return locate()
+  })
+  reader.cancelAll()
+  assert.equal((await pending).kind, 'cancelled')
+  assert.equal(reads, 1)
 })

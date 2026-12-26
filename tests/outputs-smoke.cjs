@@ -25,6 +25,7 @@ const { setTimeout: delay } = require('node:timers/promises')
   git('config', 'user.name', 'Desk QA')
   git('config', 'user.email', 'test@example.invalid')
   fs.writeFileSync(path.join(repo, 'README.md'), 'Preview fixture\n')
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'dist/\n')
   git('add', '.')
   git(
     '-c',
@@ -37,9 +38,12 @@ const { setTimeout: delay } = require('node:timers/promises')
     'fixture',
   )
   const url = 'https://example.invalid/guide?a=1#demo'
+  const pkg = require('./package-preview-win.cjs')
   const reply = [
     '[项目文档](' + url + ') 和 https://example.invalid/demo，localhost:4173。',
     '打开 `index.html` 或 [说明](说明%20文档.md)，参见 src/entry.js:2 和 [图片](logo.png)。',
+    '打包结果在 dist/' + pkg.name + ' 和 `dist\\小黑板 测试.exe`。',
+    '另外检查 dist/empty.7z、dist/large.zip、dist/missing.zip。',
     '[越界](../outside.md) [禁用](javascript:alert) ![远程图片](https://example.invalid/image.png)',
     '```text',
     'https://example.invalid/snippet',
@@ -56,7 +60,7 @@ if (fs.existsSync('index.html')) {
   process.exit(0)
 }
 fs.writeFileSync('index.html', '<main>本地预览</main>\n')
-fs.writeFileSync('说明 文档.md', '# 桌面预览测试\n\n[查看源码](./src/entry.js#L2)\n')
+fs.writeFileSync('说明 文档.md', '# 桌面预览测试\n\n[查看源码](./src/entry.js#L2)\n\n[查看安装包](./dist/${pkg.name})\n')
 fs.mkdirSync('src')
 fs.writeFileSync('src/entry.js', '// demo\nexport const title = "预览内容"\n')
 fs.copyFileSync(__dirname + '/fixture.png','logo.png')
@@ -148,6 +152,12 @@ console.log(JSON.stringify({type:'turn.completed'}))
         await modal.getByTitle('查看原文').click()
         await modal.locator('pre').filter({ hasText: '# 桌面预览测试' }).waitFor()
         await modal.getByTitle('预览文档').click()
+        await modal.getByText('查看安装包').click()
+        await modal
+          .locator('.package-path')
+          .getByText('dist/' + pkg.name)
+          .waitFor()
+        await modal.getByTitle('返回上一份文件').click()
         await modal.getByText('查看源码').click()
         await modal.locator('pre mark').filter({ hasText: '预览内容' }).waitFor()
         await modal.getByTitle('返回上一份文件').click()
@@ -159,6 +169,7 @@ console.log(JSON.stringify({type:'turn.completed'}))
       await modal.waitFor({ state: 'hidden' })
     }
     await box.fill('保留这条草稿')
+    await pkg.check({ main, task, link, preview, launched, checkLaunch, box })
     await main.screenshot({ path: path.join(dir, 'links.png'), scale: 'css' })
     await link(main, '项目文档').click()
     await checkLaunch('openExternal', url)
@@ -257,7 +268,7 @@ console.log(JSON.stringify({type:'turn.completed'}))
     const committed = await state()
     assert.equal(committed.detail.committed.length, 4)
     assert.equal(git('rev-parse', task.branch), committed.tasks[0].commit)
-    assert.equal(git('ls-tree', '--name-only', 'main'), 'README.md')
+    assert.equal(git('ls-tree', '--name-only', 'main'), '.gitignore\nREADME.md')
     await webShortcut.click()
     await checkLaunch('openPath', html)
     await main.screenshot({ path: path.join(dir, 'committed.png'), scale: 'css' })

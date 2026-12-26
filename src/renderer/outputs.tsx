@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Check, Copy, FolderOpen, X } from 'lucide-react'
+import { ArrowLeft, Check, Copy, FolderOpen, Package, X } from 'lucide-react'
 import type { OutputResult } from '../shared'
 import type { Components } from 'react-markdown'
+import { PackagePreview } from './package-preview'
 import { lineOf, relativeOutput } from './output-links'
 import { mayHaveMath, optionalModule, plainReply } from './formatting'
 import './outputs.css'
@@ -117,7 +118,7 @@ type Props = {
   title?: string
   className?: string
 }
-type Preview = Extract<OutputResult, { content: string }>
+type Preview = Extract<OutputResult, { name: string }>
 
 function failure(e: unknown) {
   return (
@@ -172,7 +173,7 @@ function FilePreview({
       try {
         const next = relativeOutput(href, file.relative)
         const target = await window.desk.output(id, next)
-        if ('content' in target) {
+        if ('name' in target) {
           setCopied(false)
           setSource(!!lineOf(next))
           setHistory((prev) => [...prev.slice(-9), { file: target, value: next }])
@@ -193,6 +194,7 @@ function FilePreview({
   const image = file.kind === 'image'
   const line = !image ? lineOf(value) : undefined
   const copy = async () => {
+    if (file.kind !== 'text') return
     try {
       await navigator.clipboard.writeText(file.content)
       setCopied(true)
@@ -204,7 +206,7 @@ function FilePreview({
   return (
     <dialog
       ref={ref}
-      className="output-preview"
+      className={'output-preview' + (file.kind === 'package' ? ' package-preview' : '')}
       aria-label={file.name}
       onCancel={close}
       onKeyDown={(e) => e.stopPropagation()}
@@ -230,8 +232,9 @@ function FilePreview({
             <ArrowLeft />
           </button>
         )}
+        {file.kind === 'package' && <Package aria-hidden="true" />}
         <b className="ellipsis grow" title={file.name}>
-          {file.name}
+          {file.kind === 'package' ? '本地文件' : file.name}
         </b>
         {line && source && <small>第 {line} 行</small>}
         {size && <small>{size}</small>}
@@ -244,18 +247,22 @@ function FilePreview({
             {source ? '预览' : '原文'}
           </button>
         )}
-        {!image && (
+        {file.kind === 'text' && (
           <button type="button" title={copied ? '已复制' : '复制内容'} onClick={copy}>
             {copied ? <Check /> : <Copy />}
           </button>
         )}
-        <button
-          type="button"
-          title="在文件夹中显示"
-          onClick={() => window.desk.output(id, value, 'reveal').catch((e) => fail(failure(e)))}
-        >
-          <FolderOpen />
-        </button>
+        {file.kind !== 'package' && (
+          <button
+            type="button"
+            title="在文件夹中显示"
+            onClick={() =>
+              window.desk.output(id, value, 'reveal').catch((e) => fail(failure(e)))
+            }
+          >
+            <FolderOpen />
+          </button>
+        )}
         <button type="button" title="关闭预览" onClick={close}>
           <X />
         </button>
@@ -265,7 +272,9 @@ function FilePreview({
           {error}
         </div>
       )}
-      {image ? (
+      {file.kind === 'package' ? (
+        <PackagePreview key={value} id={id} value={value} initial={file} />
+      ) : image ? (
         <img
           alt={file.name}
           src={file.content}
@@ -289,8 +298,15 @@ export function OutputLink({ id, value, intent = 'open', title, className, child
   const busy = useRef(false)
   React.useEffect(() => {
     if (!error) return
-    const timer = setTimeout(() => fail(''), 4000)
-    return () => clearTimeout(timer)
+    const clear = () => fail('')
+    const timer = setTimeout(clear, 4000)
+    document.addEventListener('pointerdown', clear, true)
+    document.addEventListener('keydown', clear, true)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('pointerdown', clear, true)
+      document.removeEventListener('keydown', clear, true)
+    }
   }, [error])
   const open = async (event: React.MouseEvent) => {
     event.preventDefault()
@@ -300,7 +316,7 @@ export function OutputLink({ id, value, intent = 'open', title, className, child
     fail('')
     try {
       const result = await window.desk.output(id, value, intent)
-      if ('content' in result) preview(result)
+      if ('name' in result) preview(result)
     } catch (e) {
       fail(failure(e))
     } finally {

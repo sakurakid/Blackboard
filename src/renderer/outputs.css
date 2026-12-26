@@ -104,3 +104,74 @@ body > .output-error {
   pointer-events: none;
   z-index: 200;
 }
+
+dialog.output-preview.package-preview[open] {
+  width: min(438px, 94vw);
+}
+.package-preview header > svg {
+  color: var(--blue);
+  margin-right: 5px;
+}
+.package-details {
+  padding: 8px 18px 16px;
+  font-size: 13px;
+  overflow: auto;
+  line-height: 1.6;
+}
+.package-path {
+  gap: 4px;
+  padding: 2px 0;
+}
+.package-path span {
+  font-size: 14px;
+  color: var(--text);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.package-details dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 22px;
+  margin: 14px 0;
+}
+.package-details dt,
+.package-details small {
+  color: var(--soft);
+}
+.package-details dd {
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+.package-details p {
+  margin: 10px 0;
+}
+.package-details code {
+  display: block;
+  font:
+    13px/1.6 Consolas,
+    ui-monospace,
+    Menlo,
+    monospace;
+  font-variant-ligatures: none;
+  width: min(100%, 32.4ch);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.package-actions {
+  margin-top: 16px;
+  gap: 10px;
+}
+.package-actions small {
+  font-size: 12px;
+}
+.package-actions button {
+  flex: none;
+  color: var(--blue);
+  background: var(--blue-tint);
+  height: 31px;
+  font-size: 13px;
+  padding-inline: 10px;
+}
+.package-actions button:hover:not(:disabled) {
+  background: #83abf129;
+}
