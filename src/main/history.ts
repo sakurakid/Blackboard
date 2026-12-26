@@ -141,13 +141,14 @@ export class History {
 
   summary(t: Task): Summary {
     if (!this.loaded(t)) {
-      const { status, provider, runs } = this.index.get(t)!
-      return { status, provider, runs }
+      const { status, provider, runs, compared } = this.index.get(t)!
+      return { status, provider, runs, compared }
     }
     const last = t.runs.at(-1)
     return {
       status: status(t),
       provider: last?.dispatch?.planner?.provider || last?.provider || t.provider,
+      compared: last?.dispatch?.direct?.kind === 'compare' || undefined,
       runs: t.runs.length,
     }
   }

@@ -34,7 +34,8 @@ test('长问题和长答复平分余量，短答保全，组合字符与家庭�
     '完整短答',
   ])
   const before = structuredClone(runs)
-  const { tail, log } = view(runs)
+  const { tail, log, comparison } = view(runs)
+  assert.equal(comparison, 'excerpt')
   assert(tail.length <= 16000 && tail.length > 15940)
   for (const text of [
     '问题开头',
@@ -101,11 +102,14 @@ test('前文只占剩余空间，不向后继提供失败、未执行或被排�
 
 test('手改记录保持原文和旧版截尾规则，不按模型重新分配或覆盖', () => {
   const group = compare('初始问题', ['甲', '乙', '丙'])
+  assert.equal(view(group).comparison, 'full')
   const manual = '保留这条手工结论'
   assert.deepEqual(view(group, manual), { tail: manual, log: manual })
   const long = manual.repeat(3000)
   assert.equal(view(group, long).tail, '（仅最近 16000 字）\n' + long.slice(-16000))
   assert.throws(() => view(group, manual, 'group'), /历史内容已变化/)
+  group[1].answer = '   '
+  assert.equal(view(group).comparison, undefined)
   const ordinary = [{ ...group[0], dispatch: undefined, answer: '普通回复' }]
   assert.equal(view(ordinary).tail, thread({ runs: ordinary }))
 })

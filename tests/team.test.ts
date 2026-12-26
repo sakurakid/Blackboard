@@ -1276,6 +1276,7 @@ test('首家失败不丢原问题，重试综合步骤只读到上轮完整的�
   e.handle({ action: 'direct', value: 'compare', id: t.id, recipients: ['codex', 'claude'] })
   send(question)
   await done()
+  assert.equal(e.detail(t).comparison, undefined)
   const partial = e.detail(t).context
   assert(partial.includes(question))
   assert.match(partial, /Codex · 失败/)
@@ -1284,6 +1285,7 @@ test('首家失败不丢原问题，重试综合步骤只读到上轮完整的�
   retry()
   await done()
   const view = e.detail(t)
+  assert.equal(view.comparison, 'full')
   assert(view.context.includes('采用甲方案') && view.context.includes('采用乙方案'))
   assert(view.context.indexOf('采用甲方案') < view.context.indexOf('采用乙方案'))
   assert.equal(view.context.split(question).length, 2)

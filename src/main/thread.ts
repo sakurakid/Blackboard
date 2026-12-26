@@ -1,4 +1,4 @@
-import { names, type Run, type Task } from '../shared'
+import { names, type Detail, type Run, type Task } from '../shared'
 
 export function thread(t: Pick<Task, 'runs'>, legacy = false) {
   return t.runs
@@ -31,7 +31,10 @@ function excerpt(text: string, budget: number) {
   return text.slice(0, prefix.index) + gap + text.slice(suffix.index + suffix.segment.length)
 }
 
-function comparison(runs: Run[], log: string) {
+function comparison(
+  runs: Run[],
+  log: string,
+): { tail: string; comparison?: Detail['comparison'] } | undefined {
   const dispatch = runs.at(-1)?.dispatch
   const target = dispatch?.direct
   if (!dispatch || target?.kind !== 'compare' || ![2, 3].includes(target.providers?.length))
@@ -55,22 +58,33 @@ function comparison(runs: Run[], log: string) {
       }
     }),
   ]
+  const complete = group.length === target.providers.length && parts.every((p) => p.body.trim())
+  let clipped = false
   let space = limit - parts.map((x) => x.heading).join('\n\n').length
   // Give short replies their exact cost first, then share remaining space.
   const byLength = parts.slice().sort((a, b) => a.body.length - b.body.length)
   byLength.forEach((part, i) => {
-    part.body = excerpt(part.body, Math.floor(space / (parts.length - i)))
+    const budget = Math.floor(space / (parts.length - i))
+    if (part.body.length > budget) clipped = true
+    part.body = excerpt(part.body, budget)
     space -= part.body.length
   })
   const latest = parts.map((x) => x.heading + x.body).join('\n\n')
-  if (start === 0 || space === 0) return latest
+  const previous = start && space ? earlier(log, group, space) : ''
+  return {
+    tail: previous + latest,
+    ...(complete ? { comparison: clipped ? 'excerpt' : 'full' } : {}),
+  }
+}
+
+function earlier(log: string, group: Run[], space: number) {
   // The original prefix includes its separator before the comparison.
   const prior = log.slice(0, log.length - thread({ runs: group }).length)
-  if (prior.length <= space) return prior + latest
-  if (space <= previousGap.length + 2) return latest
+  if (prior.length <= space) return prior
+  if (space <= previousGap.length + 2) return ''
   const skip = prior.length - space + previousGap.length
   const last = segments(prior).containing(skip - 1)!
-  return previousGap + prior.slice(last.index + last.segment.length) + latest
+  return previousGap + prior.slice(last.index + last.segment.length)
 }
 
 export function threadView(t: Task, stored: string, generated: string, excluding?: string) {
@@ -79,8 +93,7 @@ export function threadView(t: Task, stored: string, generated: string, excluding
   const runs = excluding ? t.runs.filter((r) => r.dispatch?.id !== excluding) : t.runs
   const log = excluding ? thread({ runs }) : automatic ? generated : stored
   const recent = automatic ? comparison(runs, log) : undefined
-  return {
-    log,
-    tail: recent ?? (log.length > limit ? '（仅最近 16000 字）\n' + log.slice(-limit) : log),
-  }
+  return recent
+    ? { log, ...recent }
+    : { log, tail: log.length > limit ? '（仅最近 16000 字）\n' + log.slice(-limit) : log }
 }

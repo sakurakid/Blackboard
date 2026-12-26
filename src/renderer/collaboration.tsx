@@ -1,8 +1,24 @@
 import { reviewers, reviewRevision } from '../direct'
 import React, { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, Check, RefreshCw, X } from 'lucide-react'
-import { names, providers, type Provider, type Run, type Snapshot, type Task } from '../shared'
+import {
+  ArrowDown,
+  ArrowRight,
+  ChevronDown,
+  Check,
+  RefreshCw,
+  UsersRound,
+  X,
+} from 'lucide-react'
+import {
+  names,
+  providers,
+  type Detail,
+  type Provider,
+  type Run,
+  type Snapshot,
+  type Task,
+} from '../shared'
 import { current, Floating, Logo, type Act } from './pickers'
 import { Rich } from './outputs'
 import './collaboration.css'
@@ -25,6 +41,83 @@ export function shortcuts(db: Snapshot, task: Task) {
     compare: allowed && choices.length >= 2 ? choices : undefined,
     revision,
   }
+}
+
+export function TaskLogo({ task }: { task: Task }) {
+  const last = task.runs.at(-1)
+  if (task.summary?.compared || last?.dispatch?.direct?.kind === 'compare')
+    return <UsersRound className="compared" role="img" aria-label="分别回答" />
+  return (
+    <Logo
+      p={
+        task.summary?.provider ||
+        last?.dispatch?.planner?.provider ||
+        last?.provider ||
+        task.provider
+      }
+    />
+  )
+}
+
+export function FollowUp({
+  task,
+  comparison,
+  canDevelop,
+  draft,
+  busy,
+  fill,
+}: {
+  task: Task
+  comparison: Detail['comparison']
+  canDevelop: boolean
+  draft: string
+  busy: boolean
+  fill: (text: string) => void
+}) {
+  const last = task.runs.at(-1)
+  const occupied = !!draft || !!task.attachments?.length
+  if (!comparison) {
+    // A Git question is classed as a review even when it asks for no plan.
+    if (
+      !canDevelop ||
+      occupied ||
+      task.access === 'read' ||
+      last?.mode !== '审阅' ||
+      last.state !== '已完成' ||
+      last.dispatch?.direct ||
+      !/方案|计划|设计|实现思路|改造步骤|\b(plan|design)\b/i.test(
+        last.dispatch?.message || last.prompt,
+      )
+    )
+      return null
+    return (
+      <button
+        className="apply-plan"
+        disabled={busy}
+        onClick={() => fill('请实现上面的方案，并验证改动。')}
+      >
+        按方案开发 <ArrowRight />
+      </button>
+    )
+  }
+  const excerpt = comparison === 'excerpt'
+  const prompt =
+    '只读，请直接综合上轮各家的回答，无需再分工。围绕原问题说明共识、关键分歧和依据不足的地方，给出你的建议和理由。' +
+    (excerpt ? '部分内容已摘录，请指出还需要核对哪些原文。' : '')
+  return (
+    <div className="compare-follow row">
+      <button
+        type="button"
+        disabled={busy || occupied}
+        title={occupied ? '保留现有草稿，清空后可重新填入' : '把只读问题填入草稿，编辑后再发送'}
+        onClick={() => fill(prompt)}
+      >
+        综合各家意见 <ArrowDown />
+      </button>
+      {excerpt && <small>长内容已摘录</small>}
+      {occupied && <small>{draft === prompt ? '已填入草稿' : '已保留现有草稿'}</small>}
+    </div>
+  )
 }
 
 export function Resume({

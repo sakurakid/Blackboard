@@ -263,6 +263,7 @@ console.log(JSON.stringify({type:'turn.completed'}))
     await main.locator('.foot .output-link.page-link').click()
     await checkLaunch('openPath', html)
     assert.equal(await webShortcut.count(), 1)
+    assert.equal(await main.locator('.apply-plan, .compare-follow').count(), 0)
     // The image preview shares the shortcut style and stays on the selected file.
     await main.locator('.side .file.active').filter({ hasText: 'logo.png' }).waitFor()
     await main.getByText('预览图片', { exact: true }).click()

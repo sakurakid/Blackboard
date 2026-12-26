@@ -204,7 +204,13 @@ export function merging(t: Task) {
 }
 export type Task = {
   integration?: Integration
-  summary?: { status: string; provider: Provider; runs: number; hasDraft?: boolean }
+  summary?: {
+    status: string
+    provider: Provider
+    runs: number
+    hasDraft?: boolean
+    compared?: boolean
+  }
   undo?: { id: string; group: string; files: string[] }
   restored?: { group: string; files: string[] }
   unread?: string
@@ -255,6 +261,7 @@ export type State = {
   profilesRoot: string
 }
 export type Detail = {
+  comparison?: 'full' | 'excerpt'
   canBorrow?: boolean
   rules?: string[]
   contextKey?: string

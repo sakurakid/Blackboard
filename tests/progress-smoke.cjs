@@ -64,12 +64,15 @@ async function run() {
     await p.reload()
     await p.getByTitle('在当前项目新建对话').click()
     await p.locator('.tab').getByText('新对话').waitFor()
-    await send('只读检查配置')
+    await send('只读，请列出配置核对方案')
     await p.getByText('第一次检查完成。', { exact: true }).waitFor()
     const task = async () => {
       const state = await db()
       return state.tasks.find((t) => t.id === state.current)
     }
+    await p.getByText('按方案开发', { exact: true }).click()
+    assert.equal(await box.inputValue(), '请实现上面的方案，并验证改动。')
+    assert.equal((await task()).runs.length,1)
     const previous = await open((await task()).runs[0].id)
     await send('只读，验收流')
     await p.locator('.send.stopping').waitFor()

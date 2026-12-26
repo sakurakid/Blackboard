@@ -18,6 +18,16 @@ if (args[0] === 'usage' || args[0] === 'auth') { console.log('{"loggedIn":true}'
 if (args[0] === 'app-server') process.exit()
 const raw = fs.readFileSync(0, 'utf8')
 const text = name === 'agy' ? JSON.parse(raw).message.content : raw
+if (text.includes('两个 Git 恢复方案')) {
+  if (name==='claude' && !fs.existsSync(path.join(__dirname,'last-ready')))process.exit(1)
+  if (text.includes('综合上轮各家')) {
+    if(name!=='codex'|| !args.includes('read-only'))process.exit(5)
+    fs.writeFileSync(path.join(__dirname,'sent-review'),text,{flag:'wx'})
+    console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'综合意见已生成。'}}))
+    console.log(JSON.stringify({type:'turn.completed'}))
+    return
+  }
+}
 if (text.includes('对照长答') || text.includes('继续讨论')) {
   const point = name === 'codex' ? '用数据库约束保证同一时段只写入一次。'
     : name === 'agy' ? '把写入放在事务里，并发失败后提示重试。'
@@ -135,6 +145,85 @@ async function exercise(count) {
     await shot('answers-' + count)
     const jumps = p.getByRole('navigation', { name: '本轮回答导航' })
     assert.equal(await jumps.count(), 0)
+    const suggestion = p.getByRole('button', { name: '综合各家意见', exact: true })
+    const groupIcon = (root) => root.getByRole('img', { name: '分别回答' })
+    const item = p.locator('#task-' + t.id)
+    await groupIcon(p.locator('.tab')).waitFor()
+    await groupIcon(item).waitFor()
+    await suggestion.waitFor()
+    assert(await suggestion.isEnabled())
+    assert.equal(await p.getByText('长内容已摘录').count(), 0)
+    assert.equal(await p.locator('.apply-plan').count(), 0)
+    const checkDraft = async (clipped) => {
+      const prompt = await box.inputValue()
+      assert.match(prompt, /^只读，/)
+      for (const key of ['共识', '关键分歧', '依据不足', '建议']) assert(prompt.includes(key))
+      assert.equal(prompt.includes('摘录'), clipped)
+      assert(await box.evaluate((el) => el === document.activeElement))
+      assert(await suggestion.isDisabled())
+      await p.getByText('已填入草稿', { exact: true }).waitFor()
+      const current = await state()
+      const entry = current.tasks.find((x) => x.id === t.id)
+      assert.equal(entry.provider, t.provider)
+      assert.equal(entry.access, t.access)
+      assert.equal(entry.single, t.single)
+      assert.equal(entry.runs.length, clipped ? 6 : count)
+      assert(!entry.direct)
+      assert.equal(await p.locator('.send.stopping').count(), 0)
+      return prompt
+    }
+    if (count === 2) {
+      await box.fill('  ')
+      assert(await suggestion.isDisabled())
+      await box.fill('')
+      await suggestion.focus()
+      await p.keyboard.press('Enter')
+      const prompt = await checkDraft(false)
+      await p.getByTitle('新建讨论', { exact: true }).click()
+      await p.locator('.tab').getByText('新对话').waitFor()
+      assert.equal(await suggestion.count(), 0)
+      await groupIcon(item).waitFor()
+      await p.reload()
+      await groupIcon(item).waitFor()
+      await item.click()
+      await groupIcon(p.locator('.tab')).waitFor()
+      assert.equal(await box.inputValue(), prompt)
+      assert(await suggestion.isDisabled())
+      // In a real worktree, one failed answer must leave only the retry.
+      // Once complete the follow-up stays read-only and requires its own Enter.
+      const sample = await p.evaluate(() => window.desk.invoke({ action: 'sample' }))
+      await p.reload()
+      await p.locator('#task-' + sample.current + '.active').waitFor()
+      await box.fill('继续讨论，给出两个 Git 恢复方案。')
+      await p.getByTitle('添加附件', { exact: true }).click()
+      await p.locator('.attachment-menu').getByText(label).click()
+      await p.locator('.direct-recipients').waitFor()
+      await box.press('Enter')
+      const retry = p.getByText('重试未完成的步骤', { exact: true })
+      await retry.waitFor()
+      assert.equal(await suggestion.count(), 0)
+      assert.equal(await p.locator('.apply-plan').count(), 0)
+      fs.writeFileSync(path.join(root, 'last-ready'), '')
+      await retry.click()
+      await suggestion.waitFor()
+      assert.equal(await retry.count(), 0)
+      assert.equal(await p.locator('.apply-plan').count(), 0)
+      await box.fill('')
+      await suggestion.click()
+      const check = await box.inputValue()
+      assert.match(check, /^只读，/)
+      assert(!fs.existsSync(path.join(root, 'sent-review')))
+      await box.press('Enter')
+      await p.locator('article').last().getByText('综合意见已生成。', { exact: true }).waitFor()
+      assert.equal(await suggestion.count(), 0)
+      const now = await state()
+      const current = now.tasks.find((x) => x.id === sample.current)
+      assert.equal(current.runs.length, 3)
+      assert.equal(current.runs.at(-1).mode, '审阅')
+      assert(!current.runs.at(-1).native)
+      assert(fs.existsSync(path.join(root, 'sent-review')))
+      console.log('Partial comparison, retry, read-only Git follow-up and markers OK')
+    }
     if (count === 3) {
       await app.evaluate(({ BrowserWindow }) =>
         BrowserWindow.getAllWindows()[0].setSize(860, 650),
@@ -194,6 +283,9 @@ async function exercise(count) {
       await shot('long-compare')
       await jumps.getByText('原问题').click()
       assert.match(await p.locator('.question:focus').textContent(), /对照长答/)
+      assert(await suggestion.isDisabled())
+      await p.getByText('已保留现有草稿').waitFor()
+      await p.getByText('长内容已摘录').waitFor()
       const { detail } = await state()
       assert(detail.log.length > 20000)
       await p.getByTitle('查看下轮上下文').click()
@@ -222,11 +314,23 @@ async function exercise(count) {
       assert.doesNotMatch(recent, /独立回答用户原始请求/)
       await p.keyboard.press('Escape')
       await preview.waitFor({ state: 'hidden' })
-      await box.fill('继续讨论，请综合刚才的三份结论。')
+      assert.equal(await box.inputValue(), '先留这份草稿')
+      await box.fill('')
+      await suggestion.click()
+      const prompt = await checkDraft(true)
+      await shot('summarize-small')
+      assert(
+        await p
+          .locator('.compare-follow')
+          .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      )
+      await box.fill(prompt + '继续讨论，请综合刚才的三份结论。')
       await box.press('Enter')
       await p.locator('article').nth(2).locator('.message .prose p').first().waitFor()
       assert(fs.readFileSync(path.join(root, 'followup.call'), 'utf8').includes(detail.context))
       assert.equal(await jumps.count(), 1)
+      assert.equal(await suggestion.count(), 0)
+      assert.equal(await groupIcon(p.locator('.tab')).count(), 0)
       await p.waitForFunction(
         () =>
           document.querySelector('.compare-links').getBoundingClientRect().bottom <

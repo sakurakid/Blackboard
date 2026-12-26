@@ -9,7 +9,7 @@ import { Mark, Starters, Welcome } from './start'
 import { Diff, FileLabel, ChangeList } from './review'
 import { canWrite, restrictEdits } from '../intent'
 import { OutputLink } from './outputs'
-import { Board, Resume, Rename, shortcuts } from './collaboration'
+import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
 import { Turns, PreviewImage, commitAnchor } from './turns'
 import { RunWindow } from './run-window'
 import { useImages } from './attachments'
@@ -1258,14 +1258,7 @@ function App() {
                           )}
                         </span>
                         <small className="row">
-                          <Logo
-                            p={
-                              item.summary?.provider ||
-                              item.runs.at(-1)?.dispatch?.planner?.provider ||
-                              item.runs.at(-1)?.provider ||
-                              item.provider
-                            }
-                          />
+                          <TaskLogo task={item} />
                           <span className="grow ellipsis">
                             {project.discussion ? '无项目' : item.branch || '当前目录'}
                           </span>
@@ -1319,11 +1312,7 @@ function App() {
             </button>
           )}
           <div className="tab row">
-            {t ? (
-              <Logo p={r?.dispatch?.planner?.provider || r?.provider || t.provider} />
-            ) : (
-              <Layers />
-            )}
+            {t ? <TaskLogo task={t} /> : <Layers />}
             <span className="ellipsis">{t?.title || '开始'}</span>
           </div>
           <button
@@ -1496,23 +1485,22 @@ function App() {
                   }
                 />
                 {!running &&
-                  r?.state === '已完成' &&
-                  r.mode === '审阅' &&
                   !direct &&
-                  p.git &&
-                  p.base &&
-                  t.access !== 'read' &&
-                  !hasMessage &&
-                  !t.proposal && (
-                    <button
-                      className="apply-plan"
-                      onClick={() => {
-                        updateDraft('请实现上面的方案，并验证改动。')
-                        input.current?.focus()
+                  !t.closed &&
+                  !t.proposal &&
+                  !d.warning &&
+                  !lastError(t) && (
+                    <FollowUp
+                      task={t}
+                      canDevelop={!!(p.git && p.base)}
+                      draft={draft}
+                      busy={busy}
+                      comparison={d.comparison}
+                      fill={(text) => {
+                        updateDraft(text)
+                        input.current?.focus({ preventScroll: true })
                       }}
-                    >
-                      按方案开发 <ArrowRight />
-                    </button>
+                    />
                   )}
                 {!executing && !lastError(t) && !t.commit && !files.length && testButton && (
                   <div className="row actions">

@@ -383,8 +383,9 @@ export class Engine {
       if (!p.discussion && !t.closed) d.rules = ruleFiles(t.dir)
       const notes = fs.readFileSync(path.join(this.board(t), 'issue.md'), 'utf8')
       const stored = fs.readFileSync(path.join(this.board(t), 'thread-log.md'), 'utf8')
-      const { log, tail } = threadView(t, stored, d.log, excluding)
+      const { log, tail, comparison } = threadView(t, stored, d.log, excluding)
       d.log = log
+      if (comparison) d.comparison = comparison
       if (notes !== t.board) {
         t.board = notes
       }

@@ -1,3 +1,20 @@
+.compared,
+.compare-follow button:not(:disabled) {
+  color: var(--mint);
+}
+.compare-follow {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -8px 0 12px;
+}
+.compare-follow button {
+  background: #243331;
+  padding: 6px 10px;
+}
+.compare-follow small {
+  color: var(--dim);
+  font-size: 12px;
+}
 .reading .retry-actions {
   margin: -14px 0 12px;
   gap: 6px;
