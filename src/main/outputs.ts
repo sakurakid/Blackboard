@@ -111,6 +111,7 @@ export function resolveOutput(root: string, db: State, request: OutputRequest): 
       throw Error('网页地址无效')
     }
   }
+  if (db.projects.some((p) => p.id === t.pid && p.discussion)) throw Error('自由讨论不能打开本地文件')
   if (r?.isolated) throw Error(pending)
   if (t.closed && t.branch) throw Error('任务工作目录已清理，无法打开本地文件')
   const file = taskFile(root, t, localPath(value))

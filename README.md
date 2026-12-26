@@ -15,6 +15,10 @@ npm ci
 npm run dev
 ```
 
+只想交流想法时，选「直接讨论」。不需要目录或 Git，可以粘贴截图、点名分工，把结论留在黑板上。讨论只使用当前对话的材料，不能引用项目文件。打开项目会另外创建任务，保留讨论草稿和记录。两种方式都使用本机已登录的模型 CLI。
+
+切换任务按 Ctrl+K，输入项目名、分支或任务名，可用空格组合关键词。按 ↑ ↓ 选择，Enter 切换，Esc 返回原输入框。在项目中按 Ctrl+N 打开同项目快捷对话，Ctrl+Shift+N 可指定任务名和分支。起始页按 Ctrl+N 可直接讨论。macOS 用 ⌘ 代替 Ctrl。
+
 首次打开可选「体验本地示例」，无需登录模型。要在真实项目里发送请求，先安装并登录准备使用的 CLI。任务消息、附件和相关上下文会发送给参与本轮的模型。
 
 | 平台 | 在项目根目录执行 | 启动文件 |
@@ -161,6 +165,7 @@ npm run build
 npm test
 CLI_LOOPBACK=1 npm test
 npm run smoke
+node tests/discussion-smoke.cjs
 node tests/workflow-smoke.cjs
 node tests/inspector-smoke.cjs
 node tests/outputs-smoke.cjs
@@ -169,7 +174,7 @@ node tests/outputs-smoke.cjs
 `npm run dev` 用于交互开发。回环测试使用本机 CLI 和模拟响应，不消耗真实模型额度。
 
 - macOS 上运行 `npm run mac`。本地签名和校验成功后替换 `dist` 内的应用，保留最近一份可识别的旧版备份。无法验证的旧包会保留。当前未做发行签名或公证。
-- Windows 上运行 `npm run win` 再执行 `npm run smoke:win`。这组测试使用本地模拟 CLI，覆盖打包应用的六个桌面流程。真实模型登录和计费调用需另行验证。
+- Windows 上运行 `npm run win` 再执行 `npm run smoke:win`。这组测试使用本地模拟 CLI，覆盖打包应用的七个桌面流程。真实模型登录和计费调用需另行验证。
 - `npm run clean:qa` 只预览可清理的缓存数量。`npm run clean:qa -- --apply` 仅清理已退出桌面测试实例的浏览器缓存，保留任务、工作树、测试记录和 `.local-data/desktop`。
 
 [架构](docs/architecture-design.md) · [生命周期](docs/task-lifecycle-spec.md) · [界面规范](docs/ui-design.md)

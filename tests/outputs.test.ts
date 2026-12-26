@@ -16,6 +16,7 @@ function fixture(ctx: TestContext) {
   const dispatch = { id: 'turn', planner: { id: 'p' } }
   const t = {
     id: 'a',
+    pid: 'project',
     branch: 'local',
     dir,
     runs: [
@@ -26,7 +27,11 @@ function fixture(ctx: TestContext) {
       { id: 'r5', state: '已完成' },
     ],
   } as Task
-  const db = { current: t.id, tasks: [t, { id: 'b', dir: home, runs: [{ id: 'other' }] }] } as State
+  const db = {
+    projects: [{ id: 'project', path: dir, git: true }],
+    current: t.id,
+    tasks: [t, { id: 'b', dir: home, runs: [{ id: 'other' }] }],
+  } as State
   const get = (value: string, id = 'r2', panelRoot?: string) =>
     resolveOutput(home, db, { value, id, panelRoot })
   const write = (file: string, content: string | Buffer) => {
@@ -50,6 +55,14 @@ function fixture(ctx: TestContext) {
   }
   return { home, db, dir, t, write, get, opens, shell }
 }
+
+test('自由讨论只提供网页链接，不解析本地文件', (ctx) => {
+  const { get, db, write } = fixture(ctx)
+  db.projects[0].discussion = true
+  write('note.txt', 'text')
+  assert.throws(() => get('note.txt'), /自由讨论/)
+  assert.equal(get('https://example.invalid').kind, 'url')
+})
 
 test('网页链接仅将 HTTP(S) 地址交给系统，保留参数、中文和锚点', async (ctx) => {
   const { get, shell, opens } = fixture(ctx)
@@ -134,8 +147,12 @@ test('工作树中的 HTML、PDF 使用默认应用，脚本、未知文件和�
   }
   for (const file of [html, pdf])
     assert.equal((await presentOutput(get(file, 'a'), shell)).kind, 'opened')
-  for (const file of reveal) assert.equal((await presentOutput(get(file), shell)).kind, 'revealed')
-  await presentOutput(resolveOutput(home, db, { id: 'a', intent: 'reveal', value: html }), shell)
+  for (const file of reveal)
+    assert.equal((await presentOutput(get(file), shell)).kind, 'revealed')
+  await presentOutput(
+    resolveOutput(home, db, { id: 'a', intent: 'reveal', value: html }),
+    shell,
+  )
   assert.deepEqual(opens, [
     'file ' + html,
     'file ' + pdf,

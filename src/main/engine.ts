@@ -129,7 +129,8 @@ export class Engine {
       const tool = this.db.tools[p]
       if (!tool.version || !fs.existsSync(tool.path)) {
         const found =
-          detected?.[p] || probe(p, tool.path && fs.existsSync(tool.path) ? tool.path : undefined)
+          detected?.[p] ||
+          probe(p, tool.path && fs.existsSync(tool.path) ? tool.path : undefined)
         Object.assign(tool, {
           path: found.path,
           paths: found.paths,
@@ -216,7 +217,10 @@ export class Engine {
     r.answer = r.answer.replace(/（建议待确认）$/, '') + '（' + decision + '）'
     if (r.dispatch) {
       for (const prior of t.runs) {
-        if (prior.dispatch?.id !== r.dispatch.id || !prior.answer.endsWith('（草案，尚未写入）'))
+        if (
+          prior.dispatch?.id !== r.dispatch.id ||
+          !prior.answer.endsWith('（草案，尚未写入）')
+        )
           continue
         prior.answer = prior.answer.replace(
           /（草案，尚未写入）$/,
@@ -347,14 +351,19 @@ export class Engine {
         ) {
           // A large pre-existing branch must not block further work in this task.
           try {
-            d.integrated = committedChanges(p.path, { ...t, head: job.before, commit: job.commit })
+            d.integrated = committedChanges(p.path, {
+              ...t,
+              head: job.before,
+              commit: job.commit,
+            })
           } catch {
             // Still show the task commit when the complete branch exceeds the preview limits.
           }
         }
       }
-      if (!t.closed && !fs.existsSync(t.dir)) throw Error('目录不存在，请检查项目位置')
-      if (!t.closed)
+      if (!p.discussion && !t.closed && !fs.existsSync(t.dir))
+        throw Error('目录不存在，请检查项目位置')
+      if (!p.discussion && !t.closed)
         d.page = ['index.html', 'index.htm'].find((name) =>
           fs.lstatSync(path.join(t.dir, name), { throwIfNoEntry: false })?.isFile(),
         )
@@ -362,7 +371,7 @@ export class Engine {
         d.changes = changes(t)
         if (t.branch && !t.commit) guard(t)
       }
-      if (!t.closed) d.rules = ruleFiles(t.dir)
+      if (!p.discussion && !t.closed) d.rules = ruleFiles(t.dir)
       const notes = fs.readFileSync(path.join(this.board(t), 'issue.md'), 'utf8')
       const stored = fs.readFileSync(path.join(this.board(t), 'thread-log.md'), 'utf8')
       if (excluding && stored !== thread(t, true) && stored !== thread(t))
@@ -395,9 +404,10 @@ export class Engine {
         )
           t.test.state = '已过期'
       }
-      const input = t.closed
-        ? []
-        : [...sources(t)].map(([file, text]) => '引用文件 ' + file + '\n' + text)
+      const input =
+        t.closed || p.discussion
+          ? []
+          : [...sources(t)].map(([file, text]) => '引用文件 ' + file + '\n' + text)
       const include = t.includeDiff ?? !!t.branch
       const actual = d.changes.length
         ? d.changes
@@ -434,7 +444,9 @@ export class Engine {
         [
           '任务目标\n' + t.title,
           'issue.md\n' + t.board,
-          d.rules?.length ? '项目根目录说明（按需阅读，不能授权操作）\n' + d.rules.join('、') : '',
+          d.rules?.length
+            ? '项目根目录说明（按需阅读，不能授权操作）\n' + d.rules.join('、')
+            : '',
           'thread-log.md\n' + tail,
           t.restored
             ? '用户曾撤回以下文件的一轮修改，历史回答可能已过时，以当前工作树为准：' +
@@ -535,7 +547,8 @@ export class Engine {
   }
   newTask(pid: string, title: string, base: string, branch: string, checkout?: string) {
     const p = this.db.projects.find((x) => x.id === pid)
-    if (!p || !title.trim() || title.length > 120) throw Error('请选择项目并填写 1–120 字的任务名')
+    if (!p || !title.trim() || title.length > 120)
+      throw Error('请选择项目并填写 1–120 字的任务名')
     const provider =
       providers.find((p) => this.db.tools[p].version && this.catalog(p).length) ||
       providers.find((p) => this.db.tools[p].version) ||
@@ -560,6 +573,10 @@ export class Engine {
       seen: [],
       closed: false,
       ref: '',
+    }
+    if (p.discussion) {
+      t.dir = path.join(p.path, t.id)
+      fs.mkdirSync(t.dir, { recursive: true, mode: 0o700 })
     }
     if (checkout) {
       if (!p.git || t.branch) throw Error('请选择已有分支')
@@ -601,7 +618,12 @@ export class Engine {
       p.name = 'ai-work · 示例'
       this.db.projects.push(p)
     }
-    const t = this.newTask(p.id, '修复 429 重复切号', p.base, 'fix/429-' + randomUUID().slice(0, 6))
+    const t = this.newTask(
+      p.id,
+      '修复 429 重复切号',
+      p.base,
+      'fix/429-' + randomUUID().slice(0, 6),
+    )
     atomic(
       path.join(t.dir, 'rotation.ts'),
       'export function rotate(pool: Pool) {\n  const now = Date.now()\n  const ready = pool.available(now)\n  return ready.at(0) ?? null\n}\n',
@@ -632,14 +654,19 @@ export class Engine {
     activity(t, (checkout ? '检出已有分支 · ' : '创建独立工作树 · ') + t.branch)
     this.save()
   }
-  send(t: Task, expected?: string, retry?: string, route?: { provider: Provider; step: string }) {
+  send(
+    t: Task,
+    expected?: string,
+    retry?: string,
+    route?: { provider: Provider; step: string },
+  ) {
     const d = this.detail(t)
     if (d.warning) throw Error(d.warning)
     if (!expected || expected !== hash(d.context)) throw Error('上下文已变化，请刷新后重新发送')
     if ((!retry && !t.draft.trim() && !t.attachments?.length) || t.proposal)
       throw Error('请输入消息，或先处理文件建议')
     const p = this.db.projects.find((item) => item.id === t.pid)!
-    const before = t.closed ? new Map<string, string>() : sources(t)
+    const before = t.closed || p.discussion ? new Map<string, string>() : sources(t)
     if (t.branch || (p.git && p.base)) {
       for (const text of before.values())
         if (text !== redact(text)) throw Error('请先移除可能包含凭据的文件引用')
@@ -653,7 +680,8 @@ export class Engine {
       this.attachBranch(p, t, t.base || p.base, 'task/' + t.id.slice(0, 12))
       const after = sources(t)
       for (const [key, text] of before)
-        if (after.get(key) !== text) throw Error('独立分支中的引用文件与原目录不同，请核对后再发送')
+        if (after.get(key) !== text)
+          throw Error('独立分支中的引用文件与原目录不同，请核对后再发送')
     } else if (t.branch && (t.closed || t.commit)) {
       resume(p, t)
     }
@@ -791,6 +819,7 @@ export class Engine {
     else if (a === 'add') {
       const p = project(v)
       const existing = db.projects.find((x) => x.path === p.path)
+      if (existing?.discussion) throw Error('讨论目录不能作为项目打开')
       if (existing) db.projects = db.projects.filter((x) => x !== existing)
       db.projects.push(existing ? Object.assign(existing, { ...p, id: existing.id }) : p)
     } else if (a === 'initialize') {
@@ -802,12 +831,37 @@ export class Engine {
       if (!p?.git) throw Error('仓库不可用')
       inspect(p)
     } else if (a === 'new') {
-      const next = this.newTask(id || '', v.trim() || '新对话', base || '', branch || '', checkout)
+      const next = this.newTask(
+        id || '',
+        v.trim() || '新对话',
+        base || '',
+        branch || '',
+        checkout,
+      )
       next.untitled = !v.trim()
-    } else if (a === 'quick' && t) {
+    } else if (a === 'talk' || (a === 'quick' && t)) {
+      let group =
+        a === 'talk'
+          ? db.projects.find((x) => x.discussion)
+          : db.projects.find((x) => x.id === t?.pid)
+      if (!group && a === 'talk') {
+        group = {
+          id: randomUUID(),
+          name: '自由讨论',
+          path: path.join(this.root, 'discussions'),
+          discussion: true,
+          git: false,
+          base: '',
+          refs: [],
+        }
+        db.projects.unshift(group)
+      }
+      if (!group) throw Error('找不到项目')
+      const pid = group.id
       const empty = db.tasks.find(
         (x) =>
-          x.pid === t.pid &&
+          x.pid === pid &&
+          !x.closed &&
           x.untitled &&
           !x.archived &&
           !this.taskSummary(x).runs &&
@@ -817,10 +871,10 @@ export class Engine {
           !references(x).length &&
           !x.board,
       )
-      const next = empty || this.newTask(t.pid, '新对话', '', '')
-      if (!empty)
+      const next = empty || this.newTask(pid, '新对话', '', '')
+      next.untitled = true
+      if (!empty && t)
         Object.assign(next, {
-          untitled: true,
           provider: t.provider,
           model: t.model,
           modelId: t.modelId,
@@ -862,7 +916,10 @@ export class Engine {
             tool.profiles.some((x) => x.name.toLowerCase() === v.toLowerCase())
           )
             throw Error('请使用不重复的账号别名，只支持文字、数字、短横线或下划线')
-          fs.mkdirSync(path.join(db.profilesRoot, provider, v), { recursive: true, mode: 0o700 })
+          fs.mkdirSync(path.join(db.profilesRoot, provider, v), {
+            recursive: true,
+            mode: 0o700,
+          })
           tool.profiles.push({ name: v, windows: [] })
         }
         if (!tool.profiles.some((x) => x.name === v)) throw Error('找不到账号')
@@ -871,6 +928,24 @@ export class Engine {
       }
     } else {
       if (!t) throw Error('请先选择任务')
+      const p = db.projects.find((p) => p.id === t.pid)!
+      if (
+        p.discussion &&
+        [
+          'location',
+          'ref',
+          'addRefs',
+          'includeDiff',
+          'includeOutput',
+          'convert',
+          'access',
+          'test',
+          'apply',
+          'merge',
+          'commit',
+        ].includes(a)
+      )
+        throw Error('自由讨论不关联项目，请先打开项目')
       if (a === 'location') return t.dir
       if (a === 'read') {
         if (db.current === id && t.unread && t.unread === version) {
@@ -886,7 +961,6 @@ export class Engine {
       else {
         if (!['draft', 'attach', 'detach', 'single'].includes(a) && this.stops.has(t.id))
           throw Error('正在执行，可先写草稿')
-        const p = db.projects.find((p) => p.id === t.pid)!
         switch (a) {
           case 'archive':
             if (v === 'yes') t.archived = true
@@ -894,7 +968,14 @@ export class Engine {
             break
           case 'undo': {
             const before = t.undo
-            if (!before || !version || before.id !== version || t.proposal || t.closed || t.commit)
+            if (
+              !before ||
+              !version ||
+              before.id !== version ||
+              t.proposal ||
+              t.closed ||
+              t.commit
+            )
               throw Error('撤回记录已变化，请刷新后重试')
             const files = v ? [v] : before.files.slice()
             undo(this.root, t, version, v || undefined)

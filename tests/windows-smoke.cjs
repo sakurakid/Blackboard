@@ -15,6 +15,7 @@ delete env.DESK_TEST_ACCOUNTS
 delete env.ELECTRON_RUN_AS_NODE
 for (const test of [
   'smoke',
+  'discussion-smoke',
   'workflow-smoke',
   'inspector-smoke',
   'outputs-smoke',

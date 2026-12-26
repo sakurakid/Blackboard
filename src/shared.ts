@@ -47,6 +47,7 @@ export const aliases = ['Opus', 'Sonnet', 'Haiku'].map((label) => ({
 // Only historical run records carry the original per-message label.
 export type Mode = '讨论' | '修改' | '审阅'
 export type Project = {
+  discussion?: boolean
   id: string
   name: string
   path: string

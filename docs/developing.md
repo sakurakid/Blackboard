@@ -33,20 +33,21 @@ npm run smoke:win
 - `npm run win` 先执行 TypeScript 检查，再编译主进程、工作进程、预加载脚本和界面，最后生成 `dist/windows/Blackboard.exe` 和所需资源。重新打包前关闭应用，保留 `dist/windows` 内的构建清单。
 - `npm run smoke:win` 直接启动刚打包的应用，使用隔离数据和本地测试脚本。失败时可在 PowerShell 里设置 `$env:DESK_APP = (Resolve-Path 'dist/windows/Blackboard.exe').Path`，再用 `node tests/workflow-smoke.cjs` 等命令单独重跑。
 
-### 0.1.0 的 Windows x64 验证
+### 0.2.0 的 Windows x64 验证
 
-本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试共 158 项，155 项通过，0 项失败。两个需主动开启的 CLI 回环测试和一个仅在非 Windows 系统运行的 CLI 用例跳过。
+本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试共 166 项，163 项通过，0 项失败。两个需主动开启的 CLI 回环测试和一个仅在非 Windows 系统运行的 CLI 用例跳过。
 
 | 打包版测试 | 实际核对内容 |
 | --- | --- |
 | [桌面操作](../tests/smoke.cjs) | 启动、本地示例、切换型号、草稿恢复、黑板和新建任务 |
+| [讨论和切换](../tests/discussion-smoke.cjs) | 无项目讨论、粘贴图片、两个 Git 项目和讨论之间键盘切换、草稿互不覆盖 |
 | [多文件开发](../tests/workflow-smoke.cjs) | 引用文件、修改、测试、提交、清理及继续追问 |
 | [步骤窗口](../tests/inspector-smoke.cjs) | 步骤失败和重试后，详情窗口跟随新结果 |
 | [输出预览](../tests/outputs-smoke.cjs) | 文本、图片和网页链接，拦截系统打开动作并核对目标 |
 | [多模型协作](../tests/collaboration-smoke.cjs) | 并行失败、改派、只读审阅、带日志修复、记到黑板 |
 | [本地依赖](../tests/dependencies-smoke.cjs) | 工作树临时使用本地 npm 依赖、清理临时副本和退出保存 |
 
-六组打包版测试均通过。它们不验证真实模型的登录、额度、回答质量或线上权限。macOS 需在对应平台运行 `npm run mac` 验证。
+七组打包版测试均通过。它们不验证真实模型的登录、额度、回答质量或线上权限。macOS 需在对应平台运行 `npm run mac` 验证。
 
 ## 本地数据与提交范围
 

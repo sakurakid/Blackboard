@@ -55,6 +55,7 @@ export function useImages(
   error: (s: string) => void,
   disabledForText = false,
   shortcuts?: {
+    discussion?: boolean
     review?: Provider
     compare: boolean
     single: boolean
@@ -75,7 +76,11 @@ export function useImages(
     if (!id || !files.length) return
     if (uploading) return error('正在处理图片，请稍后重试')
     if (files.some((f) => !f.type.startsWith('image/')))
-      return error('拖入和粘贴仅支持图片，项目文件请点 + 选择「引用文本文件」')
+      return error(
+        shortcuts?.discussion
+          ? '可以粘贴文字或拖入图片'
+          : '拖入和粘贴仅支持图片，项目文件请点 + 选择「引用文本文件」',
+      )
     if (files.length > 4) return error('每次最多附 4 张图片')
     upload(true)
     try {
@@ -170,16 +175,22 @@ export function useImages(
                   close()
               }}
             >
+              {!shortcuts?.discussion && (
+                <button
+                  title="引用文本文件"
+                  autoFocus={!disabledForText}
+                  disabled={disabledForText}
+                  onClick={() => choose(true)}
+                >
+                  <FileText />
+                  引用文本文件
+                </button>
+              )}
               <button
-                title="引用文本文件"
-                autoFocus={!disabledForText}
-                disabled={disabledForText}
-                onClick={() => choose(true)}
+                title="添加图片"
+                autoFocus={disabledForText || shortcuts?.discussion}
+                onClick={() => choose(false)}
               >
-                <FileText />
-                引用文本文件
-              </button>
-              <button title="添加图片" autoFocus={disabledForText} onClick={() => choose(false)}>
                 <ImagePlus />
                 添加图片<kbd aria-hidden="true">{pasteShortcut}</kbd>
               </button>

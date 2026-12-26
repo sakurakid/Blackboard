@@ -141,6 +141,49 @@ function scenario(
   return { t, e, disk, act, send, done, called, stdin, calls, release, root }
 }
 
+test('自由讨论不继承示例文件、黑板或写入权限，独立保存，重启后仍能切回', async (ctx) => {
+  const { e, t, root, disk, stdin } = scenario(ctx, { codex: [{ answer: '讨论完成' }] })
+  const original = t.draft
+  e.handle({ action: 'talk', id: t.id })
+  const chat = e.db.tasks[0]
+  assert(e.db.projects.find((p) => p.id === chat.pid)?.discussion)
+  assert.notEqual(chat.pid, t.pid)
+  assert(!chat.branch && !chat.board && !chat.ref && !chat.draft)
+  e.handle({ action: 'talk' })
+  assert.equal(e.db.tasks.length, 2)
+  const id = chat.id
+  for (const action of [
+    'ref',
+    'addRefs',
+    'access',
+    'convert',
+    'location',
+    'includeDiff',
+    'test',
+  ])
+    assert.throws(() => e.handle({ action, id, value: 'write' }), /自由讨论/)
+  fs.writeFileSync(path.join(chat.dir, 'AGENTS.md'), '不可读取')
+  fs.writeFileSync(path.join(chat.dir, 'index.html'), '不可打开')
+  const d = e.detail(chat)
+  assert(!d.rules?.length && !d.page && !d.changes.length)
+  const message = '实现这个功能我该怎么做？'
+  e.handle({ action: 'draft', id, value: message })
+  e.handle({ action: 'send', id, value: message, version: hash(d.context) })
+  await until(() => !e.stops.has(id), '讨论未完成')
+  assert.equal(chat.runs[0].answer, '讨论完成')
+  assert.equal(chat.runs[0].mode, '讨论')
+  assert(disk('codex-0').args.includes('read-only'))
+  assert.equal(path.dirname(disk('codex-0').cwd), path.join(root, 'requests'))
+  assert.doesNotMatch(stdin('codex-0'), /rotation\.ts|冷却|不可读取|不可打开/)
+  e.handle({ action: 'draft', id, value: '独立草稿' })
+  e.handle({ action: 'quick', id })
+  assert.notEqual(e.db.current, id)
+  assert.notEqual(e.db.tasks[0].dir, chat.dir)
+  const saved = new Engine(root)
+  assert.equal(saved.db.tasks.find((x) => x.id === id)?.draft, '独立草稿')
+  assert.equal(saved.db.tasks.find((x) => x.id === t.id)?.draft, original)
+})
+
 test('调度响应限定模型、数量和唯一依赖，普通 JSON 和文本不触发派发', () => {
   assert.equal(readPlan('{"answer":"你好"}'), undefined)
   assert.equal(readPlan('例如 ' + plan(step('a', 'codex')).answer), undefined)

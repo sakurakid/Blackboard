@@ -1,4 +1,5 @@
 import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } from './branches'
+import { Mark, Starters, Welcome } from './start'
 import { Diff } from './review'
 import { canWrite, restrictEdits } from '../intent'
 import { OutputLink } from './outputs'
@@ -37,6 +38,7 @@ import {
   GitBranch,
   GitMerge,
   Layers,
+  MessagesSquare,
   Loader,
   Maximize2,
   MoreHorizontal,
@@ -77,6 +79,7 @@ import './style.css'
 import './conversation.css'
 import './turns.css'
 import './review.css'
+import './workspace.css'
 function testCounts(output = '') {
   const junit = output.match(/^OK \(([1-9]\d*) tests?\)\s*$/m)?.[1]
   if (junit) return junit + '/' + junit
@@ -140,11 +143,13 @@ function Create({
       <label>
         项目
         <select title={p.path} value={id} onChange={(e) => setId(e.target.value)}>
-          {db.projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
+          {db.projects
+            .filter((p) => !p.discussion)
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
         </select>
       </label>
       <label>
@@ -265,6 +270,9 @@ function App() {
     [pop, setPop] = useState<{ el: HTMLElement; kind: string }>(),
     [pid, setPid] = useState(''),
     [q, setQ] = useState(''),
+    [searching, setSearching] = useState(false),
+    [cursor, setCursor] = useState(0),
+    [discussionPanel, setDiscussionPanel] = useState(false),
     [filter, setFilter] = useState('全部'),
     [undoRequest, setUndoRequest] = useState<{ task: string; id: string; file?: string }>(),
     [idx, setIdx] = useState(0),
@@ -301,7 +309,8 @@ function App() {
         ['send', 'sample', 'retry'].includes(c.action)
       ) {
         currentId.current = snapshot.current
-        if (['quick', 'new', 'sample', 'send', 'retry'].includes(c.action)) setFilter('全部')
+        if (['quick', 'talk', 'new', 'sample', 'send', 'retry'].includes(c.action))
+          setFilter('全部')
         setDraft((old) =>
           (c.action === 'send' || c.action === 'retry') && old !== draft
             ? old
@@ -319,13 +328,18 @@ function App() {
         setIdx(0)
         setSourceView(false)
 
-        if (c.action === 'new' || c.action === 'quick')
-          requestAnimationFrame(() => input.current?.focus())
+        if (['new', 'quick', 'sample', 'talk', 'select'].includes(c.action)) {
+          setQ('')
+          if (chosen) collapse((ids) => ids.filter((id) => id !== chosen.pid))
+          if (c.action === 'new') requestAnimationFrame(() => input.current?.focus())
+        }
       } else if (
         c.action === 'get' &&
         snapshot.tasks.some((t) => t.id === snapshot.current && lastError(t))
       ) {
-        setDraft((old) => old || snapshot.tasks.find((t) => t.id === snapshot.current)?.draft || '')
+        setDraft(
+          (old) => old || snapshot.tasks.find((t) => t.id === snapshot.current)?.draft || '',
+        )
       }
       return snapshot
     } catch (e) {
@@ -360,6 +374,9 @@ function App() {
   const t = db?.tasks.find((x) => x.id === db.current),
     d = db?.detail,
     p = db?.projects.find((x) => x.id === t?.pid)
+  const discussing = !!p?.discussion
+  const sideOpen = right && (!discussing || discussionPanel)
+  const activeTab = discussing && tab === '改动' ? '黑板' : tab
   const contextSize = React.useMemo(() => {
     const size = new TextEncoder().encode(d?.context ?? '').length
     return size < 1024 ? size + ' B' : (size / 1024).toFixed(size < 10240 ? 1 : 0) + ' KB'
@@ -406,7 +423,8 @@ function App() {
   const filesChanged = !!d?.changes.length
   const contextRun = modal ? t?.runs.find((x) => x.id === modal) : undefined
   useEffect(() => {
-    if (executing && (r?.dispatch || r?.native)) setTab((old) => (old === '黑板' ? old : '进展'))
+    if (executing && (r?.dispatch || r?.native))
+      setTab((old) => (old === '黑板' ? old : '进展'))
     else if (!executing && (r?.native || r?.dispatch) && filesChanged)
       setTab((old) => (old === '黑板' ? old : '改动'))
   }, [r?.dispatch?.id, r?.native, executing, filesChanged])
@@ -418,6 +436,7 @@ function App() {
     t && db
       ? {
           ...shortcuts(db, t),
+          discussion: discussing,
           fill: (instruction) => {
             const next = draft.startsWith(instruction) ? draft : instruction + '\n' + draft
             if (next.length > 40000) return setError('草稿过长，请先缩短内容')
@@ -463,7 +482,8 @@ function App() {
   const testButton = (t?.test || d?.testPlan) && !t?.proposal && !executing && (
     <button
       className={
-        'test-link ' + (passed ? (unmerged ? '' : 'green') : t?.test?.state === '失败' ? 'red' : '')
+        'test-link ' +
+        (passed ? (unmerged ? '' : 'green') : t?.test?.state === '失败' ? 'red' : '')
       }
       title={unmerged ? '只验证当前工作树，未包含尚未汇入的改动' : testCommand}
       onClick={() => show('test')}
@@ -538,7 +558,12 @@ function App() {
     : !files.length
   const openPage =
     site && t && !mergedView && !t.closed && !running ? (
-      <OutputLink id={t.id} value={site} title={'用系统默认应用打开 ' + site} className="page-link">
+      <OutputLink
+        id={t.id}
+        value={site}
+        title={'用系统默认应用打开 ' + site}
+        className="page-link"
+      >
         <Globe /> 打开网页
       </OutputLink>
     ) : null
@@ -557,7 +582,11 @@ function App() {
   const choose = async (id: string) => {
     hide()
     if (filter === '待处理' && db?.tasks.find((row) => row.id === id)?.unread) setFilter('全部')
-    await act({ action: 'select', id })
+    const selected = await act({ action: 'select', id })
+    if (selected) {
+      setQ('')
+      requestAnimationFrame(() => input.current?.focus())
+    }
     if (innerWidth < 1100) setRight(false)
   }
   const add = async () => {
@@ -568,11 +597,20 @@ function App() {
     }
   }
   const create = (id?: string) => {
-    if (!db?.projects.length) return void add()
-    setPid(id || p?.id || db.projects[0].id)
+    const first = db?.projects.find((item) => !item.discussion)
+    if (!first) return void add()
+    setPid(id || (!discussing && p?.id) || first.id)
     show('new')
   }
+  async function newChat(standalone = false) {
+    const result = await action(standalone || !t || discussing ? 'talk' : 'quick')
+    if (!result) return
+    setQ('')
+    setFilter('全部')
+    requestAnimationFrame(() => input.current?.focus())
+  }
   function panel(name: string) {
+    if (discussing) setDiscussionPanel(true)
     setRight(true)
     setTab(name)
     if (innerWidth < 1100) setLeft(false)
@@ -595,7 +633,9 @@ function App() {
   }
   function updateDraft(value: string) {
     setDraft(value)
-    void window.desk.invoke({ action: 'draft', id: t?.id, value }).catch((e) => setError(e.message))
+    void window.desk
+      .invoke({ action: 'draft', id: t?.id, value })
+      .catch((e) => setError(e.message))
   }
   async function pin(id: string) {
     const updated = await action('pinAnswer', id)
@@ -676,12 +716,17 @@ function App() {
 
       setLeft(true)
       if (innerWidth < 1100) setRight(false)
-      requestAnimationFrame(() => search.current?.focus())
+      setCursor(0)
+      setFilter('全部')
+      requestAnimationFrame(() => {
+        search.current?.focus()
+        search.current?.select()
+      })
     }
-    if (cmd && e.key === 'n') {
+    if (cmd && (e.key === 'n' || e.key === 'N')) {
       e.preventDefault()
-      if (t && !e.shiftKey) void action('quick')
-      else create()
+      if (e.shiftKey) create()
+      else void newChat()
     }
     if (cmd && e.key === 'b') {
       e.preventDefault()
@@ -708,6 +753,10 @@ function App() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [])
+  useEffect(() => {
+    if (searching)
+      document.querySelector('.task.highlight')?.scrollIntoView({ block: 'nearest' })
+  }, [cursor, q, searching, filter])
   const warning = error && (
     <div className="error row">
       <span className="grow">{error}</span>
@@ -748,6 +797,19 @@ function App() {
         : filter === '待处理'
           ? visibleTasks.filter(attention)
           : visibleTasks
+  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const groups = db.projects.map((project) => {
+    const hidden = collapsed.includes(project.id) && !q && filter === '全部' && !searching
+    const items = shown.filter((item) => {
+      if (item.pid !== project.id) return false
+      const haystack = [item.title, item.branch, project.name].join(' ').toLowerCase()
+      return terms.every((word) => haystack.includes(word))
+    })
+    return { project, hidden, items }
+  })
+  const results = searching || q ? groups.flatMap(({ items }) => items) : []
+  const selectedRow = Math.min(cursor, results.length - 1)
+  const highlighted = searching ? results[selectedRow]?.id : undefined
   const marks = (item: Task) =>
     live(item) ? (
       ['执行中', '测试中'].includes(label(item)) ? (
@@ -785,7 +847,13 @@ function App() {
       omitted={f.omitted}
       file={f.path}
       append={
-        t && !mergedView && !running && !t.closed && !t.proposal && f.kind !== '?' && !d?.warning
+        t &&
+        !mergedView &&
+        !running &&
+        !t.closed &&
+        !t.proposal &&
+        f.kind !== '?' &&
+        !d?.warning
           ? (instruction) => {
               const next = draft + (draft && !draft.endsWith('\n') ? '\n' : '') + instruction
               if (next.length > 40000) return false
@@ -802,14 +870,21 @@ function App() {
         <FileCode2 />
         <FileLabel path={f?.path || ''} />
         {t && !mergedView && !t.closed && f && f.kind !== 'D' && (
-          <OutputLink id={t.id} value={f.path} title={'打开或预览 ' + f.path} className="file-open">
+          <OutputLink
+            id={t.id}
+            value={f.path}
+            title={'打开或预览 ' + f.path}
+            className="file-open"
+          >
             <Eye />
           </OutputLink>
         )}
         <button
           title="复制路径"
           onClick={() =>
-            navigator.clipboard.writeText(history ? f.path : t!.dir + (mac ? '/' : '\\') + f.path)
+            navigator.clipboard.writeText(
+              history ? f.path : t!.dir + (mac ? '/' : '\\') + f.path,
+            )
           }
         >
           <Copy />
@@ -855,7 +930,8 @@ function App() {
     </span>
   )
   function controls() {
-    if (!t || !d || t.closed || t.commit || executing || t.proposal || !files.length) return null
+    if (!t || !d || t.closed || t.commit || executing || t.proposal || !files.length)
+      return null
     return (
       <div className="result">
         <div className="row delivery">
@@ -889,19 +965,56 @@ function App() {
       {left && (
         <aside>
           <header className="row">
-            <b className="grow">Blackboard</b>
+            <Mark />
+            <b className="grow brand">
+              小黑板 <small>Blackboard</small>
+            </b>
             <button title="收起任务栏" onClick={() => setLeft(false)}>
               <PanelLeft />
             </button>
           </header>
+          {t && (
+            <button className="talk" onClick={() => newChat(true)}>
+              <MessagesSquare />
+              直接讨论
+            </button>
+          )}
           <div className="find row">
             <label className="row grow">
               <Search />
               <input
                 ref={search}
                 value={q}
-                placeholder="搜索任务"
-                onChange={(e) => setQ(e.target.value)}
+                placeholder="搜索项目或任务"
+                aria-label="搜索项目、任务或分支"
+                aria-controls="task-list"
+                aria-activedescendant={highlighted && 'task-' + highlighted}
+                onFocus={() => {
+                  setSearching(true)
+                  setCursor(0)
+                }}
+                onBlur={() => setSearching(false)}
+                onChange={(e) => {
+                  setQ(e.target.value)
+                  setCursor(0)
+                }}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey)
+                    return
+                  if (e.key === 'Escape') {
+                    setQ('')
+                    setCursor(0)
+                    search.current?.blur()
+                    input.current?.focus()
+                  } else if (e.key === 'Enter' && highlighted) void choose(highlighted)
+                  else if (results.length && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))
+                    setCursor(
+                      (selectedRow + (e.key === 'ArrowDown' ? 1 : -1) + results.length) %
+                        results.length,
+                    )
+                  else return
+                  e.preventDefault()
+                }}
               />
               <kbd>{mac ? '⌘' : 'Ctrl'} K</kbd>
             </label>
@@ -930,28 +1043,30 @@ function App() {
               </div>
             </div>
           )}
-          <div className="tree grow">
+          <div className="tree grow" id="task-list">
+            {q && !results.length && (filter === '全部' || shown.length > 0) && (
+              <button
+                className="empty-list"
+                onClick={() => {
+                  setQ('')
+                  search.current?.focus()
+                }}
+              >
+                无匹配任务 · 清除搜索
+              </button>
+            )}
             {!shown.length && filter !== '全部' && (
               <button className="empty-list" onClick={() => setFilter('全部')}>
                 暂无{filter}任务 · 查看全部
               </button>
             )}
-            {db.projects.map((project, i) => {
-              const hidden = collapsed.includes(project.id)
-              const items = shown.filter(
-                (item) =>
-                  item.pid === project.id &&
-                  [item.title, item.branch, project.name]
-                    .join(' ')
-                    .toLowerCase()
-                    .includes(q.toLowerCase()),
-              )
-              if (!items.length && (q || filter !== '全部')) return null
+            {groups.map(({ project, hidden, items }, i) => {
+              if (!items.length && (project.discussion || q || filter !== '全部')) return null
               return (
                 <section key={project.id}>
                   <div className="row project">
                     <button
-                      title={project.path}
+                      title={project.discussion ? '自由讨论' : project.path}
                       className="grow"
                       onClick={() =>
                         collapse(
@@ -962,12 +1077,18 @@ function App() {
                       }
                     >
                       {hidden ? <ChevronRight /> : <ChevronDown />}
-                      <i className={'color' + (i % 3)}>{project.name.slice(0, 2).toUpperCase()}</i>
+                      {project.discussion ? (
+                        <MessagesSquare />
+                      ) : (
+                        <i className={'color' + (i % 3)}>
+                          {project.name.slice(0, 2).toUpperCase()}
+                        </i>
+                      )}
                       <b className="ellipsis">{project.name}</b>
                     </button>
                     <button
                       title={'在 ' + project.name + ' 中新建任务'}
-                      onClick={() => create(project.id)}
+                      onClick={() => (project.discussion ? newChat(true) : create(project.id))}
                     >
                       <Plus />
                     </button>
@@ -975,14 +1096,26 @@ function App() {
                   {(!hidden || q || filter !== '全部') &&
                     items.map((item) => (
                       <button
-                        className={'task ' + (item === t ? 'active' : '')}
+                        id={'task-' + item.id}
+                        className={
+                          'task ' +
+                          (item === t ? 'active' : '') +
+                          (highlighted === item.id ? ' highlight' : '')
+                        }
                         key={item.id}
+                        onMouseDown={(e) => {
+                          if (searching) e.preventDefault()
+                        }}
                         onClick={() => choose(item.id)}
                       >
                         <span className="row">
                           <span className="grow ellipsis">{item.title}</span>
                           {item.unread ? (
-                            <span className="unread-dot" title="有新结果" aria-label="有新结果" />
+                            <span
+                              className="unread-dot"
+                              title="有新结果"
+                              aria-label="有新结果"
+                            />
                           ) : (
                             marks(item)
                           )}
@@ -996,7 +1129,9 @@ function App() {
                               item.provider
                             }
                           />
-                          <span className="grow ellipsis">{item.branch || '当前目录'}</span>
+                          <span className="grow ellipsis">
+                            {project.discussion ? '无项目' : item.branch || '当前目录'}
+                          </span>
                           {live(item) ? label(item) : null}
                         </small>
                       </button>
@@ -1048,11 +1183,11 @@ function App() {
             ) : (
               <Layers />
             )}
-            <span className="ellipsis">{t?.title || 'Blackboard'}</span>
+            <span className="ellipsis">{t?.title || '开始'}</span>
           </div>
           <button
-            title={t ? '在当前项目新建对话' : '新建任务'}
-            onClick={() => (t ? action('quick') : create())}
+            title={t && !discussing ? '在当前项目新建对话' : '新建讨论'}
+            onClick={() => newChat()}
           >
             <Plus />
           </button>
@@ -1081,31 +1216,23 @@ function App() {
               </button>
             </>
           )}
-          {(!right || !t) && (
-            <button title="改动与黑板" disabled={!t} onClick={() => panel(tab)}>
+          {!sideOpen && t && (
+            <button
+              title={discussing ? '黑板与进展' : '改动与黑板'}
+              onClick={() => panel(activeTab)}
+            >
               <PanelRight />
             </button>
           )}
         </header>
         {!modal && warning}
         {!t || !p || !d ? (
-          <div className="center grow">
-            <div className="mark">
-              <Layers size={32} />
-            </div>
-            <h1>从一个任务开始</h1>
-            <p>打开本地项目，给一个模型提问，也可以点名分工。</p>
-            <div className="row">
-              <button className="primary" disabled={busy} onClick={add}>
-                <FolderOpen />
-                打开项目
-              </button>
-              <button disabled={busy} onClick={() => action('sample')}>
-                体验本地示例 <ArrowRight />
-              </button>
-            </div>
-            <small>示例会创建独立的 Git 仓库，无需登录</small>
-          </div>
+          <Welcome
+            busy={busy}
+            talk={() => newChat(true)}
+            add={add}
+            sample={() => action('sample')}
+          />
         ) : (
           <>
             <div className="stream grow" ref={stream}>
@@ -1115,22 +1242,39 @@ function App() {
                   <div className="intro">
                     <div className="row">
                       <span className="mark">
-                        <GitBranch />
+                        {discussing ? <MessagesSquare /> : <GitBranch />}
                       </span>
                       <div>
                         <b>{t.title}</b>
                         <small className="row">
                           {p.name} ·{' '}
-                          {t.branch ? '独立工作树' : p.base ? '开发时新建工作分支' : '只读目录'}
+                          {discussing
+                            ? '无项目 · 只读'
+                            : t.branch
+                              ? '独立工作树'
+                              : p.base
+                                ? '开发时新建工作分支'
+                                : '只读目录'}
                         </small>
                       </div>
                     </div>
                     <p>
                       {t.board ||
-                        (t.branch || p.base
-                          ? '提问、评审或直接说要改什么。可以粘贴截图，也可以点名让多个模型一起做。'
-                          : '使用 + 引用文件，或粘贴图片提问。当前目录没有可用的 Git 分支。')}
+                        (discussing
+                          ? '粘贴截图、写下想法，或点名让几个模型一起讨论。这里不会附带项目文件。'
+                          : t.branch || p.base
+                            ? '提问、评审或直接说要改什么。可以粘贴截图，也可以点名让多个模型一起做。'
+                            : '使用 + 引用文件，或粘贴图片提问。当前目录没有可用的 Git 分支。')}
                     </p>
+                    {!hasMessage && !t.closed && (
+                      <Starters
+                        discussion={discussing || !p.git}
+                        fill={(text) => {
+                          updateDraft(text)
+                          input.current?.focus()
+                        }}
+                      />
+                    )}
                     {p.name.endsWith('· 示例') && (
                       <small>本地示例 · 改动由示例生成，尚未调用模型</small>
                     )}
@@ -1143,7 +1287,10 @@ function App() {
                   receipt={
                     t.commit ? (
                       <div className="row receipt">
-                        <button onClick={() => showRevision(true)} title={'本地提交 · ' + t.commit}>
+                        <button
+                          onClick={() => showRevision(true)}
+                          title={'本地提交 · ' + t.commit}
+                        >
                           <CircleCheck className="green" />
                           本地提交 · {t.commit.slice(0, 8)}
                         </button>
@@ -1285,6 +1432,7 @@ function App() {
                 )}
                 <textarea
                   key={t.id}
+                  autoFocus={!modal}
                   ref={input}
                   value={draft}
                   maxLength={40000}
@@ -1293,9 +1441,11 @@ function App() {
                       ? '先写下一条，完成后可发送…'
                       : t.proposal
                         ? '写入或放弃建议后可发送…'
-                        : t.runs.length
-                          ? '继续提问，或说说要改什么…'
-                          : '输入需求，粘贴图片，或直接点名模型…'
+                        : discussing
+                          ? '说说你的想法，也可以粘贴截图…'
+                          : t.runs.length
+                            ? '继续提问，或说说要改什么…'
+                            : '输入需求，粘贴图片，或直接点名模型…'
                   }
                   onChange={(e) => updateDraft(e.target.value)}
                   onKeyDown={(e) => {
@@ -1381,7 +1531,7 @@ function App() {
                 {p.git && p.base ? (
                   <select
                     aria-label="本轮权限"
-                    className="access-select"
+                    className={'access-select' + (canWrite(draft, t.access) ? ' allowed' : '')}
                     disabled={running || busy}
                     title="自动判断，模糊请求只读。可锁定只读，或仅本轮允许在独立工作树中修改。"
                     value={t.access || 'auto'}
@@ -1396,47 +1546,67 @@ function App() {
                 ) : (
                   <span>只读</span>
                 )}
-                <span className="ellipsis">{p.name}</span>
-                {canChoose ? (
-                  <button
-                    className="grow branch-link"
-                    title="选择工作分支"
-                    disabled={running || busy}
-                    onClick={(e) =>
-                      pop?.kind === 'convert' ? hide() : openBranch(e.currentTarget, 'convert')
-                    }
-                  >
-                    <GitBranch />
-                    <span className="ellipsis">选择工作分支</span>
-                    <ChevronDown />
-                  </button>
+                {discussing ? (
+                  <>
+                    <span className="grow">无项目</span>
+                    <button onClick={add}>
+                      <FolderOpen />
+                      打开项目
+                    </button>
+                  </>
                 ) : (
                   <>
-                    <GitBranch />
-                    <span className="grow ellipsis" title={t.branch}>
-                      {t.branch || '当前目录 · 只读'}
-                    </span>
+                    <span className="ellipsis">{p.name}</span>
+                    {canChoose ? (
+                      <button
+                        className="grow branch-link"
+                        title="选择工作分支"
+                        disabled={running || busy}
+                        onClick={(e) =>
+                          pop?.kind === 'convert'
+                            ? hide()
+                            : openBranch(e.currentTarget, 'convert')
+                        }
+                      >
+                        <GitBranch />
+                        <span className="ellipsis">选择工作分支</span>
+                        <ChevronDown />
+                      </button>
+                    ) : (
+                      <>
+                        <GitBranch />
+                        <span className="grow ellipsis" title={t.branch}>
+                          {t.branch || '当前目录 · 只读'}
+                        </span>
+                      </>
+                    )}
+                    {pageInFooter && openPage}
+                    <button disabled={t.closed} onClick={() => action('reveal')} title={t.dir}>
+                      <FolderOpen />
+                      工作目录
+                    </button>
                   </>
                 )}
-                {pageInFooter && openPage}
-                <button disabled={t.closed} onClick={() => action('reveal')} title={t.dir}>
-                  <FolderOpen />
-                  工作目录
-                </button>
               </div>
             </div>
           </>
         )}
       </main>
-      {right && t && d && (
+      {sideOpen && t && d && (
         <section className="side">
           <header className="row">
-            {['改动', '黑板', '进展'].map((n, i) => (
-              <button key={n} className={n === tab ? 'active' : ''} onClick={() => setTab(n)}>
-                {[<FileDiff />, <BookOpen />, <Clock3 />][i]}
-                {n} {i === 0 ? files.length : ''}
-              </button>
-            ))}
+            {['改动', '黑板', '进展'].map((n, i) =>
+              discussing && !i ? null : (
+                <button
+                  key={n}
+                  className={n === activeTab ? 'active' : ''}
+                  onClick={() => setTab(n)}
+                >
+                  {[<FileDiff />, <BookOpen />, <Clock3 />][i]}
+                  {n} {i === 0 ? files.length : ''}
+                </button>
+              ),
+            )}
             <span className="grow" />
             <button
               title="收起右栏"
@@ -1449,11 +1619,14 @@ function App() {
             </button>
           </header>
           <div className="sidebody">
-            {tab === '改动' ? (
+            {activeTab === '改动' ? (
               <>
                 <div className="row path">
                   {mergedView ? <GitMerge /> : <GitBranch />}
-                  <span className="grow ellipsis" title={mergedView ? integrated?.target : t.dir}>
+                  <span
+                    className="grow ellipsis"
+                    title={mergedView ? integrated?.target : t.dir}
+                  >
                     {mergedView
                       ? integrated?.target + ' ← ' + t.branch
                       : (t.branch || '当前目录') + (t.branch ? ' ← ' + short(t.base) : '')}
@@ -1484,7 +1657,10 @@ function App() {
                           : '目录现有改动 · 只读'}
                   </span>
                   {comparable && (
-                    <button className="compare-revision" onClick={() => showRevision(mergedView)}>
+                    <button
+                      className="compare-revision"
+                      onClick={() => showRevision(mergedView)}
+                    >
                       {mergedView ? '看提交' : '看合并'}
                     </button>
                   )}
@@ -1549,7 +1725,9 @@ function App() {
                             : '相对 HEAD'}
                       </span>
                       <button
-                        onClick={() => setIdx((files.indexOf(f) - 1 + files.length) % files.length)}
+                        onClick={() =>
+                          setIdx((files.indexOf(f) - 1 + files.length) % files.length)
+                        }
                       >
                         <ChevronRight style={{ transform: 'rotate(180deg)' }} />
                       </button>
@@ -1568,7 +1746,7 @@ function App() {
                   </details>
                 )}
               </>
-            ) : tab === '黑板' ? (
+            ) : activeTab === '黑板' ? (
               <Board
                 task={t}
                 log={d.log}
@@ -1637,7 +1815,10 @@ function App() {
                 <button
                   className="primary"
                   disabled={
-                    !canUndo || busy || t.id !== undoRequest.task || t.undo?.id !== undoRequest.id
+                    !canUndo ||
+                    busy ||
+                    t.id !== undoRequest.task ||
+                    t.undo?.id !== undoRequest.id
                   }
                   onClick={async () => {
                     hide()
@@ -1656,7 +1837,7 @@ function App() {
               <small>
                 {p?.name} · {label(t)}
               </small>
-              <p>{t.dir}</p>
+              {!discussing && <p>{t.dir}</p>}
               {canMerge && (
                 <button
                   className="merge-trigger"
@@ -1669,7 +1850,10 @@ function App() {
                 </button>
               )}
               {canChoose && (
-                <button disabled={busy || running} onClick={() => openBranch(pop.el, 'convert')}>
+                <button
+                  disabled={busy || running}
+                  onClick={() => openBranch(pop.el, 'convert')}
+                >
                   <GitBranch /> 选择工作分支
                 </button>
               )}
@@ -1677,16 +1861,18 @@ function App() {
                 <SquarePen />
                 重命名任务
               </button>
-              <button
-                disabled={t.closed}
-                onClick={() => {
-                  action('reveal')
-                  hide()
-                }}
-              >
-                <FolderOpen />
-                显示工作目录
-              </button>
+              {!discussing && (
+                <button
+                  disabled={t.closed}
+                  onClick={() => {
+                    action('reveal')
+                    hide()
+                  }}
+                >
+                  <FolderOpen />
+                  显示工作目录
+                </button>
+              )}
               <button
                 onClick={() => {
                   hide()
@@ -1707,7 +1893,7 @@ function App() {
                 {t.archived ? <ArchiveRestore /> : <Archive />}
                 {t.archived ? '取消归档' : '归档任务'}
               </button>
-              {!t.closed && !running && (
+              {!discussing && !t.closed && !running && (
                 <button
                   onClick={() => {
                     hide()
@@ -1794,9 +1980,13 @@ function App() {
                   <div className="test-detail">
                     <div className="row">
                       <FlaskConical />
-                      <code className="grow">{junit ? 'JUnit 4 · 相关测试类' : testCommand}</code>
+                      <code className="grow">
+                        {junit ? 'JUnit 4 · 相关测试类' : testCommand}
+                      </code>
                       {t.test && (
-                        <small className={passed ? 'green' : t.test.state === '失败' ? 'red' : ''}>
+                        <small
+                          className={passed ? 'green' : t.test.state === '失败' ? 'red' : ''}
+                        >
                           {testLabel}
                           {t.test.duration != null &&
                             ' · ' + (t.test.duration / 1000).toFixed(1) + ' s'}
@@ -1842,7 +2032,9 @@ function App() {
                         {t.test.exitCode != null ? '\n退出码 ' + t.test.exitCode : ''}
                       </pre>
                     )}
-                    {!t.commit && !t.test && <p>将执行工作树中的项目代码，请先核对命令和改动。</p>}
+                    {!t.commit && !t.test && (
+                      <p>将执行工作树中的项目代码，请先核对命令和改动。</p>
+                    )}
                     <div className="end">
                       <button onClick={close}>关闭</button>
                       {fixTests}
@@ -1896,7 +2088,8 @@ function App() {
                     ) : modal === 'deliver' ? (
                       <>
                         <p>
-                          将本次全部 {files.length} 个文件提交到 {t.branch}。提交说明为「{t.title}
+                          将本次全部 {files.length} 个文件提交到 {t.branch}。提交说明为「
+                          {t.title}
                           」。
                         </p>
                         {unmerged && (
