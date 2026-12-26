@@ -2,29 +2,57 @@ import React, { useState } from 'react'
 import { Plus, X } from 'lucide-react'
 
 type Line = { index: number; label: string; number: number }
-export function Diff({
-  diff,
-  omitted,
-  file,
-  append,
-}: {
+type Append = (instruction: string) => boolean
+type Props = {
   diff: string
   omitted?: boolean
   file?: string
-  append?: (instruction: string) => boolean
+  append?: Append
+}
+
+// The composer changes on every keystroke. Its latest append handler must
+// remain current even when the file and all rendered rows stay the same.
+export function Diff({ append, ...props }: Props) {
+  const latest = React.useRef(append)
+  React.useLayoutEffect(() => {
+    latest.current = append
+  }, [append])
+  const appendCurrent = React.useCallback<Append>(
+    (message) => latest.current?.(message) ?? false,
+    [],
+  )
+  return (
+    <DiffLines
+      key={append ? 'editable' : 'readonly'}
+      {...props}
+      append={append ? appendCurrent : undefined}
+    />
+  )
+}
+
+function LineEditor({
+  line,
+  file,
+  append,
+  input,
+  error,
+  setError,
+  cancel,
+}: {
+  line: Line
+  file: string
+  append: Append
+  input: React.RefObject<HTMLTextAreaElement | null>
+  error: string
+  setError: (message: string) => void
+  cancel: () => void
 }) {
-  const [line, setLine] = useState<Line>()
+  const { label } = line
   const [text, setText] = useState('')
-  const [error, setError] = useState('')
-  function cancel() {
-    setLine(undefined)
-    setText('')
-    setError('')
-  }
   function add() {
-    if (!file || !line || !text.trim()) return
+    if (!text.trim()) return
     if (
-      append?.(
+      append(
         `请修改 ` +
           file +
           ':' +
@@ -36,6 +64,57 @@ export function Diff({
     )
       cancel()
     else setError('草稿过长，请先缩短内容')
+  }
+  return (
+    <section className="line-editor">
+      <div className="row">
+        <small className="grow">{label}</small>
+        <button title="取消批注" onClick={cancel}>
+          <X />
+        </button>
+      </div>
+      <textarea
+        ref={input}
+        autoFocus
+        aria-label="行批注"
+        placeholder="这里需要怎么改？"
+        rows={2}
+        value={text}
+        maxLength={3000}
+        onChange={(e) => {
+          setText(e.target.value)
+          if (error) setError('')
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            cancel()
+          }
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault()
+            add()
+          }
+        }}
+      />
+      <div className="row">
+        <small className="grow">{error || '仅追加，不发送'}</small>
+        <button className="primary" disabled={!text.trim()} onClick={add}>
+          加入草稿
+        </button>
+      </div>
+    </section>
+  )
+}
+
+const DiffLines = React.memo(function DiffLines({ diff, omitted, file, append }: Props) {
+  const [line, setLine] = useState<Line>()
+  const [error, setError] = useState('')
+  const input = React.useRef<HTMLTextAreaElement>(null)
+  function cancel() {
+    setLine(undefined)
+    setError('')
   }
   if (omitted)
     return (
@@ -95,10 +174,10 @@ export function Diff({
                   aria-expanded={selected}
                   onClick={() => {
                     if (selected) {
-                      if (!text) cancel()
+                      if (!input.current?.value) cancel()
                       return
                     }
-                    if (text) {
+                    if (input.current?.value) {
                       setError('请先加入草稿或取消这条批注')
                       return
                     }
@@ -122,46 +201,20 @@ export function Diff({
                   .map((part, j) => (j % 2 ? <em key={j}>{part}</em> : part))}
               </code>
             </div>
-            {selected && (
-              <section className="line-editor">
-                <div className="row">
-                  <small className="grow">{label}</small>
-                  <button title="取消批注" onClick={cancel}>
-                    <X />
-                  </button>
-                </div>
-                <textarea
-                  autoFocus
-                  aria-label="行批注"
-                  placeholder="这里需要怎么改？"
-                  rows={2}
-                  value={text}
-                  maxLength={3000}
-                  onChange={(e) => {
-                    setText(e.target.value)
-                    setError('')
-                  }}
-                  onKeyDown={(e) => {
-                    e.stopPropagation()
-                    if (e.nativeEvent.isComposing) return
-                    if (e.key === 'Escape') cancel()
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                      e.preventDefault()
-                      add()
-                    }
-                  }}
-                />
-                <div className="row">
-                  <small className="grow">{error || '仅追加，不发送'}</small>
-                  <button className="primary" disabled={!text.trim()} onClick={add}>
-                    加入草稿
-                  </button>
-                </div>
-              </section>
+            {selected && append && file && (
+              <LineEditor
+                input={input}
+                line={line}
+                file={file}
+                append={append}
+                error={error}
+                setError={setError}
+                cancel={cancel}
+              />
             )}
           </React.Fragment>
         )
       })}
     </div>
   )
-}
+})

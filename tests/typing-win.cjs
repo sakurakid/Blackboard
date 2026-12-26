@@ -10,6 +10,7 @@ const { setTimeout: wait } = require('node:timers/promises')
 const software = process.argv.includes('--software')
 const rendering = process.argv.includes('--scroll') ? require('./render-win.cjs') : undefined
 if (software && !rendering) throw Error('软件渲染对照需同时指定 --scroll')
+const { measureInput } = require('./input-samples.cjs')
 const base = path.resolve('.local-data/checks')
 const draft =
   '请保留已有接口，逐项检查改动有没有影响其他项目，补充异常路径并核对测试结果。'.repeat(2)
@@ -32,16 +33,6 @@ if(!process.argv.includes('read-only')) process.exit(1)
 console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:${JSON.stringify(response)}}}))
 console.log(JSON.stringify({type:'turn.completed'}))
 `
-function metrics(data) {
-  const v = [...data].sort((a, b) => a - b)
-  const ms = (n) => Math.round(n * 100) / 100
-  return {
-    count: v.length,
-    median: ms(v[Math.floor(v.length / 2)]),
-    p95: ms(v[Math.ceil(v.length * 0.95) - 1]),
-    over16: v.filter((x) => x > 16.7).length,
-  }
-}
 
 async function run() {
   if (process.platform !== 'win32') throw Error('需要 Windows 打包版')
@@ -105,35 +96,9 @@ async function run() {
       await wait(600)
       await box.focus()
       for (let round = 1; round <= 3; round++) {
-        await box.fill('')
-        await p.evaluate(() => {
-          const box = document.querySelector('.compose textarea')
-          const samples = []
-          window.typingSamples = samples
-          // The window listener runs after React's delegated input handler.
-          // Read the layout in a microtask to include pending DOM updates.
-          const measure = (e) => {
-            if (e.target !== box) return
-            const t = e.timeStamp
-            queueMicrotask(() => {
-              void box.offsetHeight
-              samples.push(performance.now() - t)
-            })
-          }
-          window.addEventListener('input', measure)
-          window.stopMeasuring = () => window.removeEventListener('input', measure)
-        })
-        for (const ch of draft) await p.keyboard.insertText(ch)
-        const data = await p.evaluate(() => {
-          window.stopMeasuring()
-          return window.typingSamples
-        })
-        assert.equal(await box.inputValue(), draft)
-        assert.equal(data.length, draft.length)
-        const appMiB = await app.evaluate(({ app }) =>
-          Math.round(app.getAppMetrics().reduce((n, x) => n + x.memory.privateBytes, 0) / 1024),
+        console.log(
+          JSON.stringify({ turn, round, ...(await measureInput(app, p, box, draft)) }),
         )
-        console.log(JSON.stringify({ turn, round, appMiB, ...metrics(data) }))
       }
       const started = performance.now()
       const current = await state()

@@ -19,6 +19,7 @@ for (const test of [
   'reading-smoke',
   'direct-smoke',
   'workflow-smoke',
+  'review-win',
   'inspector-smoke',
   'progress-smoke',
   'outputs-smoke',
@@ -26,5 +27,7 @@ for (const test of [
   'dependencies-smoke',
   'windows-path-smoke',
 ]) {
-  execFileSync(process.execPath, [path.join(__dirname, test + '.cjs')], { env, stdio: 'inherit' })
+  const args = [path.join(__dirname, test + '.cjs')]
+  if (test === 'review-win') args.push('--smoke')
+  execFileSync(process.execPath, args, { env, stdio: 'inherit' })
 }

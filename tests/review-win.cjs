@@ -1,0 +1,247 @@
+// Use an actual Git worktree and the packaged Windows renderer. No hosted models.
+require('./test-setup.cjs')
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const fs = require('node:fs')
+const { execFileSync } = require('node:child_process')
+const { _electron } = require('playwright-core')
+const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+const { measureInput } = require('./input-samples.cjs')
+const { setTimeout: wait } = require('node:timers/promises')
+
+const smoke = process.argv.includes('--smoke')
+const rows = smoke ? 24 : 768
+const primary = '主逻辑.ts'
+const other = '辅助.ts'
+const text = '请先核对这一段的错误处理，取消和重试时都要保留已有记录。'.repeat(2)
+const base = path.resolve('.local-data/checks')
+const source = (n) =>
+  Array.from(
+    { length: rows },
+    (_, i) => 'export const value' + i + ' = readCache(' + i + ', ' + n + ')\n',
+  ).join('')
+const fixture = [
+  '#!/usr/bin/env node',
+  'if(process.argv.includes("--version")){console.log("fixture");process.exit()}',
+  'const fs=require("node:fs"), raw=fs.readFileSync(0,"utf8")',
+  'if (raw.includes("只读核对状态") && process.argv.includes("read-only")) {',
+  ' console.log(JSON.stringify({type:"response.output_text.delta",delta:"复核进行中"}))',
+  ' setTimeout(()=>process.exit(2),20000)',
+  '} else { fs.writeFileSync(__dirname+"/unexpected-send","unexpected"); process.exit(1) }',
+].join('\n')
+function init(dir) {
+  const repo = path.join(dir, '评审 sample')
+  fs.mkdirSync(repo)
+  const git = (...args) =>
+    execFileSync('git', ['-C', repo, '-c', 'core.hooksPath=/dev/null', ...args], {
+      stdio: 'pipe',
+    })
+  git('init', '-b', 'main')
+  fs.writeFileSync(path.join(repo, primary), source(0))
+  fs.writeFileSync(path.join(repo, other), 'export const title = 1\n')
+  git('add', '.')
+  git(
+    '-c',
+    'user.name=Review QA',
+    '-c',
+    'user.email=review@example.invalid',
+    'commit',
+    '--no-gpg-sign',
+    '-m',
+    'before',
+  )
+  return repo
+}
+
+async function run() {
+  if (process.platform !== 'win32') throw Error('需要 Windows 打包版')
+  fs.mkdirSync(base, { recursive: true })
+  const dir = fs.mkdtempSync(path.join(base, 'review-'))
+  let app
+  try {
+    const repo = init(dir)
+    for (const name of ['codex', 'claude', 'agy']) writeCli(dir, name, fixture)
+    let build = path.resolve('dist/windows')
+    if (process.argv.includes('--prior')) {
+      const prior = path.resolve('.local-data/win-prior')
+      assert(
+        require('../scripts/cleanup.cjs').managed(prior, false),
+        '没有可验证的上一版打包目录',
+      )
+      build = path.join(dir, 'dist', 'windows')
+      require('../scripts/copy-tree.cjs').copyTree(prior, build)
+    }
+    console.log(
+      'Review benchmark',
+      require(path.join(build, 'resources/app/package.json')).version,
+    )
+    app = await _electron.launch({
+      executablePath: path.join(build, 'Blackboard.exe'),
+      args: [],
+      env: desktopEnv(dir),
+      timeout: 25000,
+    })
+    const p = await app.firstWindow()
+    const errors = []
+    p.on('pageerror', (e) => errors.push(e.message))
+    p.setDefaultTimeout(14000)
+    await p.locator('.open-project').waitFor()
+    const data = await app.evaluate(({ app, dialog }, repo) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [repo] })
+      return app.getPath('userData')
+    }, repo)
+    await p.locator('.open-project').click()
+    const dialog = p.locator('dialog[open]')
+    await dialog.locator('input').first().fill('评审改动')
+    await dialog.getByText('创建任务', { exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+    const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
+    const t = (await state()).tasks[0]
+    assert.equal(path.basename(path.dirname(data)).startsWith('smoke-'), true)
+    assert.equal(t.dir, path.join(path.dirname(data), 'worktrees', t.pid, t.id))
+    const edit = (n) => fs.writeFileSync(path.join(t.dir, primary), source(n))
+    edit(1)
+    fs.writeFileSync(path.join(t.dir, other), 'export const title = 2\n')
+    const refresh = p.getByTitle('刷新改动')
+    await refresh.click()
+    const file = (name) => p.locator('.file').filter({ hasText: name })
+    await file(primary).click()
+    const diff = p.locator('.side .diff')
+    const added = diff.locator('.added .line-number')
+    const deleted = diff.locator('.removed .line-number')
+    await added.last().waitFor()
+    assert.equal(await added.count(), rows)
+    assert.equal(await deleted.count(), rows)
+    const box = p.locator('.compose textarea')
+    const note = diff.getByLabel('行批注')
+    const session = await p.context().newCDPSession(p)
+    const ime = async () => {
+      for (let i = 0; i < 8; i++) {
+        for (const s of ['j', 'jian', 'jiancha', '检查'])
+          await session.send('Input.imeSetComposition', {
+            text: s,
+            selectionStart: s.length,
+            selectionEnd: s.length,
+          })
+        await session.send('Input.insertText', { text: '检查' })
+      }
+    }
+    await wait(500)
+    const sample = async (name, field) => {
+      const start = await field.evaluate((el) => el.getBoundingClientRect().top)
+      for (let round = 1; round <= (smoke ? 1 : 3); round++)
+        console.log(
+          JSON.stringify({ name, rows, round, ...(await measureInput(app, p, field, text)) }),
+        )
+      console.log(
+        JSON.stringify({
+          name: name + '-ime',
+          rows,
+          ...(await measureInput(app, p, field, '检查'.repeat(8), ime)),
+        }),
+      )
+      if (name === 'note')
+        assert(
+          Math.abs((await field.evaluate((el) => el.getBoundingClientRect().top)) - start) < 3,
+          '写批注时位置跳动',
+        )
+    }
+    await sample('compose', box)
+    await added.nth(7).click()
+    await note.waitFor()
+    await sample('note', note)
+    await box.fill('已有草稿\n保留最新一句')
+    await note.press('Control+Enter')
+    await note.waitFor({ state: 'detached' })
+    const expected = '已有草稿\n保留最新一句\n请修改 ' + primary + ':8，' + '检查'.repeat(8)
+    assert.equal(await box.inputValue(), expected)
+    assert.equal((await state()).tasks[0].runs.length, 0)
+    assert(!fs.existsSync(path.join(dir, 'unexpected-send')))
+    assert.deepEqual(errors, [])
+    console.log('Compose, IME, review lines and latest draft OK')
+    if (!smoke) return
+    await added.first().click()
+    await note.fill('待补充')
+    await added.nth(1).click()
+    await diff.getByText('请先加入草稿或取消这条批注').waitFor()
+    assert.equal(await note.inputValue(), '待补充')
+    await note.press('Escape')
+    await note.waitFor({ state: 'detached' })
+    assert.equal(await box.inputValue(), expected)
+    await deleted.nth(4).click()
+    await note.fill('兼容旧版')
+    await diff.getByText('加入草稿').click()
+    const older = expected + '\n请修改 ' + primary + ':5（旧版已删除行），兼容旧版'
+    assert.equal(await box.inputValue(), older)
+    await p.getByTitle('宽屏查看').click()
+    const wide = dialog.getByLabel('行批注')
+    await dialog.locator('.added .line-number').nth(2).click()
+    await wide.fill('先取消')
+    await wide.press('Escape')
+    await wide.waitFor({ state: 'detached' })
+    assert(await dialog.isVisible(), '取消批注不能关闭整个预览')
+    await dialog.locator('.added .line-number').nth(3).click()
+    await wide.fill('从宽屏追加')
+    await wide.press('Control+Enter')
+    await wide.waitFor({ state: 'detached' })
+    await p.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'detached' })
+    const done = older + '\n请修改 ' + primary + ':4，从宽屏追加'
+    assert.equal(await box.inputValue(), done)
+    await added.first().click()
+    await note.fill('不属于另一个文件')
+    await file(other).click()
+    await note.waitFor({ state: 'detached' })
+    await file(primary).click()
+    await added.first().click()
+    assert.equal(await note.inputValue(), '')
+    await note.fill('旧快照')
+    edit(2)
+    await refresh.click()
+    await note.waitFor({ state: 'detached' })
+    await diff.locator('.added').first().filter({ hasText: 'readCache(0, 2)' }).waitFor()
+    await added.first().click()
+    await note.fill('旧任务的批注')
+    await p.getByTitle('在当前项目新建对话').click()
+    await p.locator('.tab').getByText('新对话').waitFor()
+    assert.equal(await box.inputValue(), '')
+    await p.locator('#task-' + t.id).click()
+    await added.first().waitFor()
+    assert.equal(await note.count(), 0)
+    assert.equal(await box.inputValue(), done)
+    await box.fill('a'.repeat(39999))
+    await added.nth(2).click()
+    await note.fill('太长时保留全部内容')
+    await note.press('Control+Enter')
+    await diff.getByText(/草稿过长/).waitFor()
+    assert.equal(await note.inputValue(), '太长时保留全部内容')
+    await box.fill('缩短后的草稿')
+    await note.press('Control+Enter')
+    await note.waitFor({ state: 'detached' })
+    assert.equal(
+      await box.inputValue(),
+      '缩短后的草稿\n请修改 ' + primary + ':3，太长时保留全部内容',
+    )
+    assert.equal((await state()).tasks.find((x) => x.id === t.id).runs.length, 0)
+    await box.fill('只读核对状态')
+    await box.press('Enter')
+    await p.locator('.streaming').getByText('复核进行中').waitFor()
+    assert(await diff.isVisible())
+    assert.equal(await diff.locator('.line-number').count(), 0)
+    await p.locator('.send.stopping').click()
+    await added.first().waitFor()
+    assert(!fs.existsSync(path.join(dir, 'unexpected-send')))
+    assert.deepEqual(errors, [])
+    console.log(
+      'Review scope, cancel, deleted lines, wide view, length limit and busy state OK',
+    )
+  } finally {
+    await app?.close()
+    if (path.dirname(dir) === base && path.basename(dir).startsWith('review-'))
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 })
+  }
+}
+run().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})
