@@ -17,6 +17,7 @@ import { z } from 'zod'
 import {
   date,
   turnRoot,
+  taskListVersion,
   merging,
   lastError,
   edits,
@@ -992,6 +993,12 @@ export class Engine {
       else {
         if (!['draft', 'attach', 'detach', 'single'].includes(a) && this.stops.has(t.id))
           throw Error('正在执行，可先写草稿')
+        if (
+          (a === 'rename' || a === 'archive') &&
+          version !== undefined &&
+          version !== taskListVersion(t)
+        )
+          throw Error('任务名称或归档状态已变化，请重新打开菜单')
         switch (a) {
           case 'archive':
             if (v === 'yes') t.archived = true

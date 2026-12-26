@@ -163,10 +163,14 @@ function Meters({ account: a }: { account: Profile }) {
   )
 }
 export function Floating({
+  menuLabel,
   anchor,
+  returnFocus = anchor,
   close,
   children,
 }: {
+  menuLabel?: string
+  returnFocus?: HTMLElement
   anchor: HTMLElement
   close: () => void
   children: React.ReactNode
@@ -179,8 +183,13 @@ export function Floating({
         close()
         return
       }
-      const r = anchor.getBoundingClientRect(),
-        up = r.top >= innerHeight - r.bottom
+      const r = anchor.getBoundingClientRect()
+      const list = anchor.closest('.tree')?.getBoundingClientRect()
+      if (list && (r.bottom <= list.top || r.top >= list.bottom)) {
+        close()
+        return
+      }
+      const up = r.top >= innerHeight - r.bottom
       panel.style.maxHeight = (up ? r.top - 18 : innerHeight - r.bottom - 18) + 'px'
       panel.style.left =
         Math.max(
@@ -204,12 +213,22 @@ export function Floating({
       if (e.key === 'Escape') {
         e.preventDefault()
         close()
-        anchor.focus()
+        returnFocus.focus()
       }
       if (e.target instanceof HTMLElement && e.target.matches('input,textarea,select')) return
       const items = [...panel.querySelectorAll<HTMLElement>('button:not(:disabled)')].filter(
         (x) => x.offsetWidth,
       )
+      if (menuLabel && (e.key === 'Home' || e.key === 'End')) {
+        e.preventDefault()
+        items.at(e.key === 'Home' ? 0 : -1)?.focus()
+        return
+      }
+      if (menuLabel && e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        close()
+        anchor.focus({ preventScroll: true })
+        return
+      }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
         const i = items.indexOf(document.activeElement as HTMLElement)
@@ -231,9 +250,14 @@ export function Floating({
       window.removeEventListener('resize', update)
       document.removeEventListener('scroll', update, true)
     }
-  }, [anchor])
+  }, [anchor, returnFocus, menuLabel])
   return (
-    <div className="float" role="dialog" ref={ref}>
+    <div
+      className="float"
+      role={menuLabel ? 'menu' : 'dialog'}
+      aria-label={menuLabel}
+      ref={ref}
+    >
       {children}
     </div>
   )

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import {
   names,
+  taskListVersion,
   providers,
   type Detail,
   type Provider,
@@ -290,12 +291,18 @@ export function Board({
 
 export function Rename({ task, act, close }: { task: Task; act: Act; close: () => void }) {
   const [name, setName] = useState(task.title)
+  const [version] = useState(() => taskListVersion(task))
+  const composing = React.useRef(false)
   return (
     <form
       className="row rename-task"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (name.trim() && (await act({ id: task.id, action: 'rename', value: name.trim() })))
+        if (composing.current) return
+        if (
+          name.trim() &&
+          (await act({ id: task.id, action: 'rename', value: name.trim(), version }))
+        )
           close()
       }}
     >
@@ -304,6 +311,15 @@ export function Rename({ task, act, close }: { task: Task; act: Act; close: () =
         aria-label="任务名称"
         maxLength={120}
         value={name}
+        onCompositionStart={() => {
+          composing.current = true
+        }}
+        onCompositionEnd={() => {
+          composing.current = false
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.repeat || e.ctrlKey || e.metaKey)) e.preventDefault()
+        }}
         onFocus={(e) => e.target.select()}
         onChange={(e) => setName(e.target.value)}
       />

@@ -4,7 +4,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Engine } from '../src/main/engine'
-import { status } from '../src/shared'
+import { status, taskListVersion } from '../src/shared'
 
 test('后台测试完成只提醒一次，迟到的已读不能清除新提醒，归档保留工作树和草稿', async (ctx) => {
   const root = path.resolve('.local-data/checks')
@@ -56,4 +56,70 @@ test('后台测试完成只提醒一次，迟到的已读不能清除新提醒�
   assert(fs.existsSync(path.join(saved.dir, 'rotation.ts')))
   reopened.handle({ action: 'archive', value: 'no', id: task.id })
   assert(!saved.archived)
+})
+
+test('后台改名和归档保留未读、草稿与未加载的历史，另一窗口的过期操作不能覆盖新名称', (ctx) => {
+  const root = path.resolve('.local-data/checks')
+  fs.mkdirSync(root, { recursive: true })
+  const dir = fs.mkdtempSync(path.join(root, 'row-menu-'))
+  ctx.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const first = new Engine(dir)
+  first.handle({ action: 'talk' })
+  const earlier = first.db.tasks[0]
+  earlier.draft = '要保留的追问'
+  earlier.unread = 'unread-token'
+  earlier.runs.push({
+    id: 'reply',
+    state: '已完成',
+    mode: '讨论',
+    provider: 'google',
+    model: 'test',
+    account: '默认',
+    prompt: '问题',
+    answer: '保留原答复',
+    context: '保留资料',
+    time: '2026-12-26',
+  })
+  first.save()
+  first.handle({ action: 'talk' })
+  const current = first.db.tasks[0]
+  current.draft = '尚未发出的新消息'
+  first.save()
+
+  const e = new Engine(dir)
+  const target = e.db.tasks.find((t) => t.id === earlier.id)!
+  const version = taskListVersion(target)
+  const rename = { id: target.id, action: 'rename', value: '保留新名称', version }
+  const archive = { id: target.id, action: 'archive', value: 'yes', version }
+  const untouched = () => {
+    assert.equal(e.db.current, current.id)
+    assert.equal(e.db.tasks[0].draft, current.draft)
+    assert.equal(target.draft, earlier.draft)
+    assert.equal(target.unread, earlier.unread)
+    assert(Object.getOwnPropertyDescriptor(target, 'runs')?.get)
+  }
+  untouched()
+  e.handle(rename)
+  assert.throws(() => e.handle({ ...rename, value: '旧窗口的名称' }), /状态已变化/)
+  assert.throws(() => e.handle(archive), /状态已变化/)
+  assert.equal(target.title, '保留新名称')
+  assert(!target.archived)
+  untouched()
+  const changed = taskListVersion(target)
+  e.handle({ ...archive, version: changed })
+  assert(target.archived)
+  assert.throws(() => e.handle({ ...rename, version: changed }), /状态已变化/)
+  assert.throws(
+    () => e.handle({ ...archive, id: current.id, version: taskListVersion(target) }),
+    /状态已变化/,
+  )
+  assert(!e.db.tasks[0].archived)
+  untouched()
+  const opened = new Engine(dir)
+  const restored = opened.db.tasks.find((t) => t.id === target.id)!
+  assert(restored.archived)
+  assert.equal(restored.title, target.title)
+  assert.equal(restored.unread, earlier.unread)
+  assert.equal(restored.draft, earlier.draft)
+  assert.deepEqual(restored.runs, earlier.runs)
 })

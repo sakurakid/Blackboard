@@ -256,6 +256,11 @@ export type Task = {
   includeOutput?: boolean
   ref: string
 }
+export const taskListVersion = ({
+  id,
+  title,
+  archived,
+}: Pick<Task, 'id' | 'title' | 'archived'>) => JSON.stringify([id, title, !!archived])
 export const references = (t: Task) => t.refs ?? (t.ref ? [t.ref] : [])
 export type State = {
   projects: Project[]

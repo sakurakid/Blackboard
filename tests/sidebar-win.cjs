@@ -109,6 +109,7 @@ finish()
     const draft = '先留在这个讨论里'
     await box.fill(draft)
     const original = (await state()).current
+    await require('./task-actions-win.cjs').runningTaskMenu(p, ids.A)
     await active.click()
     await search.click()
     await search.fill('发版检查')
@@ -275,6 +276,14 @@ finish()
     assert.equal(await p.locator('.task.highlight .task-hint').innerText(), 'review/cache')
     await search.press('Escape')
     assert.equal((await state()).current, sample)
+    await require('./task-actions-win.cjs').organize({
+      p,
+      sample,
+      state,
+      screenshot,
+      box,
+      group,
+    })
     assert.deepEqual(
       fs
         .readdirSync(dir)

@@ -179,14 +179,85 @@ aside .brand {
   border-radius: 8px;
   color: #c9cbd8;
 }
-.tree section:not(.recent-tasks) > .task::before {
+.task-entry {
+  position: relative;
+  margin: 2px 0;
+}
+.task-entry > .task {
+  margin: 0;
+  padding-right: 33px;
+}
+.task-more {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  transform: translateY(-50%);
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+  color: var(--dim);
+  padding: 0;
+}
+.task-entry:not(:hover, :focus-within) .task-more[aria-expanded='false'] {
+  opacity: 0;
+  pointer-events: none;
+}
+.task-entry:is(:hover, :has(.task-more[aria-expanded='true'])) .task:not(.active) {
+  background: var(--hover);
+}
+.task-more[aria-expanded='true'] {
+  background: var(--selected);
+  color: #d3c8ff;
+}
+.task-commands {
+  padding: 5px;
+  min-width: 162px;
+}
+.task-commands small {
+  display: block;
+  padding: 6px 10px;
+}
+.task-commands button {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  justify-content: flex-start;
+  padding: 8px 11px;
+}
+.task-commands button:focus-visible {
+  outline: none;
+  color: #ede7ff;
+  background: #3a3353;
+}
+.task-commands button[aria-disabled='true'] {
+  color: var(--dim);
+  cursor: default;
+}
+.archive-toggle {
+  flex: none;
+  margin: 4px 12px 6px;
+  padding: 7px 10px;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--dim);
+  justify-content: flex-start;
+}
+.archive-toggle span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.archive-toggle.active {
+  color: #dfd6ff;
+}
+.task-entry > .task::before {
   content: '';
   position: absolute;
   inset: -1px auto -1px 11px;
   width: 1px;
   background: #292a32;
 }
-.tree section:not(.recent-tasks) > .task.active::before {
+.task-entry > .task.active::before {
   top: 21%;
   bottom: 21%;
   width: 2px;

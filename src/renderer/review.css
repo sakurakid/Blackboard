@@ -17,17 +17,12 @@
   background: #80bfff;
   margin: 0 5px;
 }
-.archive-toggle,
 .empty-list {
   width: 100%;
   padding: 8px 12px;
   color: #aaa;
   font-size: 12px;
   justify-content: start;
-}
-.archive-toggle.active {
-  background: #363639;
-  color: #fafafa;
 }
 .undo-turn {
   padding: 4px 7px;

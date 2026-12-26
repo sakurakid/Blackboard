@@ -3,6 +3,7 @@ import { compareLabel, directKey, reviewPrompt } from '../direct'
 import { ThreadFind, type FindHandle } from './thread-find'
 import { projectHints, projectLabel, searchText } from './project-labels'
 import { rememberTask, recentTasks } from './recent'
+import { TaskEntry, TaskActions, type RowTarget } from './task-actions'
 import { TaskSwitcher, hasPendingNote } from './task-switcher'
 import { taskAgent, taskHints } from './sidebar-info'
 import { taskIndicator } from './task-indicator'
@@ -66,6 +67,7 @@ import {
   X,
 } from 'lucide-react'
 import {
+  taskListVersion,
   lastError,
   merging,
   displayModel,
@@ -216,7 +218,7 @@ function App() {
     [error, setError] = useState(''),
     [modal, show] = useState(''),
     [settingsTool, setSettingsTool] = useState<Provider>(),
-    [pop, setPop] = useState<{ el: HTMLElement; kind: string }>(),
+    [pop, setPop] = useState<{ el: HTMLElement; kind: string; row?: RowTarget }>(),
     [pid, setPid] = useState(''),
     [q, setQ] = useState(''),
     [searching, setSearching] = useState(false),
@@ -343,9 +345,9 @@ function App() {
       return snapshot
     } catch (e) {
       if (!lock && !current(currentId.current)) return
-      // A rejected mark often means the diff changed on disk. Re-read it before retrying.
+      // A rejected edit may mean the target changed. Refresh before the next attempt.
       if (c.action === 'direct') setUnsent('')
-      if (c.action === 'mark') updates.request()
+      if (['mark', 'archive', 'rename'].includes(c.action)) updates.request()
       setError((e as Error).message.replace(/^.*?Error: /, '').slice(0, 540))
     } finally {
       if (lock) {
@@ -651,6 +653,9 @@ function App() {
   const hide = () => setPop((current) => (current === pop ? undefined : current))
   const picker = (kind: string) => (e: React.MouseEvent<HTMLButtonElement>) =>
     setPop(pop?.el === e.currentTarget ? undefined : { el: e.currentTarget, kind })
+  const openRow = (el: HTMLElement, row: RowTarget) => {
+    setPop(pop?.el === el ? undefined : { el, kind: 'row', row })
+  }
   const action = (a: string, value?: string, version?: string) =>
     act({ action: a, id: t?.id, value, version })
   const choose = async (id: string) => {
@@ -839,7 +844,7 @@ function App() {
   const warning = error && (
     <div className="error row">
       <span className="grow">{error}</span>
-      <button onClick={() => setError('')}>
+      <button aria-label="关闭提示" onClick={() => setError('')}>
         <X />
       </button>
     </div>
@@ -867,7 +872,9 @@ function App() {
         ? visibleTasks.filter(inFlight)
         : filter === '待处理'
           ? visibleTasks.filter(attention)
-          : visibleTasks
+          : t?.archived && !q
+            ? taskRows.filter((item) => !item.archived || item === t)
+            : visibleTasks
   const terms = searchText(q.trim()).split(/\s+/).filter(Boolean)
   const projects = new Map(
     (db?.projects ?? []).map((project) => [
@@ -923,6 +930,7 @@ function App() {
       }
     })
   }
+  const targetRow = pop?.row && taskRows.find((item) => item.id === pop.row!.id)
   const lastTasks = searching && !terms.length && filter === '全部' ? recentRows() : null
   const results = lastTasks ?? (searching || q ? groups.flatMap(({ items }) => items) : [])
   // Preserve the default Enter target when another project only matches by its path.
@@ -1458,60 +1466,69 @@ function App() {
                           .filter(Boolean)
                           .join(' · ')
                         return (
-                          <button
-                            id={'task-' + item.id}
-                            aria-current={item === t ? 'true' : undefined}
-                            title={detail}
-                            className={
-                              'task ' +
-                              (item === t ? 'active' : '') +
-                              (highlighted === item.id ? ' highlight' : '')
-                            }
+                          <TaskEntry
                             key={item.id}
-                            onMouseDown={(e) => {
-                              if (searching) e.preventDefault()
-                            }}
-                            onClick={() => choose(item.id)}
+                            task={item}
+                            hint={hint}
+                            expanded={pop?.row?.id === item.id}
+                            open={openRow}
                           >
-                            <span className="task-line row">
-                              {item.unread && (
-                                <span
-                                  className="unread-dot"
-                                  title="有新结果"
-                                  aria-label="有新结果"
-                                />
-                              )}
-                              {compared && (
-                                <UsersRound
-                                  className="compared"
-                                  role="img"
-                                  aria-label="分别回答"
-                                />
-                              )}
-                              <span className="task-title grow ellipsis">{item.title}</span>
-                              {info.text && (
-                                <span className={'task-indicator ' + info.tone}>
-                                  {info.text}
-                                </span>
-                              )}
-                            </span>
-                            {hint && <small className="task-hint ellipsis">{hint}</small>}
-                          </button>
+                            <button
+                              id={'task-' + item.id}
+                              aria-keyshortcuts="Shift+F10"
+                              aria-current={item === t ? 'true' : undefined}
+                              title={detail}
+                              className={
+                                'task ' +
+                                (item === t ? 'active' : '') +
+                                (highlighted === item.id ? ' highlight' : '')
+                              }
+                              onMouseDown={(e) => {
+                                if (searching) e.preventDefault()
+                              }}
+                              onClick={() => choose(item.id)}
+                            >
+                              <span className="task-line row">
+                                {item.unread && (
+                                  <span
+                                    className="unread-dot"
+                                    title="有新结果"
+                                    aria-label="有新结果"
+                                  />
+                                )}
+                                {compared && (
+                                  <UsersRound
+                                    className="compared"
+                                    role="img"
+                                    aria-label="分别回答"
+                                  />
+                                )}
+                                <span className="task-title grow ellipsis">{item.title}</span>
+                                {(info.text || (item.archived && filter !== '已归档')) && (
+                                  <span className={'task-indicator ' + info.tone}>
+                                    {info.text || '已归档'}
+                                  </span>
+                                )}
+                              </span>
+                              {hint && <small className="task-hint ellipsis">{hint}</small>}
+                            </button>
+                          </TaskEntry>
                         )
                       })}
                   </section>
                 )
               })}
-            {!!archived && (
-              <button
-                className={'archive-toggle row ' + (filter === '已归档' ? 'active' : '')}
-                onClick={() => setFilter(filter === '已归档' ? '全部' : '已归档')}
-              >
-                <Archive />
-                已归档 {archived}
-              </button>
-            )}
           </div>
+          {!!archived && (
+            <button
+              aria-pressed={filter === '已归档'}
+              className={'archive-toggle row ' + (filter === '已归档' ? 'active' : '')}
+              onClick={() => setFilter(filter === '已归档' ? '全部' : '已归档')}
+            >
+              <Archive />
+              已归档 <span>{archived}</span>
+            </button>
+          )}
           <div className="usage row">
             <button
               title="账号与剩余额度"
@@ -1579,7 +1596,7 @@ function App() {
                   <button
                     title="归档任务仍保留工作目录，点此恢复"
                     onClick={async () => {
-                      if (await action('archive', 'no')) setFilter('全部')
+                      if (await action('archive', 'no', taskListVersion(t))) setFilter('全部')
                     }}
                   >
                     <ArchiveRestore />
@@ -2243,7 +2260,21 @@ function App() {
           </div>
         </section>
       )}
-      {pop && (
+      {pop?.row && (
+        <TaskActions
+          key={pop.row.id}
+          anchor={pop.el}
+          target={pop.row}
+          task={targetRow}
+          running={!!targetRow && inFlight(targetRow)}
+          saving={busy}
+          act={act}
+          close={hide}
+          notify={setError}
+          restoredLast={() => setFilter((old) => (old === '已归档' ? '全部' : old))}
+        />
+      )}
+      {pop && !pop.row && (
         <Floating key={pop.kind} anchor={pop.el} close={hide}>
           {pop.kind === 'convert' ? (
             canChoose &&
@@ -2360,7 +2391,8 @@ function App() {
                 title="只从常用列表收起，保留分支、工作目录和对话"
                 onClick={async () => {
                   hide()
-                  if (await action('archive', t.archived ? 'no' : 'yes')) setFilter('全部')
+                  if (await action('archive', t.archived ? 'no' : 'yes', taskListVersion(t)))
+                    setFilter('全部')
                 }}
               >
                 {t.archived ? <ArchiveRestore /> : <Archive />}

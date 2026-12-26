@@ -18,6 +18,14 @@
 
 [左下角额度入口](previews/windows/quota.png)借鉴 [VS Code 的状态栏用量面板](https://code.visualstudio.com/docs/agents/guides/optimize-usage)。当前对话只占一个入口，展开后按厂商显示账号、剩余窗口、数据来源和重置时间。按 Esc 返回入口。
 
+### 整理任务
+
+[任务菜单](previews/windows/task-menu.png)参考 [Gemini 的会话操作](https://support.google.com/gemini/answer/13666746?hl=en)和 [shadcn/ui 的侧栏操作按钮](https://ui.shadcn.com/docs/components/sidebar)。鼠标移入或键盘聚焦时才显示「…」，行内预留空间，标题不挪动。右键任务或按 Shift+F10 也能打开。只改这行，不切换当前对话。执行中的任务显示禁用原因，旧菜单不能覆盖更新的名称。
+
+按 ↑ ↓ 移动、Home 或 End 跳到首尾，Enter 确认，Esc 返回。命名输入框支持中文组词。操作后若原行消失，焦点移到相邻任务或搜索框。菜单行为参考 [W3C 菜单按钮](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/)与 [Windows 上下文菜单](https://learn.microsoft.com/en-us/windows/apps/design/controls/menus-and-context-menus)。
+
+[已归档入口](previews/windows/archive.png)固定在滚动区外，有归档时显示。当前打开的任务归档后仍可查看，切换后从常用列表收起。恢复不会移除未读标记或覆盖其他任务的输入。
+
 ## 从发送到回复
 
 提问、评审和开发都在同一个输入框完成。Enter 发送，Shift + Enter 换行，输入法组词时不发送。首条消息前，输入框居中，发送后靠下。左侧 + 用于添加图片和文本引用，支持粘贴或拖入图片。模型选择和资料预览紧随其后。发送和停止共用最右边的位置。输入框在任务完成后仍然可用。
