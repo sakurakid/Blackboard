@@ -6,7 +6,7 @@ import { checkDirect, prepareTurn } from './turn'
 import { firstTitle, turnScope } from '../turn-options'
 import { thread, threadView } from './thread'
 import { History } from './history'
-import { PendingSaves, type LogTarget } from './pending'
+import { PendingSaves, saveReason, type LogTarget } from './pending'
 import { pinAnswer, repairDraft, ruleFiles } from './task-context'
 import { attach, storeImages } from './images'
 import fs from 'node:fs'
@@ -38,6 +38,7 @@ import {
   type RunView,
   type PreviewFrame,
   type TestResult,
+  type Integration,
   type Detail,
   type Provider,
   type Tool,
@@ -857,7 +858,14 @@ export class Engine {
       const original = this.detail(t, retry)
       if (original.warning) throw Error(original.warning)
 
-      wave = prepareTurn(this, t, original, () => this.publishTurn(t, target), retry, route)
+      wave = prepareTurn(
+        this,
+        t,
+        original,
+        (notice) => this.publishTurn(t, target, notice),
+        retry,
+        route,
+      )
       for (const { run } of wave) this.record(t, run, created)
       result = this.snapshot()
       this.save()
@@ -897,7 +905,7 @@ export class Engine {
     for (const { launch } of wave) launch()
     return result
   }
-  private publishTurn(t: Task, log: LogTarget) {
+  private publishTurn(t: Task, log: LogTarget, notice = '本轮完成') {
     const error = lastError(t)
     const label =
       this.stops.has(t.id) || error?.state === '已中断'
@@ -906,7 +914,7 @@ export class Engine {
           ? '冲突待处理'
           : error
             ? '执行失败'
-            : '本轮完成'
+            : notice
     return this.publishResult(t, label, log)
   }
   onResult?: (id: string, label: string) => void
@@ -916,7 +924,51 @@ export class Engine {
     this.notify()
     return ok
   }
-  startTests(t: Task, version?: string, borrow = false) {
+  // Keep this boundary synchronous. No process, dependency copy or Git work
+  // may be queued until the running state has been accepted by storage.
+  beginJob(
+    t: Task,
+    job: { test: TestResult } | { integration: Integration },
+    stop: () => void,
+    publishTurn?: () => boolean,
+  ) {
+    this.checkStorage('save')
+    if (this.stops.has(t.id)) throw Error('正在执行，可先写草稿')
+    const previous = {
+      test: t.test,
+      integration: t.integration,
+      events: t.events,
+      unread: t.unread,
+    }
+    this.stops.set(t.id, stop)
+    try {
+      delete t.unread
+      if ('test' in job) {
+        t.test = job.test
+        t.events = t.events.slice()
+        activity(t, '开始测试 · ' + job.test.command)
+      } else t.integration = job.integration
+      if (publishTurn) {
+        // The completed reply and its auto-test share one publication.
+        if (!publishTurn()) throw Error('本轮尚未保存')
+        return 'saved'
+      }
+      const snapshot = this.snapshot()
+      this.save()
+      return snapshot
+    } catch (error) {
+      this.stops.delete(t.id)
+      this.liveDetail = undefined
+      Object.assign(t, previous)
+      for (const key of ['test', 'integration', 'unread'] as const)
+        if (previous[key] === undefined) delete t[key]
+      const reason = this.saveIssue || saveReason(error)
+      if (publishTurn) throw Error(reason + '。保存后请手动运行测试。', { cause: error })
+      const label = 'test' in job ? '测试' : '合并'
+      throw Error('未开始' + label + '，' + reason + '。请稍后重试。', { cause: error })
+    }
+  }
+  startTests(t: Task, version?: string, borrow = false, publishTurn?: () => boolean) {
     this.checkStorage('test')
     guard(t)
     const d = this.detail(t)
@@ -950,45 +1002,60 @@ export class Engine {
             : '测试' + result.state,
       )
     }
-    const launch = (done: () => void) =>
-      runTests(t.dir, result, done, path.join(path.dirname(this.root), 'toolchains'))
-    let stop: () => void
-    if (borrow) {
-      result.localDependencies = true
-      const abort = new AbortController()
-      const source = this.db.projects.find((p) => p.id === t.pid)!.path
-      let cancel: (() => void) | undefined
-      stop = () => {
-        abort.abort()
-        cancel?.()
-      }
-      void withLocalDependencies(
-        this.root,
-        source,
-        t.dir,
-        abort.signal,
-        () => {
-          guard(t)
-          const current = this.detail(t)
-          if (current.warning || current.version !== version) throw Error('改动已变化')
-        },
-        () =>
-          new Promise<void>((resolve) => {
-            cancel = launch(resolve)
-          }),
-      )
-        .catch((e) => {
-          result.state = abort.signal.aborted ? '已停止' : '失败'
-          result.output = abort.signal.aborted
+    const controller = new AbortController()
+    const { signal } = controller
+    let cancel: (() => void) | undefined
+    const stop = () => {
+      controller.abort()
+      cancel?.()
+    }
+    const source = borrow ? this.db.projects.find((p) => p.id === t.pid)!.path : undefined
+    if (borrow) result.localDependencies = true
+    const initial = this.beginJob(t, { test: result }, stop, publishTurn)
+    // A synchronous launch failure (e.g. missing executable) is now a test
+    // result. Use the same completion and retry-save path as a child exit.
+    let preparing = borrow
+    const launch = () =>
+      new Promise<void>((resolve) => {
+        signal.throwIfAborted()
+        preparing = false
+        cancel = runTests(
+          t.dir,
+          result,
+          resolve,
+          path.join(path.dirname(this.root), 'toolchains'),
+        )
+      })
+    const running =
+      source !== undefined
+        ? withLocalDependencies(
+            this.root,
+            source,
+            t.dir,
+            signal,
+            () => {
+              guard(t)
+              const current = this.detail(t)
+              if (current.warning || current.version !== version) throw Error('改动已变化')
+            },
+            launch,
+          )
+        : launch()
+    void running
+      .catch((e) => {
+        result.state = signal.aborted ? '已停止' : '失败'
+        const prefix = preparing ? '无法复用依赖' : '无法启动测试'
+        result.output = signal.aborted
+          ? preparing
             ? '已取消依赖准备'
-            : redact('无法复用依赖 · ' + (e as Error).message).slice(0, 500)
-        })
-        .finally(finish)
-    } else stop = launch(finish)
-    this.stops.set(t.id, stop)
-    delete t.unread
-    t.test = result
-    activity(t, '开始测试 · ' + result.command)
+            : '已手动停止'
+          : redact(prefix + ' · ' + (e instanceof Error ? e.message : '请检查本机环境')).slice(
+              0,
+              500,
+            )
+      })
+      .finally(finish)
+    return initial
   }
   handle(input: unknown, desktop = false, discovered?: Tool): Snapshot | string {
     const {
@@ -1337,8 +1404,7 @@ export class Engine {
             t.includeOutput = v === 'yes'
             break
           case 'test':
-            this.startTests(t, version, v === 'dependencies')
-            break
+            return this.startTests(t, version, v === 'dependencies')
           case 'rename':
             if (!v.trim() || v.trim().length > 120) throw Error('任务名称应为 1–120 字')
             t.title = v.trim()
@@ -1429,8 +1495,7 @@ export class Engine {
             this.resolveProposal(t, '已写入 ' + target)
             break
           case 'merge':
-            startMerge(this, p, t, version, base)
-            break
+            return startMerge(this, p, t, version, base)
           case 'close':
             if (t.proposal) throw Error('请先处理待确认的建议')
             cleanup(p, t)

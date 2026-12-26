@@ -44,6 +44,7 @@ export async function withLocalDependencies(
   verify: () => void,
   test: () => Promise<void>,
 ) {
+  signal.throwIfAborted()
   if (!canBorrow(source, dir)) throw Error('本地依赖或锁文件已变化，请在工作目录准备依赖')
   const deps = path.join(source, 'node_modules'),
     link = path.join(dir, 'node_modules')

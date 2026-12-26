@@ -3,7 +3,46 @@ const { _electron } = require('playwright-core')
 const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
-const { execFileSync } = require('node:child_process')
+const { execFileSync, spawn } = require('node:child_process')
+const { once } = require('node:events')
+
+// Hold only this disposable app's index. Wait for the handle, then close it
+// deterministically through stdin. The timeout also covers a broken harness.
+async function whileLocked(file, check) {
+  assert.equal(path.basename(file), 'state.json')
+  assert.match(path.basename(path.dirname(file)), /^smoke-\d+-[a-f0-9]{8}$/)
+  assert.equal(fs.realpathSync(file), file)
+  assert.equal(fs.lstatSync(file).nlink, 1)
+  const holder = spawn(
+    path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "$ErrorActionPreference='Stop'; $file=[IO.File]::Open($env:TEST_INDEX,'Open','Read','None'); try { [Console]::WriteLine('ready'); [void][Console]::ReadLine() } finally { $file.Dispose() }",
+    ],
+    {
+      env: { ...process.env, TEST_INDEX: file },
+      windowsHide: true,
+      timeout: 25000,
+      stdio: ['pipe', 'pipe', 'inherit'],
+    },
+  )
+  const exit = once(holder, 'close')
+  try {
+    const word = await Promise.race([
+      once(holder.stdout, 'data').then(([buf]) => buf.toString().trim()),
+      exit.then(() => 'closed'),
+    ])
+    assert.equal(word, 'ready')
+    await check()
+  } finally {
+    holder.stdin.end()
+    const [code] = await exit
+    assert.equal(code, 0)
+  }
+}
+
 ;(async () => {
   const base = path.resolve('.local-data/checks')
   fs.mkdirSync(base, { recursive: true })
@@ -84,6 +123,28 @@ const { execFileSync } = require('node:child_process')
     await run.click()
     await dialog.getByText('用本地依赖测试').waitFor()
     await page.screenshot({ path: path.join(evidence, 'dependency.png'), scale: 'css' })
+    if (process.platform === 'win32' && process.env.DESK_APP && process.env.DESK_TEST === '1') {
+      const data = path.dirname(await app.evaluate(({ app }) => app.getPath('userData')))
+      assert.equal(stateFile, path.join(data, 'state.json'))
+      await whileLocked(stateFile, async () => {
+        await dialog.getByText('用本地依赖测试').click()
+        await dialog
+          .locator('.error')
+          .getByText(/未开始测试/)
+          .waitFor()
+        const current = (await state()).tasks[0]
+        assert.deepEqual(current.test, failed)
+        assert(!fs.existsSync(path.join(task.dir, 'node_modules')))
+        assert(!fs.readdirSync(data).some((name) => name.startsWith('test-deps-')))
+      })
+      assert.deepEqual(
+        JSON.parse(fs.readFileSync(stateFile)).tasks[0].test,
+        JSON.parse(JSON.stringify(failed)),
+      )
+      console.log(
+        'Exclusive Windows index lock preserved previous test and skipped dependency setup',
+      )
+    }
     await dialog.getByText('用本地依赖测试').click()
     await dialog.waitFor({ state: 'detached' })
     await page

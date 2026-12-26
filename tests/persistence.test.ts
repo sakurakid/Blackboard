@@ -241,6 +241,151 @@ test('草稿延迟保存失败，复制只含待存文字，退出时可以再�
   assert.deepEqual(calls(), [])
 })
 
+function trackProjectTest(root: string, dir: string) {
+  const marker = path.join(root, 'test.marker')
+  fs.writeFileSync(
+    path.join(dir, 'package.json'),
+    JSON.stringify({ scripts: { test: 'node verify.cjs' } }),
+  )
+  fs.writeFileSync(
+    path.join(dir, 'verify.cjs'),
+    "require('fs').appendFileSync(" + JSON.stringify(marker) + ",'x')",
+  )
+  return marker
+}
+
+test('项目测试首次保存失败，保留上次结果、未读、草稿和事件，重试只运行一次', async (ctx) => {
+  const { e, t, act, done, root } = scenario(ctx, {})
+  const marker = trackProjectTest(root, t.dir)
+  const notes = watch(e)
+  const version = e.detail(t).version
+  act('test', '', version)
+  await done()
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'x')
+  const { test: prior, unread, events } = t
+  assert(prior && unread)
+  act('draft', '继续检查边界')
+  e.flushDrafts()
+  const disk = fs.readFileSync(e.file)
+  const before = events.slice()
+  const unlock = block(ctx, e.file)
+  let error: unknown
+  try {
+    act('test', '', version)
+  } catch (err) {
+    error = err
+  } finally {
+    unlock()
+  }
+  await done()
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'x')
+  assert.match(String(error), /未开始测试.*占用/)
+  assert.equal(t.test, prior)
+  assert.equal(t.unread, unread)
+  assert.equal(t.draft, '继续检查边界')
+  assert.deepEqual(t.events, before)
+  assert.deepEqual(fs.readFileSync(e.file), disk)
+  assert.equal(e.saveIssue, undefined)
+  assert.equal(notes.length, 1)
+  act('test', '', version)
+  assert.throws(() => act('test', '', version), /正在执行/)
+  await done()
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'xx')
+  assert.equal(notes.length, 2)
+  assert.equal(t.draft, '继续检查边界')
+})
+
+for (const target of ['索引', '摘要'])
+  test(
+    '自动项目测试首次保存失败（' + target + '），保留已完成的模型回复，补存不启动命令',
+    async (ctx) => {
+      const { e, t, act, send, done, calls, root } = scenario(ctx, {
+        codex: [file('new.js', 'export const flag = true\n')],
+      })
+      const marker = trackProjectTest(root, t.dir)
+      const notes = watch(e)
+      const dest = target === '索引' ? e.file : path.join(e.board(t), 'thread-log.md')
+      const unlock = block(ctx, dest, false, () => t.test?.state === '测试中')
+      try {
+        send('创建 new.js 并修改代码')
+        await done()
+      } finally {
+        unlock()
+      }
+      assert(e.saveIssue)
+      assert.deepEqual(notes, [])
+      act('retrySave')
+      act('retrySave')
+      assert.equal(fs.existsSync(marker), false)
+      assert.equal(t.test, undefined)
+      assert.deepEqual(notes, ['有改动，测试未运行'])
+      assert(!t.events.some((line) => line.includes('开始测试 · ')))
+      assert(
+        t.events.some((line) => line.includes('未能启动测试') && line.includes('手动运行测试')),
+      )
+      const copy = new Engine(root).db.tasks[0]
+      assert.equal(copy.test, undefined)
+      assert.equal(copy.runs.at(-1)?.answer, '已处理 new.js')
+      assert.deepEqual(calls(), ['codex-0.txt'])
+      act('test', '', e.detail(t).version)
+      await done()
+      assert.equal(fs.readFileSync(marker, 'utf8'), 'x')
+      assert.deepEqual(calls(), ['codex-0.txt'])
+    },
+  )
+
+test(
+  'Windows 测试命令启动前消失，记录失败、解除运行状态且不自动重跑',
+  { skip: process.platform !== 'win32' },
+  async (ctx) => {
+    const { e, t, act, done, root } = scenario(ctx, {})
+    const marker = trackProjectTest(root, t.dir)
+    const version = e.detail(t).version
+    const notes = watch(e)
+    const access = fs.accessSync
+    const missing = ctx.mock.method(fs, 'accessSync', (file: fs.PathLike, mode?: number) => {
+      if (/^npm\.(exe|cmd|bat)$/i.test(path.basename(String(file)))) throw Error('fixture')
+      return access(file, mode)
+    })
+    try {
+      act('test', '', version)
+      await done()
+    } finally {
+      missing.mock.restore()
+    }
+    assert.equal(t.test?.state, '失败')
+    assert.match(t.test!.output, /无法启动测试.*npm/)
+    assert.equal(new Engine(root).db.tasks[0].test?.state, '失败')
+    assert.deepEqual(notes, ['测试失败'])
+    assert.equal(fs.existsSync(marker), false)
+    act('test', '', version)
+    await done()
+    assert.equal(fs.readFileSync(marker, 'utf8'), 'x')
+  },
+)
+
+test('测试开始记录落盘时收到停止，命令没有执行且重启后不再运行', async (ctx) => {
+  const { e, t, act, done, root } = scenario(ctx, {})
+  const marker = trackProjectTest(root, t.dir)
+  const notes = watch(e)
+  const version = e.detail(t).version
+  const rename = fs.renameSync
+  const interrupt = ctx.mock.method(fs, 'renameSync', (src: fs.PathLike, dest: fs.PathLike) => {
+    rename(src, dest)
+    if (dest === e.file && t.test?.state === '测试中') e.stops.get(t.id)?.()
+  })
+  try {
+    act('test', '', version)
+    await done()
+  } finally {
+    interrupt.mock.restore()
+  }
+  assert.equal(t.test?.state, '已停止')
+  assert.equal(new Engine(root).db.tasks[0].test?.state, '已停止')
+  assert.deepEqual(notes, [])
+  assert.equal(fs.existsSync(marker), false)
+})
+
 for (const automatic of [false, true])
   test(
     (automatic ? '自动' : '手动') + '项目测试结束时阻止索引替换，不重复测试或通知',
@@ -248,15 +393,7 @@ for (const automatic of [false, true])
       const { e, t, act, send, done, calls, root } = scenario(ctx, {
         codex: [file('new.js', 'export const flag = true\n')],
       })
-      const marker = path.join(root, 'test.marker')
-      fs.writeFileSync(
-        path.join(t.dir, 'package.json'),
-        JSON.stringify({ scripts: { test: 'node verify.cjs' } }),
-      )
-      fs.writeFileSync(
-        path.join(t.dir, 'verify.cjs'),
-        "require('fs').appendFileSync(" + JSON.stringify(marker) + ",'x')",
-      )
+      const marker = trackProjectTest(root, t.dir)
       const notes = watch(e)
       const unlock = block(
         ctx,

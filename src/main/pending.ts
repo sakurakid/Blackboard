@@ -12,7 +12,7 @@ type Entry = {
   draft?: boolean
 }
 
-function reason(error: unknown) {
+export function saveReason(error: unknown) {
   if (error instanceof Error && error.message.startsWith('任务历史')) return error.message
   switch ((error as NodeJS.ErrnoException)?.code) {
     case 'ENOSPC':
@@ -100,7 +100,7 @@ export class PendingSaves {
         target.digest = next
       }
     } catch (error) {
-      this.issue = reason(error)
+      this.issue = saveReason(error)
       return false
     }
     this.issue = undefined

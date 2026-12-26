@@ -113,7 +113,7 @@ export function prepareTurn(
   engine: Engine,
   t: Task,
   detail: Detail,
-  publish: () => boolean,
+  publish: (notice?: '有改动，测试未运行') => boolean,
   retry?: string,
   route?: { provider: Provider; step: string },
 ) {
@@ -683,12 +683,19 @@ export function prepareTurn(
     ) {
       try {
         const d = engine.detail(t)
-        if (d.testPlan && !d.warning && d.changes.every((x) => x.kind !== '?'))
-          engine.startTests(t, d.version)
-        else if (d.warning || d.changes.some((x) => x.kind === '?'))
+        if (d.testPlan && !d.warning && d.changes.every((x) => x.kind !== '?')) {
+          engine.startTests(t, d.version, false, publish)
+          return
+        }
+        if (d.warning || d.changes.some((x) => x.kind === '?')) {
           event('未自动运行测试 · 请核对工作目录')
+          publish('有改动，测试未运行')
+          return
+        }
       } catch (e) {
         event('未能启动测试 · ' + redact((e as Error).message).slice(0, 180))
+        publish('有改动，测试未运行')
+        return
       }
     }
     publish()

@@ -95,6 +95,59 @@ async function setup(ctx: TestContext, extraFile?: string) {
   return { engine, run, repo, root, t, source, target, before, advance, merge, done, duringTests }
 }
 
+test('合并首次保存失败不创建合并工作区、不移动分支，保留上次结果并可重试', async (ctx) => {
+  const { engine, t, root, merge, done, source, target, before, run } = await setup(ctx)
+  const notes: string[] = []
+  engine.onResult = (_, label) => notes.push(label)
+  const prior = (t.integration = {
+    state: '已停止',
+    source,
+    target: 'main',
+    message: '原合并已停止',
+  })
+  t.unread = 'old'
+  t.draft = '准备交付'
+  engine.save()
+  const reflog = () => run('reflog', 'show', 'main')
+  const log = reflog()
+  const original = t.events.slice()
+  const dirs = ctx.mock.method(fs, 'mkdtempSync')
+  const replace = fs.renameSync
+  const lock = ctx.mock.method(fs, 'renameSync', (from: fs.PathLike, to: fs.PathLike) => {
+    if (to === engine.file) throw Object.assign(Error('fixture'), { code: 'ENOSPC' })
+    return replace(from, to)
+  })
+  let error: unknown
+  try {
+    merge()
+  } catch (err) {
+    error = err
+  } finally {
+    lock.mock.restore()
+  }
+  await until(() => !engine.stops.size)
+  assert.equal(target(), before)
+  assert.equal(reflog(), log)
+  assert(
+    !dirs.mock.calls.some(({ arguments: [prefix] }) =>
+      String(prefix).startsWith(path.join(root, 'integrate-')),
+    ),
+  )
+  dirs.mock.restore()
+  assert.match(String(error), /未开始合并.*空间不足/)
+  assert.equal(t.integration, prior)
+  assert.equal(t.draft, '准备交付')
+  assert.equal(t.unread, 'old')
+  assert.deepEqual(t.events, original)
+  assert.deepEqual(notes, [])
+  assert.equal(engine.saveIssue, undefined)
+  merge()
+  assert.equal((await done()).state, '已合并')
+  assert.equal(target(), source)
+  assert.equal(reflog().split('\n').length, log.split('\n').length + 1)
+  assert.deepEqual(notes, ['分支已合并'])
+})
+
 test('合并已落到 Git 后状态保存失败，只补存记录，保持分支、提交和通知唯一', async (ctx) => {
   const { engine, t, run, root, merge, done, source, target } = await setup(ctx)
   const notes: string[] = []

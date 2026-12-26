@@ -434,9 +434,7 @@ export function startMerge(engine: Engine, p: Project, t: Task, source?: string,
       engine.notify()
     },
   }
-  t.integration = job
-  delete t.unread
-  engine.stops.set(t.id, () => {
+  const initial = engine.beginJob(t, { integration: job }, () => {
     controller.abort()
     control.cancel?.()
   })
@@ -470,4 +468,5 @@ export function startMerge(engine: Engine, p: Project, t: Task, source?: string,
       )
     })
     .catch(() => engine.notify())
+  return initial
 }
