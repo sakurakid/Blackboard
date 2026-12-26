@@ -72,7 +72,7 @@ import {
   initialize,
   resume,
   atomic,
-  changes,
+  checkedChanges,
   committedChanges,
   checkWhitespace,
   cleanup,
@@ -482,7 +482,14 @@ export class Engine {
     atomic(path.join(this.board(t), 'issue.md'), t.board)
     atomic(path.join(this.board(t), 'thread-log.md'), thread(t))
   }
-  detail(t: Task, excluding?: string, target?: LogTarget): Detail {
+  detail(
+    t: Task,
+    {
+      excluding,
+      target,
+      selecting,
+    }: { excluding?: string; target?: LogTarget; selecting?: boolean } = {},
+  ): Detail {
     const d: Detail = {
       changes: [],
       context: '',
@@ -522,8 +529,7 @@ export class Engine {
           fs.lstatSync(path.join(t.dir, name), { throwIfNoEntry: false })?.isFile(),
         )
       if (p.git && (p.base || t.branch) && !t.closed) {
-        d.changes = changes(t)
-        if (t.branch && !t.commit) guard(t)
+        d.changes = checkedChanges(t, selecting)
       }
       if (!p.discussion && !t.closed) d.rules = ruleFiles(t.dir)
       const notes = fs.readFileSync(path.join(this.board(t), 'issue.md'), 'utf8')
@@ -714,13 +720,16 @@ export class Engine {
   taskSummary(t: Task) {
     return this.history.summary(t)
   }
-  snapshot(streaming = false): Snapshot {
+  snapshot(mode?: 'stream' | 'select'): Snapshot {
     const t = this.db.tasks.find((t) => t.id === this.db.current)
     // Only reuse the displayed diff during rapid stream refreshes. Never use it
     // for send, retry, testing, or delivery checks.
     const live = !!t && this.stops.has(t.id)
     const cached =
-      streaming && live && this.liveDetail?.task === t && this.liveDetail.expires > Date.now()
+      mode === 'stream' &&
+      live &&
+      this.liveDetail?.task === t &&
+      this.liveDetail.expires > Date.now()
         ? this.liveDetail.view
         : undefined
     // A damaged last-opened history must not block access to every other
@@ -740,7 +749,10 @@ export class Engine {
         }
       }
     }
-    const detail = unavailable || cached || (t ? this.detail(t) : undefined)
+    const detail =
+      unavailable ||
+      cached ||
+      (t ? this.detail(t, { selecting: mode === 'select' }) : undefined)
     if (!cached)
       this.liveDetail =
         t && detail && live ? { task: t, view: detail, expires: Date.now() + 350 } : undefined
@@ -1079,7 +1091,7 @@ export class Engine {
   ) {
     const turn = this.draftTurns.next(t, inputTurn)
     const target: LogTarget = { file: path.join(this.board(t), 'thread-log.md') }
-    const d = this.detail(t, undefined, target)
+    const d = this.detail(t, { target })
     if (d.warning) throw Error(d.warning)
     if (!expected || expected !== hash(d.context)) throw Error('上下文已变化，请刷新后重新发送')
     if (t.quote) {
@@ -1152,7 +1164,7 @@ export class Engine {
         t.title = firstTitle(t.draft, direct)
         t.untitled = false
       }
-      const original = this.detail(t, retry)
+      const original = this.detail(t, { excluding: retry })
       if (original.warning) throw Error(original.warning)
       if (
         t.quote &&
@@ -1403,7 +1415,7 @@ export class Engine {
       void this.accounts?.refresh(v === 'force')
       return this.snapshot()
     }
-    if (a === 'get') return this.snapshot(desktop)
+    if (a === 'get') return this.snapshot(desktop ? 'stream' : undefined)
     const atStart = !db.current && !db.tasks.length
     if (a === 'startDraft') {
       if (!atStart) throw Error('已离开首页，请在当前任务中编辑')
@@ -1537,7 +1549,7 @@ export class Engine {
         const previous = db.current
         db.current = t.id
         try {
-          const result = this.snapshot()
+          const result = this.snapshot('select')
           if (!this.saveIssue) this.save()
           return result
         } catch (error) {

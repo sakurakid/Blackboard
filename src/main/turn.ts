@@ -885,7 +885,7 @@ export function prepareTurn(
     publish()
     if (!active.size && !checking && (stopped || failed) && jobs.length) {
       const first = t.runs.find((x) => x.dispatch?.id === group)
-      const current = engine.detail(t, group)
+      const current = engine.detail(t, { excluding: group })
       if (first && !current.warning) {
         first.retryContext = workspace?.retryKey(current.context) ?? hash(current.context)
         engine.recordProgress(t, first)

@@ -491,9 +491,10 @@ export function revisionDiff(dir: string, base: string, after: string, file: str
 
 // Use the same path conventions for both single and grouped diffs. Pathspecs
 // are literal, and no project-defined diff command or text converter can run.
-const worktreeDiff = (dir: string, files: string[]) =>
-  git(
+const worktreeDiff = (dir: string, files: string[], base: string) =>
+  fromTree(
     dir,
+    base,
     '-c',
     'diff.mnemonicPrefix=false',
     '-c',
@@ -503,7 +504,7 @@ const worktreeDiff = (dir: string, files: string[]) =>
     '--no-color',
     '--src-prefix=a/',
     '--dst-prefix=b/',
-    'HEAD',
+    base,
     '--',
     ...files,
   )
@@ -526,23 +527,79 @@ function checkedDiff(diff: string) {
   return diff
 }
 
-export function changes(t: Task): Change[] {
+// Only a task switch can reuse these entries. A key pins one checkout,
+// commit and path set. Never retain task objects, file bytes or live diffs.
+const baselines = new Map<string, Map<string, number | null>>()
+const fromTree = (dir: string, base: string, ...args: string[]) =>
+  base === 'HEAD' ? git(dir, ...args) : git(dir, '--no-replace-objects', ...args)
+
+function changedPaths(t: Task) {
   const files = paths(t.dir).sort()
   if (files.length > 80) throw Error('变更超过 80 个文件，请在外部工具核对')
-  // Resolve all HEAD entries in one process, including when the checkout has many small edits.
-  if (!files.length) return []
-  const entries = new Map<string, string>()
-  // Bound long Windows command lines even for 80 deeply nested files.
+  return files
+}
+
+function treeSizes(dir: string, files: string[], base: string) {
+  // Missing entry = addition. A null entry marks a link or special file.
+  const entries = new Map<string, number | null>()
   const stride = files.join('   ').length > 12000 ? 16 : files.length
   for (let i = 0; i < files.length; i += stride) {
     const group = files.slice(i, i + stride)
-    for (const line of git(t.dir, 'ls-tree', '--long', '-z', 'HEAD', '--', ...group).split(
-      '\0',
-    )) {
+    for (const line of fromTree(
+      dir,
+      base,
+      'ls-tree',
+      '--long',
+      '-z',
+      base,
+      '--',
+      ...group,
+    ).split('\0')) {
       const tab = line.indexOf('\t')
-      if (tab !== -1) entries.set(line.slice(tab + 1), line)
+      if (tab === -1) continue
+      const old = /^100(?:644|755) blob [a-f0-9]+\s+(\d+)\t/.exec(line)
+      entries.set(line.slice(tab + 1), old ? Number(old[1]) : null)
     }
   }
+  return entries
+}
+
+export function changes(t: Task) {
+  const files = changedPaths(t)
+  return files.length ? readChanges(t, files, treeSizes(t.dir, files, 'HEAD'), 'HEAD') : []
+}
+
+export function checkedChanges(t: Task, selecting = false) {
+  const active = t.branch && !t.commit && !t.closed
+  if (selecting && active && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(t.head)) {
+    const files = changedPaths(t)
+    if (!files.length) {
+      guard(t)
+      return []
+    }
+    const key = JSON.stringify([t.id, t.dir, t.branch, t.head, files])
+    const sizes = baselines.get(key) ?? treeSizes(t.dir, files, t.head)
+    const result = readChanges(t, files, sizes, t.head)
+    // Validate *after* reading. Replacements can redirect an immutable object.
+    // In that case discard the preview and re-read through the ordinary path.
+    if (!verifyBranch(t, true).hasReplacements) {
+      baselines.delete(key)
+      if (key.length <= 12000) baselines.set(key, sizes)
+      if (baselines.size > 16) baselines.delete(baselines.keys().next().value!)
+      return result
+    }
+  }
+  const result = changes(t)
+  if (t.branch && !t.commit) guard(t)
+  return result
+}
+
+function readChanges(
+  t: Task,
+  files: string[],
+  entries: Map<string, number | null>,
+  base: string,
+): Change[] {
   const pending: { path: string; bytes: number; digest: string }[] = []
   const prepared = files.map((file): Change | undefined => {
     const full = path.join(t.dir, file)
@@ -556,40 +613,39 @@ export function changes(t: Task): Change[] {
       if (exists && /\.(png|jpe?g|webp|gif)$/i.test(file)) return imageChange(t, file)
       const current = exists ? readText(t.dir, file, changeLimit) : undefined
       digest = hash(current?.text || '') + (current && current.mode & 0o111 ? ':x' : '')
-      const entry = entries.get(file) || ''
-      const old = /^100(?:644|755) blob [a-f0-9]+\s+(\d+)\t/.exec(entry)
-      if (entry && !old) throw Error('不支持链接或特殊文件')
-      if (!entry && !current) throw Error('无法确认变更，请在 Git 中查看')
-      kind = !entry ? 'A' : current ? 'M' : 'D'
-      if ((current?.size || 0) > referenceLimit || Number(old?.[1]) > referenceLimit) {
+      const old = entries.get(file)
+      if (old === null) throw Error('不支持链接或特殊文件')
+      if (old === undefined && !current) throw Error('无法确认变更，请在 Git 中查看')
+      kind = old === undefined ? 'A' : current ? 'M' : 'D'
+      if ((current?.size || 0) > referenceLimit || (old ?? 0) > referenceLimit) {
         if (
-          entry &&
-          git(t.dir, ...diffArgs, '--numstat', 'HEAD', '--', file).startsWith('-\t-')
+          old !== undefined &&
+          fromTree(t.dir, base, ...diffArgs, '--numstat', base, '--', file).startsWith('-\t-')
         )
           throw Error('请用外部工具检查此文件')
         diff = omittedDiff
-      } else if (!entry) {
+      } else if (old === undefined) {
         diff = bounded(createPatch(file, '', current!.text))
       } else if (current && !/[\x00-\x1f"\\]/.test(file)) {
         // Only plain, allowed files enter a grouped call. Keep their content
         // hashes, never their bodies. The map below restores path order.
-        pending.push({ path: file, bytes: current.size + Number(old![1]), digest })
+        pending.push({ path: file, bytes: current.size + old, digest })
         return
       } else {
-        diff = bounded(worktreeDiff(t.dir, [file]))
+        diff = bounded(worktreeDiff(t.dir, [file], base))
       }
       return textChange(file, kind, checkedDiff(diff), digest)
     } catch (e) {
       return textChange(file, '?', (e as Error).message, digest)
     }
   })
-  const patches = batchedPatches(pending, (names) => worktreeDiff(t.dir, names))
+  const patches = batchedPatches(pending, (names) => worktreeDiff(t.dir, names, base))
   let index = 0
   return prepared.map((change) => {
     if (change) return change
     const { path: file, digest } = pending[index++]
     try {
-      const patch = patches.get(file) ?? worktreeDiff(t.dir, [file])
+      const patch = patches.get(file) ?? worktreeDiff(t.dir, [file], base)
       return textChange(file, 'M', checkedDiff(bounded(patch)), digest)
     } catch (e) {
       return textChange(file, '?', (e as Error).message, digest)
@@ -631,25 +687,36 @@ export function committedChanges(dir: string, t: Task): Change[] {
 }
 // Resolve both values after reading the diff. A detached HEAD has no matching
 // branch, and ambiguous output must never authorize a write.
-function onTaskBranch(t: Task) {
-  const lines = git(t.dir, 'rev-parse', 'HEAD', '--symbolic-full-name', 'HEAD').split(/\r?\n/)
-  return (
-    lines.length === 3 &&
-    lines[0] === t.head &&
-    lines[1] === 'refs/heads/' + t.branch &&
-    lines[2] === ''
-  )
-}
-export function guard(t: Task) {
+function verifyBranch(t: Task, withReplacements = false) {
+  const issue = '任务工作树或分支已改变，已停止写入，请在 Git 中核对'
   if (
     !t.branch ||
     t.closed ||
     t.commit ||
     !isPlainPath(t.dir) ||
-    !fs.lstatSync(path.join(t.dir, '.git')).isFile() ||
-    !onTaskBranch(t)
+    !fs.lstatSync(path.join(t.dir, '.git')).isFile()
   )
-    throw Error('任务工作树或分支已改变，已停止写入，请在 Git 中核对')
+    throw Error(issue)
+  const [head, branch, ...refs] = git(
+    t.dir,
+    'rev-parse',
+    'HEAD',
+    '--symbolic-full-name',
+    'HEAD',
+    ...(withReplacements ? ['--glob=refs/replace/*'] : []),
+  ).split(/\r?\n/)
+  const end = refs.pop()
+  if (
+    head !== t.head ||
+    branch !== 'refs/heads/' + t.branch ||
+    end !== '' ||
+    refs.some((ref) => !withReplacements || !ref.startsWith('refs/replace/'))
+  )
+    throw Error(issue)
+  return { hasReplacements: refs.length > 0 }
+}
+export function guard(t: Task) {
+  verifyBranch(t)
 }
 export const proposalKey = (proposal?: Proposal) =>
   hash(proposal?.create || proposal?.more?.length ? JSON.stringify(proposal) : proposal?.diff || '')
