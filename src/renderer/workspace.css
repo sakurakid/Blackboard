@@ -261,3 +261,25 @@ main .tab {
 .jump-latest:hover:not(:disabled) {
   background: #2e453e;
 }
+
+.direct-recipients {
+  margin: 8px 10px 0;
+  padding: 3px 4px 3px 10px;
+  background: #213630;
+  border-radius: 8px;
+  gap: 10px;
+  font-size: 12px;
+}
+.direct-recipients b {
+  color: var(--mint);
+  white-space: nowrap;
+}
+.direct-recipients select {
+  border: 0;
+  background: #213630;
+  color: inherit;
+  font: inherit;
+}
+.direct-recipients button {
+  padding: 5px;
+}

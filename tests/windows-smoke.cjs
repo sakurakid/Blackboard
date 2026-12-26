@@ -17,6 +17,7 @@ for (const test of [
   'smoke',
   'discussion-smoke',
   'reading-smoke',
+  'direct-smoke',
   'workflow-smoke',
   'inspector-smoke',
   'outputs-smoke',

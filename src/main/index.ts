@@ -222,7 +222,10 @@ ipcMain.handle('desk', async (e, c: Command) => {
     throw Error('无效的请求')
   if (c.action === 'openRun' && c.id && /^[a-f0-9-]{36}$/.test(c.id)) {
     const view = (await call({ action: 'inspect', id: c.id })) as RunView
-    return openRun(c.id, view.runs[0].dispatch?.planner?.id ?? c.id)
+    return openRun(
+      c.id,
+      view.runs[0].dispatch?.planner?.id ?? view.runs[0].dispatch?.id ?? c.id,
+    )
   }
   if (c.action === 'output') return openOutput(c)
   if (c.action === 'image') return loadImage(data, c.value || '')

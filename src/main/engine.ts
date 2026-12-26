@@ -1,6 +1,7 @@
 import { startMerge } from './branch-merge'
 import { undo } from './checkpoints'
-import { startTurn } from './turn'
+import { directKey, reviewRevision } from '../direct'
+import { checkDirect, startTurn } from './turn'
 import { canWrite } from '../intent'
 import { History } from './history'
 import { pinAnswer, repairDraft, ruleFiles } from './task-context'
@@ -62,6 +63,8 @@ import { probe, probeAsync, redact } from './providers'
 const schema = z.object({
   action: z.string(),
   id: z.string().uuid().optional(),
+  recipients: z.array(z.enum(providers)).max(3).optional(),
+  directKey: z.string().max(300).optional(),
   value: z.string().max(4000000).default(''),
   provider: z.enum(providers).optional(),
   model: z.string().optional(),
@@ -178,6 +181,7 @@ export class Engine {
           t.draft = r.dispatch?.message || r.prompt
           t.attachments = r.attachments?.slice()
           t.single = !!r.solo
+          if (r.dispatch?.direct) t.direct = r.dispatch.direct
         }
         activity(t, r.error)
         this.record(t, r)
@@ -299,15 +303,19 @@ export class Engine {
     )
     for (const t of tasks) {
       const found = t.runs.find(
-        (r) => r.id === id || r.recovery?.from === id || r.dispatch?.planner?.id === id,
+        (r) =>
+          r.id === id ||
+          r.recovery?.from === id ||
+          r.dispatch?.planner?.id === id ||
+          r.dispatch?.id === id,
       )
       if (!found) continue
       const runs = found.dispatch
         ? t.runs.filter((r) => r.dispatch?.id === found.dispatch!.id)
         : [found]
       this.panelOwners.set(id, t.id)
-      const planner = runs[0].dispatch?.planner?.id
-      if (planner) this.panelOwners.set(planner, t.id)
+      const group = runs[0].dispatch
+      if (group) this.panelOwners.set(group.planner?.id ?? group.id, t.id)
       const changes: RunView['changes'] = {}
       for (const r of runs) {
         if (r.recovery) changes[r.recovery.from] = this.runDiffs(t, r.recovery.from)
@@ -421,6 +429,13 @@ export class Engine {
       if (material.some((c) => c.kind === '?')) d.diffNote = '含无法读取的文件，仅附路径'
       else if (material.reduce((sum, c) => sum + Buffer.byteLength(c.diff), 0) > 120000)
         d.diffNote = '差异超过 120 KB，仅附路径'
+      if (material.length)
+        d.diffSummary =
+          !include || d.diffNote
+            ? '仅附路径'
+            : material.some((c) => c.omitted)
+              ? '部分文件仅附摘要'
+              : '已附差异'
       const diff =
         include && !d.diffNote && material.length
           ? (material.some((c) => c.omitted)
@@ -663,7 +678,17 @@ export class Engine {
     const d = this.detail(t)
     if (d.warning) throw Error(d.warning)
     if (!expected || expected !== hash(d.context)) throw Error('上下文已变化，请刷新后重新发送')
-    if ((!retry && !t.draft.trim() && !t.attachments?.length) || t.proposal)
+    const direct = retry ? t.runs.at(-1)?.dispatch?.direct : t.direct
+    if (direct && t.closed) throw Error('请先恢复任务工作目录')
+    if (
+      direct?.kind === 'review' &&
+      (!direct.revision || direct.revision !== reviewRevision(t, d))
+    )
+      throw Error('待审阅的改动已变化，请核对后重新选择审阅')
+    if (
+      (!retry && direct?.kind !== 'review' && !t.draft.trim() && !t.attachments?.length) ||
+      t.proposal
+    )
       throw Error('请输入消息，或先处理文件建议')
     const p = this.db.projects.find((item) => item.id === t.pid)!
     const before = t.closed || p.discussion ? new Map<string, string>() : sources(t)
@@ -674,7 +699,7 @@ export class Engine {
         if (!d.context.includes('引用文件 ' + key + '\n' + text))
           throw Error('引用文件有变化，请刷新后重新发送')
     }
-    const needsCheckout = !retry && canWrite(t.draft, t.access)
+    const needsCheckout = !retry && !direct && canWrite(t.draft, t.access)
     if (!t.branch && p.git && p.base && needsCheckout) {
       // Never grant write access to the original project, even for an ambiguous request.
       this.attachBranch(p, t, t.base || p.base, 'task/' + t.id.slice(0, 12))
@@ -682,11 +707,15 @@ export class Engine {
       for (const [key, text] of before)
         if (after.get(key) !== text)
           throw Error('独立分支中的引用文件与原目录不同，请核对后再发送')
-    } else if (t.branch && (t.closed || t.commit)) {
+    } else if (!direct && t.branch && (t.closed || t.commit)) {
       resume(p, t)
     }
-    if (t.untitled) {
-      t.title = Array.from(redact(t.draft.trim()).split('\n')[0] || '图片讨论')
+    if (t.untitled && !retry) {
+      if (direct) checkDirect(this, t, direct)
+      t.title = Array.from(
+        redact(t.draft.trim()).split('\n')[0] ||
+          (direct?.kind === 'review' ? '审阅当前改动' : '图片讨论'),
+      )
         .slice(0, 36)
         .join('')
       t.untitled = false
@@ -797,6 +826,8 @@ export class Engine {
   handle(input: unknown, desktop = false, discovered?: Tool): Snapshot | string {
     const {
       action: a,
+      recipients,
+      directKey: expectedDirect,
       id,
       value: v,
       provider,
@@ -866,6 +897,7 @@ export class Engine {
           !x.archived &&
           !this.taskSummary(x).runs &&
           !x.draft &&
+          !x.direct &&
           !x.attachments?.length &&
           !x.branch &&
           !references(x).length &&
@@ -1023,11 +1055,29 @@ export class Engine {
             activity(t, '人工确认命令结果，仅允许当前版本的本地提交')
             break
           }
+          case 'direct': {
+            if (!v) {
+              delete t.direct
+              break
+            }
+            if (!recipients || (v !== 'compare' && v !== 'review') || t.closed)
+              throw Error('请重新选择协作方式')
+            if (t.access === 'write') throw Error('请先取消本轮可写')
+            const revision = v === 'review' ? reviewRevision(t, this.detail(t)) : undefined
+            if (v === 'review' && (!revision || version !== revision))
+              throw Error('待审阅的改动已变化，请刷新后重新选择')
+            const target = { kind: v, providers: recipients, revision } as const
+            checkDirect(this, t, target)
+            t.direct = target
+            break
+          }
           case 'access':
+            if (t.direct) throw Error('请先取消指定接收者')
             if (!['read', 'write', 'auto'].includes(v)) throw Error('权限选项无效')
             t.access = v === 'read' || v === 'write' ? v : undefined
             break
           case 'single':
+            if (t.direct) throw Error('请先取消指定接收者')
             t.single = v === 'yes'
             break
           case 'draft':
@@ -1090,6 +1140,7 @@ export class Engine {
             this.attachBranch(p, t, base || '', branch || '', checkout)
             break
           case 'model':
+            if (t.direct) throw Error('请先取消指定接收者')
             if (!provider || !model) throw Error('请选择型号')
             const option = this.catalog(provider).find((m) => m.label === model)
             if (!option) throw Error('型号不可用，请刷新后重试')
@@ -1133,6 +1184,8 @@ export class Engine {
             this.send(t, version, v, provider && step ? { provider, step } : undefined)
             break
           case 'send':
+            if (expectedDirect !== directKey(t.direct))
+              throw Error('接收模型已变化，请核对后重新发送')
             if (v && v !== t.draft) throw Error('草稿有变化，请重新发送')
             this.send(t, version)
             break

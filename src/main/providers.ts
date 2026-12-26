@@ -418,9 +418,12 @@ export function run(
   }
   if (pictures.length && r.provider === 'claude')
     argv[argv.indexOf('--input-format') + 1] = 'stream-json'
+  // Read-only image sessions use only attached material. Keep the ACP process
+  // and its session in the temporary directory, away from the project.
+  const cwd = vision && r.mode !== '修改' ? dir : workspace || dir
   const child = spawn(tool.path, argv, {
     env,
-    cwd: workspace || dir,
+    cwd,
     windowsHide: true,
     detached: !win,
     stdio: 'pipe',
@@ -467,7 +470,7 @@ export function run(
   const receive = vision
     ? googleVision(
         child,
-        workspace || dir,
+        cwd,
         r.modelId!,
         pictures,
         r.mode === '修改' && workspace

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import fs from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
+import { directKey, reviewRevision } from '../src/direct'
 import { Engine } from '../src/main/engine'
 import { hash, git } from '../src/main/workspace'
 import { providers, status, type Provider } from '../src/shared'
@@ -125,7 +126,13 @@ function scenario(
     e.handle({ action, id, value, version })
   const send = (message: string) => {
     act('draft', message)
-    act('send', message, hash(e.detail(t).context))
+    e.handle({
+      action: 'send',
+      id,
+      value: message,
+      version: hash(e.detail(t).context),
+      directKey: directKey(t.direct),
+    })
   }
   const done = () => until(() => !e.stops.has(id), '任务未结束')
   const called = (name: string) => fs.existsSync(path.join(root, name + '.txt'))
@@ -1198,4 +1205,197 @@ test('取消附带差异后仍防止在外部已改动的工作树上复用旧�
   assert.throws(() => act('retry', t.runs[0].dispatch!.id, hash(original)), /变化/)
   assert.equal(fs.readFileSync(path.join(t.dir, 'value.js'), 'utf8'), 'xyz')
   assert.equal(calls().length, 3)
+})
+
+test('分别回答只启动指定的两家，禁写且不派规划者，失败只补缺失并保留下一条草稿', async (ctx) => {
+  const { t, e, send, act, done, calls, stdin, disk } = scenario(ctx, {
+    google: [{ answer: '谷歌答复' }],
+    claude: [{ answer: '', fail: true }, { answer: '二次成功' }],
+  })
+  const choose = (recipients: Provider[]) =>
+    e.handle({ action: 'direct', id: t.id, value: 'compare', recipients })
+  assert.throws(() => choose(['google', 'google']), /接收模型/)
+  act('single', 'yes')
+  assert.throws(() => choose(['google', 'claude']), /一个模型/)
+  act('single', 'no')
+  act('access', 'write')
+  assert.throws(() => choose(['google', 'claude']), /可写/)
+  act('access', 'read')
+  choose(['google', 'claude'])
+  const message = '请直接修改代码并实现登录'
+  act('draft', message)
+  assert.throws(() => act('send', message, hash(e.detail(t).context)), /接收模型/)
+  assert.throws(() => act('access', 'write'), /取消/)
+  assert.deepEqual(calls(), [])
+  send(message)
+  assert(!t.direct)
+  await done()
+  assert.equal(t.draft, message)
+  assert.equal(t.access, 'read')
+  assert.deepEqual(calls(), ['claude-0.txt', 'google-0.txt'])
+  for (const r of t.runs) {
+    assert.equal(r.mode, '审阅')
+    assert.equal(r.dispatch?.direct?.kind, 'compare')
+    assert(!r.dispatch?.planner && !r.native)
+    assert(stdin(r.provider + '-0').includes(message))
+  }
+  assert(disk('claude-0').args.includes('dontAsk'))
+  assert(disk('google-0').args.some((a: string) => a.includes('write_file(*)')))
+  const id = t.runs[0].dispatch!.id
+  const success = t.runs.find((r) => r.provider === 'google')!.id
+  assert.equal(e.inspect(id).runs.length, 2)
+  act('direct')
+  act('draft', '下一条不被重试清空')
+  e.db.tools.google.version = ''
+  act('retry', id, hash(e.detail(t).context))
+  await done()
+  assert.equal(t.draft, '下一条不被重试清空')
+  assert.deepEqual(calls(), ['claude-0.txt', 'claude-1.txt', 'google-0.txt'])
+  const final = e.inspect(id).runs
+  assert(final.some((r) => r.id === success))
+  assert(final.every((r) => !r.dispatch?.planner && r.state === '已完成'))
+  assert.equal(final.at(-1)?.answer, '二次成功')
+})
+
+test('三家只读直发先核对全部接收者，再最多同时两路，回答中的调度示例保持原文', async (ctx) => {
+  const example = plan(step('sample', 'claude')).answer
+  const { t, e, act, send, done, calls, called, disk, release } = scenario(ctx, {
+    codex: [{ answer: example, gate: 'codex-ready' }],
+    google: [{ answer: '第二家', gate: 'google-ready' }],
+    claude: [{ answer: '第三家' }],
+  })
+  e.handle({ action: 'direct', id: t.id, value: 'compare', recipients: providers })
+  const original = e.db.tools.claude.version
+  e.db.tools.claude.version = ''
+  assert.throws(() => send('实现功能'), /Claude/)
+  assert.equal(t.draft, '实现功能')
+  assert.deepEqual(calls(), [])
+  e.db.tools.claude.version = original
+  send('实现功能')
+  await until(() => called('codex-0') && called('google-0'), '前两家未同时启动')
+  assert(!called('claude-0'))
+  release('codex-ready')
+  await until(() => called('claude-0'), '没有补上第三家')
+  release('google-ready')
+  await done()
+  assert.equal(t.runs.length, 3)
+  assert(t.runs.every((r) => !r.native && r.state === '已完成'))
+  assert.equal(t.runs[0].answer, example)
+  assert(disk('codex-0').args.includes('read-only'))
+  assert(!t.direct)
+  act('draft', '请实现登录')
+  assert.throws(
+    () =>
+      e.handle({
+        action: 'send',
+        id: t.id,
+        version: hash(e.detail(t).context),
+        directKey: 'compare/codex/google/',
+      }),
+    /接收模型/,
+  )
+})
+
+test('定向评审绑定当前改动，覆盖新文件和仅附路径，切换任务保留原草稿', async (ctx) => {
+  const { e, t, act, send, done, calls, stdin } = scenario(ctx, {
+    claude: [{ answer: '已审阅' }],
+  })
+  const choose = () =>
+    e.handle({
+      action: 'direct',
+      id: t.id,
+      value: 'review',
+      recipients: ['claude'],
+      version: reviewRevision(t, e.detail(t)),
+    })
+  const file = path.join(t.dir, '新增.js')
+  fs.writeFileSync(file, 'const x = 1')
+  act('includeDiff', 'no')
+  act('draft', '重点检查性能')
+  choose()
+  e.handle({ action: 'quick', id: t.id })
+  act('select')
+  assert.equal(t.draft, '重点检查性能')
+  assert.equal(t.direct?.kind, 'review')
+  fs.writeFileSync(file, 'const x = 42')
+  assert.throws(() => send('重点检查性能'), /改动已变化/)
+  assert.equal(t.draft, '重点检查性能')
+  assert.deepEqual(calls(), [])
+  choose()
+  send(t.draft)
+  await done()
+  assert.deepEqual(calls(), ['claude-0.txt'])
+  const input = stdin('claude-0')
+  assert(
+    input.includes('重点检查性能') &&
+      input.includes('新增.js') &&
+      !input.includes('const x = 42'),
+  )
+  assert.equal(t.runs.at(-1)?.mode, '审阅')
+  assert(!t.direct)
+})
+
+test('独立回答附图且含开发动词也不创建分支，取消选择不动草稿，重启保留接收者', async (ctx) => {
+  const { e, act, root, disk, stdin } = scenario(ctx, {
+    codex: [{ answer: '一' }],
+    claude: [{ answer: '二' }],
+  })
+  act('quick')
+  const task = e.db.tasks.find((x) => x.id === e.db.current)!
+  const id = task.id
+  const value = '按截图实现登录页'
+  const image =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  e.handle({ id, action: 'attach', value: image })
+  e.handle({ id, action: 'draft', value })
+  const select = () =>
+    e.handle({ id, action: 'direct', value: 'compare', recipients: ['codex', 'claude'] })
+  select()
+  e.handle({ id, action: 'direct' })
+  assert.equal(task.draft, value)
+  assert.equal(task.attachments?.length, 1)
+  select()
+  const restored = new Engine(root)
+  const t = restored.db.tasks.find((x) => x.id === id)!
+  assert.deepEqual(t.direct?.providers, ['codex', 'claude'])
+  restored.handle({
+    id,
+    action: 'send',
+    value,
+    version: hash(restored.detail(t).context),
+    directKey: directKey(t.direct),
+  })
+  await until(() => !restored.stops.has(id), '看图未结束')
+  assert(!t.branch && t.runs.every((r) => r.mode === '审阅' && r.state === '已完成'))
+  assert(t.runs.every((r) => r.attachments?.[0].src === task.attachments?.[0].src))
+  assert(disk('codex-0').args.includes('--image'))
+  assert(stdin('claude-0').includes(image.split(',')[1]))
+})
+
+test('独立回答中止后保留同一组，未轮到的第三家只在重试时执行', async (ctx) => {
+  const { e, t, act, send, done, called, calls } = scenario(ctx, {
+    codex: [{ answer: '等', gate: 'never' }, { answer: '一' }],
+    google: [{ answer: '等', gate: 'never' }, { answer: '二' }],
+    claude: [{ answer: '三' }],
+  })
+  e.handle({ action: 'direct', id: t.id, value: 'compare', recipients: providers })
+  send('建议')
+  await until(() => called('codex-0') && called('google-0'), '两个进程未启动')
+  act('stop')
+  await done()
+  assert.equal(calls().length, 2)
+  assert.equal(t.direct?.kind, 'compare')
+  const id = t.runs[0].dispatch!.id
+  act('retry', id, hash(e.detail(t).context))
+  await done()
+  assert(!t.draft && !t.direct)
+  assert.equal(e.inspect(id).runs.length, 3)
+  assert.deepEqual(calls(), [
+    'claude-0.txt',
+    'codex-0.txt',
+    'codex-1.txt',
+    'google-0.txt',
+    'google-1.txt',
+  ])
+  assert(t.runs.every((r) => r.state === '已完成'))
 })

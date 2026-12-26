@@ -256,7 +256,9 @@ async function googleAccount(bin: string, dir: string, signal: AbortSignal): Pro
     const res = await exec(bin, ['login', '--status'], options)
     identity = masked(res.stdout + ' ' + res.stderr)
   } catch (e) {
-    return missing((e as any).code === 1 ? '未登录，请运行 agy login' : '无法读取 Google 登录状态')
+    if ((e as any).code === 1)
+      return { ...missing('未登录，请运行 agy login'), signedOut: true }
+    return missing('无法读取 Google 登录状态')
   }
   const info = { ...missing('未获取到 Gemini 额度'), identity }
   try {
@@ -292,7 +294,9 @@ async function claudeAccount(bin: string, dir: string, signal: AbortSignal): Pro
       windowsHide: true,
     })
     const data = JSON.parse(res.stdout)
-    return { ...missing(data.loggedIn ? 'CLI 未提供额度' : '未登录'), identity: masked(data.email) }
+    if (data.loggedIn === false)
+      return { ...missing('未登录，请运行 claude auth login'), signedOut: true }
+    return { ...missing('CLI 未提供额度'), identity: masked(data.email) }
   } catch {
     return missing('未获取到 Claude 登录状态')
   }

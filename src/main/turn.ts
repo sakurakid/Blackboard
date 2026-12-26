@@ -1,3 +1,5 @@
+import { directJobs, directKey, reviewers, reviewPrompt } from '../direct'
+import type { Direct } from '../shared'
 import { canWrite, restrictEdits, stepIsReadOnly } from '../intent'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -79,6 +81,34 @@ export function selection(engine: Engine, t: Task, provider: Provider) {
   }
 }
 
+export function checkDirect(
+  engine: Engine,
+  t: Task,
+  target: Direct,
+  completed: Provider[] = [],
+) {
+  if (t.single) throw Error('当前仅使用一个模型，请先恢复自动协作')
+  const recipients = target.providers
+  if (
+    !['review', 'compare'].includes(target.kind) ||
+    new Set(recipients).size !== recipients.length ||
+    recipients.some((p) => !providers.includes(p)) ||
+    (target.kind === 'review'
+      ? recipients.length !== 1 || !reviewers(t, recipients).length
+      : recipients.length < 2)
+  )
+    throw Error('接收模型已变化，请重新选择')
+  for (const p of recipients) {
+    if (completed.includes(p)) continue
+    const { error, tool, settings } = selection(engine, t, p)
+    if (error) throw Error(names[p] + ' · ' + error)
+    if (!tool.path || !fs.existsSync(tool.path))
+      throw Error(names[p] + ' · 未找到 CLI，请重新检测')
+    if (p === 'google' && !engine.catalog(p).some((m) => m.id === settings.modelId))
+      throw Error('请刷新 Gemini 型号')
+  }
+}
+
 // A turn owns one stop handle, including while the planner gives way to the ready jobs.
 export function startTurn(
   engine: Engine,
@@ -90,7 +120,17 @@ export function startTurn(
 ) {
   const previous = retry ? t.runs.filter((r) => r.dispatch?.id === retry) : []
   const plan = previous[0]?.dispatch
-  const message = plan?.message ?? redact(t.draft.trim() || '请描述所附图片')
+  const direct = retry ? plan?.direct : t.direct
+  if (direct)
+    checkDirect(
+      engine,
+      t,
+      direct,
+      previous.filter((r) => r.state === '已完成').map((r) => r.provider),
+    )
+  const message =
+    plan?.message ??
+    redact(t.draft.trim() || (direct?.kind === 'review' ? reviewPrompt : '请描述所附图片'))
   const attachments = (retry ? previous[0]?.attachments : t.attachments)?.slice() || []
   const attachmentKey = attachments.length
     ? hash(JSON.stringify(attachments.map((a) => hash(loadImage(engine.root, a.src)))))
@@ -99,6 +139,7 @@ export function startTurn(
   const saved = new Map(previous.map((r) => [plan?.steps[r.dispatch!.index]?.id, r]))
   const leader = plan?.planner?.provider || t.provider
   const writing =
+    !direct &&
     !!t.branch &&
     (retry
       ? !!previous[0]?.native && t.access !== 'read' && !restrictEdits(message)
@@ -114,7 +155,7 @@ export function startTurn(
     const { error } = choices.get(p)!
     if (error) throw Error(names[p] + ' · ' + error)
   }
-  if (!retry) validate(leader)
+  if (!retry && !direct) validate(leader)
   const active = new Map<string, () => void>()
   const group = retry || randomUUID()
   const runs = new Map<string, Run>()
@@ -132,7 +173,7 @@ export function startTurn(
   const event = (s: string) => t.events.unshift(date() + '  ' + s)
   let stopped = false
   let failed = false
-  let jobs: Job[] = []
+  let jobs: Job[] = direct ? directJobs(direct) : []
   function cancel() {
     stopped = true
     for (const stop of active.values()) stop()
@@ -158,7 +199,7 @@ export function startTurn(
   root.solo = single
   if (retry) {
     if (
-      !plan?.planner?.id ||
+      (!plan?.planner?.id && !plan?.direct) ||
       single ||
       writing !== !!previous[0].native ||
       attachmentKey !== previous[0].attachmentKey ||
@@ -169,6 +210,7 @@ export function startTurn(
         : previous[0].context !== [base, '用户原始请求\n' + message].join('\n\n'))
     )
       throw Error('权限、附件或工作目录的上下文已变化，请核对后重新发送')
+    if (route && direct) throw Error('指定接收者的步骤不能改派')
     if (route) {
       const target = previous.find((r) => r.id === route.step)
       if (
@@ -200,7 +242,7 @@ export function startTurn(
       const provider = route?.step === prior.id ? route.provider : step.provider
       return { ...step, provider, after: [...after] }
     })
-    jobs = readPlan(JSON.stringify({ dispatch: updated }))!
+    if (!direct) jobs = readPlan(JSON.stringify({ dispatch: updated }))!
     for (const job of jobs) {
       const prior = saved.get(job.id)
       // Older saved plans had no permission flag. Retain the original role's
@@ -233,9 +275,11 @@ export function startTurn(
   }
   if (
     !retry ||
-    (t.draft.trim() === message &&
+    (directKey(t.direct) === directKey(direct) &&
+      t.draft.trim() === message &&
       JSON.stringify(t.attachments || []) === JSON.stringify(attachments))
   ) {
+    delete t.direct
     t.draft = ''
     t.attachments = []
   }
@@ -414,13 +458,16 @@ export function startTurn(
         steps: jobs,
         relays: relays.size ? [...relays] : undefined,
         message,
-        planner: plan?.planner || {
-          id: root.id,
-          provider: leader,
-          model: root.model,
-          startedAt: root.startedAt!,
-          finishedAt: root.finishedAt!,
-        },
+        direct,
+        planner: direct
+          ? undefined
+          : plan?.planner || {
+              id: root.id,
+              provider: leader,
+              model: root.model,
+              startedAt: root.startedAt!,
+              finishedAt: root.finishedAt!,
+            },
       }
       runs.set(job.id, r)
       start(
@@ -507,8 +554,8 @@ export function startTurn(
     try {
       workspace?.finish(r, job?.id || root.id, job ? predecessors(jobs, job).map((s) => s.id) : [])
       if (r.state === '已完成' && !stopped) {
-        const plan = readPlan(r.answer)
-        const asked = job && readInquiry(r.answer, job)
+        const plan = !direct && readPlan(r.answer)
+        const asked = !direct && job && readInquiry(r.answer, job)
         if (job?.consult?.length && !asked) throw Error('未完成约定的咨询，请重试')
         if (job && asked) consult(r, job, asked)
         else if (plan) {
@@ -550,6 +597,7 @@ export function startTurn(
     if (!active.size) {
       engine.stops.delete(t.id)
       if (!retry && (failed || stopped) && !t.draft && !t.attachments?.length) {
+        if (direct) t.direct = direct
         t.draft = message
         t.attachments = attachments.slice()
         t.single = single
@@ -604,6 +652,6 @@ export function startTurn(
       }
     }
   }
-  if (retry) launchReady()
+  if (retry || direct) launchReady()
   else start(root, coordinator(leader, available, single, instructions, readable))
 }

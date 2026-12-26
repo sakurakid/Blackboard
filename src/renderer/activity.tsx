@@ -150,7 +150,15 @@ function Turn({
         }
       >
         <b className="ellipsis">
-          {team ? (plan?.planner ? names[leader] + ' 分工' : '顺序接力') : names[leader]}
+          {plan?.direct
+            ? plan.direct.kind === 'review'
+              ? names[leader] + ' 审阅'
+              : '分别回答'
+            : team
+              ? plan?.planner
+                ? names[leader] + ' 分工'
+                : '顺序接力'
+              : names[leader]}
         </b>
         {active ? (
           <Loader className="spin blue" />

@@ -64,9 +64,11 @@ export function Welcome({
 
 export function Starters({
   discussion,
+  compare,
   fill,
 }: {
   discussion: boolean
+  compare?: { label: string; run: () => void }
   fill: (text: string) => void
 }) {
   return (
@@ -75,6 +77,12 @@ export function Starters({
         <Lightbulb />
         讨论方案
       </button>
+      {compare && (
+        <button onClick={compare.run}>
+          <MessagesSquare />
+          {compare.label}
+        </button>
+      )}
       {discussion ? (
         <button onClick={() => fill('请帮我梳理下面的内容，列出结论、分歧和下一步。\n')}>
           <ListChecks />

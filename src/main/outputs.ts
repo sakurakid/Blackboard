@@ -20,7 +20,12 @@ function owner(db: State, id?: string, panelRoot?: string) {
   if (!id || typeof id !== 'string') throw Error('无效的输出来源')
   if (panelRoot !== undefined) {
     for (const t of db.tasks) {
-      const anchor = t.runs.find((r) => r.id === panelRoot || r.dispatch?.planner?.id === panelRoot)
+      const anchor = t.runs.find(
+        (r) =>
+          r.id === panelRoot ||
+          r.dispatch?.planner?.id === panelRoot ||
+          r.dispatch?.id === panelRoot,
+      )
       if (!anchor) continue
       const r = t.runs.find((x) => x.id === id)
       if (r && (r === anchor || (anchor.dispatch && r.dispatch?.id === anchor.dispatch.id)))

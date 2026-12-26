@@ -33,22 +33,23 @@ npm run smoke:win
 - `npm run win` 先执行 TypeScript 检查，再编译主进程、工作进程、预加载脚本和界面，最后生成 `dist/windows/Blackboard.exe` 和所需资源。重新打包前关闭应用，保留 `dist/windows` 内的构建清单。
 - `npm run smoke:win` 直接启动刚打包的应用，使用隔离数据和本地测试脚本。失败时可在 PowerShell 里设置 `$env:DESK_APP = (Resolve-Path 'dist/windows/Blackboard.exe').Path`，再用 `node tests/workflow-smoke.cjs` 等命令单独重跑。
 
-### 0.3.0 的 Windows x64 验证
+### 0.4.0 的 Windows x64 验证
 
-本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试开启本机回环后共 176 项，175 项通过，0 项失败。Codex CLI 0.179.0 在临时用户目录连接本地模拟服务，完成讨论、只读评审和开发三种请求。未安装 Claude，跳过其真实 CLI 回环，另用模拟 CLI 验证协作。Windows 子进程测试核对了中文工作目录、断流和停止后的孙进程退出。
+本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试开启本机回环后共 181 项，180 项通过，0 项失败。Codex CLI 0.179.0 在临时用户目录连接本地模拟服务，完成讨论、只读评审和开发三种请求。未安装 Claude，跳过其真实 CLI 回环，另用模拟 CLI 验证协作。Windows 子进程测试核对了中文工作目录、断流和停止后的孙进程退出。
 
 | 打包版测试 | 实际核对内容 |
 | --- | --- |
 | [桌面操作](../tests/smoke.cjs) | 启动、本地示例、切换型号、草稿恢复、黑板和新建任务 |
 | [讨论和切换](../tests/discussion-smoke.cjs) | 无项目讨论、粘贴图片、两个 Git 项目和讨论之间键盘切换、草稿互不覆盖 |
 | [阅读位置和提醒](../tests/reading-smoke.cjs) | 长回复阅读位置、后台完成、折叠项目提醒、草稿和已读时机 |
+| [独立回答](../tests/direct-smoke.cjs) | 两家与三家模拟 CLI、取消后保留原问题、单次发送、每家独立显示来源和答复 |
 | [多文件开发](../tests/workflow-smoke.cjs) | 引用文件、修改、测试、提交、清理及继续追问 |
 | [步骤窗口](../tests/inspector-smoke.cjs) | 步骤失败和重试后，详情窗口跟随新结果 |
 | [输出预览](../tests/outputs-smoke.cjs) | 文本、图片和网页链接，拦截系统打开动作并核对目标 |
 | [多模型协作](../tests/collaboration-smoke.cjs) | 并行失败、改派、只读审阅、带日志修复、记到黑板 |
 | [本地依赖](../tests/dependencies-smoke.cjs) | 工作树临时使用本地 npm 依赖、清理临时副本和退出保存 |
 
-八组打包版测试均通过。它们不验证真实模型的登录、额度、回答质量或线上权限。macOS 需在对应平台运行 `npm run mac` 验证。
+九组打包版测试均通过。它们不验证真实模型的登录、额度、回答质量或线上权限。macOS 需在对应平台运行 `npm run mac` 验证。
 
 ### Windows 性能复测
 

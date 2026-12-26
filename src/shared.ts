@@ -103,7 +103,9 @@ export type Step = {
   after?: string[]
 }
 export type Recovery = { from: string; files: string[] }
+export type Direct = { kind: 'compare' | 'review'; providers: Provider[]; revision?: string }
 export type Dispatch = {
+  direct?: Direct
   relays?: [string, Recovery][]
   id: string
   index: number
@@ -204,6 +206,7 @@ export type Task = {
   head: string
   draft: string
   attachments?: Attachment[]
+  direct?: Direct
   single?: boolean
   access?: 'read' | 'write'
   preferences?: Partial<Record<Provider, Pick<Task, 'modelId' | 'model' | 'effort' | 'fast'>>>
@@ -247,6 +250,7 @@ export type Detail = {
   testPlan?: { command: string; script?: string }
   diffCount?: number
   diffNote?: string
+  diffSummary?: string
   committed?: Change[]
   integrated?: Change[]
   changes: Change[]
@@ -261,6 +265,8 @@ export type OutputResult =
   | { kind: 'opened' | 'revealed' }
   | { kind: 'text' | 'image'; name: string; content: string; relative?: string }
 export type Command = {
+  recipients?: Provider[]
+  directKey?: string
   step?: string
   intent?: 'open' | 'reveal'
   action: string

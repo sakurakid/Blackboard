@@ -1,3 +1,4 @@
+import { reviewers, reviewRevision } from '../direct'
 import React, { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, Check, RefreshCw, X } from 'lucide-react'
@@ -15,18 +16,14 @@ function available(db: Snapshot, p: Provider) {
 
 export function shortcuts(db: Snapshot, task: Task) {
   const choices = providers.filter((p) => available(db, p))
-  const author =
-    task.runs.filter((r) => r.files?.length && !r.isolated).at(-1)?.provider ?? task.provider
-  const reviewer =
-    choices.includes(task.provider) && task.provider !== author
-      ? task.provider
-      : choices.find((p) => p !== author)
-  const changed =
-    task.branch && !task.closed && (db.detail?.changes.length || db.detail?.committed?.length)
+  const others = reviewers(task, choices)
+  const revision = reviewRevision(task, db.detail)
+  const allowed = !task.closed && !task.single && task.access !== 'write'
   return {
-    review: changed && reviewer ? reviewer : undefined,
-    compare: choices.length === providers.length,
-    single: !!task.single,
+    reviewers: others,
+    review: allowed && revision ? others[0] : undefined,
+    compare: allowed && choices.length >= 2 ? choices : undefined,
+    revision,
   }
 }
 
@@ -45,22 +42,25 @@ export function Resume({
 }) {
   const [anchor, open] = useState<HTMLElement | null>(null)
   const dispatch = task.runs.at(-1)?.dispatch
-  if (!dispatch?.planner || task.single)
-    return null
+  if ((!dispatch?.planner && !dispatch?.direct) || task.single) return null
   const failed = task.runs.filter(
     (r) => r.dispatch?.id === dispatch.id && (r.state === '失败' || r.state === '已中断'),
   )
   if (!failed.length) return null
   const conflict = failed.some((r) => r.conflicts?.length)
-  const options = failed
-    .map((r) => ({
-      run: r,
-      replacements: providers.filter((p) => {
-        const step = dispatch.steps[r.dispatch!.index]
-        return p !== r.provider && !step.advice && !step.consult?.includes(p) && available(db, p)
-      }),
-    }))
-    .filter((o) => o.replacements.length)
+  const options = dispatch.direct
+    ? []
+    : failed
+        .map((r) => ({
+          run: r,
+          replacements: providers.filter((p) => {
+            const step = dispatch.steps[r.dispatch!.index]
+            return (
+              p !== r.provider && !step.advice && !step.consult?.includes(p) && available(db, p)
+            )
+          }),
+        }))
+        .filter((o) => o.replacements.length)
   const retry = async (run?: Run, provider?: Provider) => {
     open(null)
     await act({

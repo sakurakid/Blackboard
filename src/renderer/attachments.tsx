@@ -1,3 +1,4 @@
+import { compareLabel } from '../direct'
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { FileText, ImagePlus, Plus, FileSearch, MessagesSquare } from 'lucide-react'
@@ -57,9 +58,8 @@ export function useImages(
   shortcuts?: {
     discussion?: boolean
     review?: Provider
-    compare: boolean
-    single: boolean
-    fill: (instruction: string) => void
+    compare?: Provider[]
+    choose: (reviewer?: Provider) => void
   },
 ) {
   const file = useRef<HTMLInputElement>(null)
@@ -133,9 +133,9 @@ export function useImages(
     if (text) void act({ action: 'reference', id })
     else file.current?.click()
   }
-  function prepare(instruction: string) {
+  function prepare(reviewer?: Provider) {
     close()
-    shortcuts?.fill(instruction)
+    shortcuts?.choose(reviewer)
   }
   const button = (
     <>
@@ -196,32 +196,16 @@ export function useImages(
               </button>
               {shortcuts && !disabledForText && (shortcuts.review || shortcuts.compare) && (
                 <>
-                  <small>{shortcuts.single ? '当前仅使用一个模型' : '填入草稿'}</small>
+                  <small>本轮只读 · 确认后发送</small>
                   {shortcuts.review && (
-                    <button
-                      disabled={shortcuts.single}
-                      onClick={() =>
-                        prepare(
-                          '只读，请让 ' +
-                            names[shortcuts.review!] +
-                            ' 独立审阅本次改动。按严重程度列出问题、文件位置和复现方法。',
-                        )
-                      }
-                    >
+                    <button onClick={() => prepare(shortcuts.review)}>
                       <FileSearch />请 {names[shortcuts.review]} 审阅改动
                     </button>
                   )}
                   {shortcuts.compare && (
-                    <button
-                      disabled={shortcuts.single}
-                      onClick={() =>
-                        prepare(
-                          '只读，请 Codex、Claude 和 Google 分别独立回答下面的问题，各自给出理由。',
-                        )
-                      }
-                    >
+                    <button onClick={() => prepare()}>
                       <MessagesSquare />
-                      三家分别回答
+                      {compareLabel(shortcuts.compare.length)}
                     </button>
                   )}
                 </>

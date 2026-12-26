@@ -1,4 +1,5 @@
 import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } from './branches'
+import { compareLabel, directKey, reviewPrompt } from '../direct'
 import { taskIndicator } from './task-indicator'
 import { useReadingPosition } from './reading-position'
 import { RefreshQueue } from './refresh'
@@ -64,6 +65,7 @@ import {
   references,
   names,
   status,
+  type Provider,
   type Snapshot,
   type Task,
 } from '../shared'
@@ -426,11 +428,12 @@ function App() {
     window.addEventListener('focus', read)
     return () => window.removeEventListener('focus', read)
   }, [t?.id, t?.unread, modal, paused, atEnd])
-  const recipient = t?.provider
+  const direct = t?.direct
+  const recipient = !direct && t?.provider
   const signedOut = recipient && db && current(db, recipient).info?.signedOut
-  const toolMissing = !!(t && db && !db.tools[t.provider].version)
+  const toolMissing = !!(!direct && t && db && !db.tools[t.provider].version)
   const writable = canWrite(draft)
-  const hasMessage = !!draft.trim() || !!t?.attachments?.length
+  const hasMessage = !!draft.trim() || !!t?.attachments?.length || direct?.kind === 'review'
   const r = t?.runs.at(-1),
     testing = t?.test?.state === '测试中',
     executing = !!t?.runs.some((x) => x.state === '执行中'),
@@ -445,27 +448,24 @@ function App() {
     else if (!executing && (r?.native || r?.dispatch) && filesChanged)
       setTab((old) => (old === '黑板' ? old : '改动'))
   }, [r?.dispatch?.id, r?.native, executing, filesChanged])
-  const pictures = useImages(
-    t?.id,
-    act,
-    setError,
-    running,
-    t && db
-      ? {
-          ...shortcuts(db, t),
-          discussion: discussing,
-          fill: (instruction) => {
-            const next = draft.startsWith(instruction) ? draft : instruction + '\n' + draft
-            if (next.length > 40000) return setError('草稿过长，请先缩短内容')
-            updateDraft(next)
-            requestAnimationFrame(() => {
-              input.current?.focus()
-              input.current?.setSelectionRange(next.length, next.length)
-            })
-          },
-        }
-      : undefined,
-  )
+  const options = t && db ? shortcuts(db, t) : undefined
+  const chooseDirect = async (reviewer?: Provider) => {
+    if (!options || !t || (!reviewer && !options.compare)) return
+    const updated = await act({
+      action: 'direct',
+      id: t.id,
+      value: reviewer ? 'review' : 'compare',
+      recipients: reviewer ? [reviewer] : options.compare,
+      version: reviewer ? options.revision : undefined,
+    })
+    if (updated?.current === t.id) requestAnimationFrame(() => input.current?.focus())
+  }
+  const pictures = useImages(t?.id, act, setError, running, {
+    discussion: discussing,
+    compare: direct ? undefined : options?.compare,
+    review: direct ? undefined : options?.review,
+    choose: chooseDirect,
+  })
   const proposed = edits(t?.proposal)
   const selected = proposed[editIndex] || proposed[0]
   const unmerged = !!(
@@ -645,7 +645,15 @@ function App() {
       toolMissing
     )
       return
-    if (await action('send', draft, d.contextKey)) {
+    if (
+      await act({
+        action: 'send',
+        id: t.id,
+        value: draft,
+        version: d.contextKey,
+        directKey: directKey(direct),
+      })
+    ) {
       latest()
       input.current?.focus()
     }
@@ -954,6 +962,14 @@ function App() {
             {files.length} 个文件 {stats}
           </button>
           {openPage}
+          {!running && !direct && options?.review && (
+            <button
+              onClick={() => chooseDirect(options.review)}
+              title={'请 ' + names[options.review] + ' 只读审阅改动'}
+            >
+              审阅
+            </button>
+          )}
           {testButton}
           {fixTests}
           {t.branch && !testButton && <small>未识别项目测试</small>}
@@ -1303,6 +1319,14 @@ function App() {
                     {!hasMessage && !t.closed && (
                       <Starters
                         discussion={discussing || !p.git}
+                        compare={
+                          !direct && options?.compare
+                            ? {
+                                label: compareLabel(options.compare.length),
+                                run: () => chooseDirect(),
+                              }
+                            : undefined
+                        }
                         fill={(text) => {
                           updateDraft(text)
                           input.current?.focus()
@@ -1334,7 +1358,7 @@ function App() {
                     ) : null
                   }
                 />
-                {!running && r?.dispatch?.planner && lastError(t) && (
+                {!running && (r?.dispatch?.planner || r?.dispatch?.direct) && lastError(t) && (
                   <Resume
                     key={r.dispatch.id}
                     task={t}
@@ -1382,6 +1406,7 @@ function App() {
                 {!running &&
                   r?.state === '已完成' &&
                   r.mode === '审阅' &&
+                  !direct &&
                   p.git &&
                   p.base &&
                   t.access !== 'read' &&
@@ -1440,6 +1465,38 @@ function App() {
                 className={'box ' + (pictures.dragging ? 'dragging' : '')}
                 {...pictures.handlers}
               >
+                {direct && (
+                  <div className="direct-recipients row">
+                    <b>{direct.kind === 'review' ? '审阅改动' : '分别回答'}</b>
+                    {direct.kind === 'review' && options && options.reviewers.length > 1 ? (
+                      <select
+                        aria-label="审阅模型"
+                        value={direct.providers[0]}
+                        onChange={(event) => chooseDirect(event.target.value as Provider)}
+                      >
+                        {options.reviewers.map((p) => (
+                          <option key={p} value={p}>
+                            {names[p]}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="ellipsis">
+                        {direct.providers.map((p) => names[p]).join(' · ')}
+                      </span>
+                    )}
+                    <span className="grow" />
+                    <button
+                      title="取消本轮指定"
+                      aria-label="取消本轮指定"
+                      onClick={async () => {
+                        if (await action('direct', '')) input.current?.focus()
+                      }}
+                    >
+                      <X />
+                    </button>
+                  </div>
+                )}
                 {pictures.dragging && <div className="dropzone">松开添加图片</div>}
                 {(!!t.attachments?.length || pictures.uploading) && (
                   <div className="attachments">
@@ -1481,11 +1538,15 @@ function App() {
                       ? '先写下一条，完成后可发送…'
                       : t.proposal
                         ? '写入或放弃建议后可发送…'
-                        : discussing
-                          ? '说说你的想法，也可以粘贴截图…'
-                          : t.runs.length
-                            ? '继续提问，或说说要改什么…'
-                            : '输入需求，粘贴图片，或直接点名模型…'
+                        : direct?.kind === 'review'
+                          ? reviewPrompt
+                          : direct
+                            ? '写下问题，每家独立回答…'
+                            : discussing
+                              ? '说说你的想法，也可以粘贴截图…'
+                              : t.runs.length
+                                ? '继续提问，或说说要改什么…'
+                                : '输入需求，粘贴图片，或直接点名模型…'
                   }
                   onChange={(e) => updateDraft(e.target.value)}
                   onKeyDown={(e) => {
@@ -1505,21 +1566,23 @@ function App() {
                 <div className="row tools">
                   {pictures.button}
                   <span className="grow" />
-                  <button
-                    disabled={running}
-                    className="model"
-                    title="切换模型"
-                    onClick={picker('model')}
-                  >
-                    <Logo p={t.provider} />
-                    <span className="ellipsis">
-                      {t.model === '默认模型'
-                        ? names[t.provider] + ' 默认模型'
-                        : displayModel({ label: t.model, id: t.modelId || '' })}
-                    </span>
+                  {!direct && (
+                    <button
+                      disabled={running}
+                      className="model"
+                      title="切换模型"
+                      onClick={picker('model')}
+                    >
+                      <Logo p={t.provider} />
+                      <span className="ellipsis">
+                        {t.model === '默认模型'
+                          ? names[t.provider] + ' 默认模型'
+                          : displayModel({ label: t.model, id: t.modelId || '' })}
+                      </span>
 
-                    <ChevronDown />
-                  </button>
+                      <ChevronDown />
+                    </button>
+                  )}
                   <button
                     className="context-size"
                     title="查看下轮上下文"
@@ -1555,36 +1618,53 @@ function App() {
                 </div>
               </div>
               <div className="foot row">
-                <button
-                  className="agency"
-                  disabled={running}
-                  title={
-                    t.single
-                      ? '仅使用当前模型，点击恢复自动协作'
-                      : '参与模型可收到本轮消息、图片与任务资料。修改时还可读写项目、运行测试。点击仅使用当前模型'
-                  }
-                  onClick={() => action('single', t.single ? 'no' : 'yes')}
-                >
-                  {t.single ? <UserRound /> : <UsersRound />}
-                  {t.single ? '仅当前模型' : '自动协作'}
-                </button>
-                {p.git && p.base ? (
-                  <select
-                    aria-label="本轮权限"
-                    className={'access-select' + (canWrite(draft, t.access) ? ' allowed' : '')}
-                    disabled={running || busy}
-                    title="自动判断，模糊请求只读。可锁定只读，或仅本轮允许在独立工作树中修改。"
-                    value={t.access || 'auto'}
-                    onChange={(e) => action('access', e.target.value)}
-                  >
-                    <option value="auto">自动 · {writable ? '可写' : '只读'}</option>
-                    <option value="read">锁定只读</option>
-                    <option value="write">
-                      {restrictEdits(draft) ? '本轮只读（原文限制）' : '本轮可写'}
-                    </option>
-                  </select>
+                {direct ? (
+                  <>
+                    <span>本轮只读</span>
+                    {direct.kind === 'review' && (
+                      <span className="ellipsis" title={d.diffNote}>
+                        {direct.revision !== options?.revision
+                          ? '改动已变化，请重新选择审阅'
+                          : d.diffSummary}
+                      </span>
+                    )}
+                  </>
                 ) : (
-                  <span>只读</span>
+                  <>
+                    <button
+                      className="agency"
+                      disabled={running}
+                      title={
+                        t.single
+                          ? '仅使用当前模型，点击恢复自动协作'
+                          : '参与模型可收到本轮消息、图片与任务资料。修改时还可读写项目、运行测试。点击仅使用当前模型'
+                      }
+                      onClick={() => action('single', t.single ? 'no' : 'yes')}
+                    >
+                      {t.single ? <UserRound /> : <UsersRound />}
+                      {t.single ? '仅当前模型' : '自动协作'}
+                    </button>
+                    {p.git && p.base ? (
+                      <select
+                        aria-label="本轮权限"
+                        className={
+                          'access-select' + (canWrite(draft, t.access) ? ' allowed' : '')
+                        }
+                        disabled={running || busy}
+                        title="自动判断，模糊请求只读。可锁定只读，或仅本轮允许在独立工作树中修改。"
+                        value={t.access || 'auto'}
+                        onChange={(e) => action('access', e.target.value)}
+                      >
+                        <option value="auto">自动 · {writable ? '可写' : '只读'}</option>
+                        <option value="read">锁定只读</option>
+                        <option value="write">
+                          {restrictEdits(draft) ? '本轮只读（原文限制）' : '本轮可写'}
+                        </option>
+                      </select>
+                    ) : (
+                      <span>只读</span>
+                    )}
+                  </>
                 )}
                 {discussing ? (
                   <>

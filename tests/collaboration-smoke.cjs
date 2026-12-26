@@ -44,6 +44,11 @@ function reply(text){
  console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))
  console.log(JSON.stringify({type:'turn.completed'}))
 }
+if(provider==='claude' && input.startsWith('独立审阅当前改动')) {
+ if(!process.argv.includes('dontAsk'))process.exit(3)
+ console.log(JSON.stringify({type:'result',result:'审阅结束，金额边界有遗漏。'}))
+ process.exit(0)
+}
 if(provider==='claude') {console.error('限流，请稍后重试');process.exit(1)}
 if(input==='实现账单导出'){
  if(!process.argv.includes('workspace-write'))process.exit(2)
@@ -140,11 +145,11 @@ if(input==='实现账单导出'){
     await name.press('Enter')
     await page.locator('.tab').getByText('导出金额边界').waitFor()
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(860, 600))
+    await box.fill('只看金额边界')
     await page.getByTitle('添加附件').click()
     await page.locator('.attachment-menu').getByText('请 Claude 审阅改动').click()
-    await page.waitForFunction(() =>
-      document.querySelector('.compose textarea').value.startsWith('只读，'),
-    )
+    await page.locator('.direct-recipients').getByText('Claude').waitFor()
+    assert.equal(await box.inputValue(), '只看金额边界')
     const final = await invoke('get')
     assert.equal(final.tasks[0].runs.length, 3)
     assert.equal(final.tasks[0].branch, original.branch)
@@ -152,6 +157,13 @@ if(input==='实现账单导出'){
       await page.locator('.box').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
       true,
     )
+    await box.press('Enter')
+    await page.getByText('审阅结束，金额边界有遗漏。').waitFor()
+    const reviewed = (await invoke('get')).tasks[0]
+    assert.equal(reviewed.runs.length, 4)
+    assert.equal(reviewed.runs.at(-1).provider, 'claude')
+    assert.equal(reviewed.runs.at(-1).mode, '审阅')
+    assert.equal(reviewed.direct, undefined)
     assert.deepEqual(errors, [])
     console.log('Parallel failure, reassignment, read-only review, notes and logs OK', dir)
   } catch (e) {
