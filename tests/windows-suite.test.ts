@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 const { withSuite } = require('./windows-suite.cjs') as {
@@ -10,6 +11,50 @@ const { withSuite } = require('./windows-suite.cjs') as {
   ) => Promise<void>
 }
 const quiet = { log: () => {}, error: () => {} }
+
+test('Windows suite uses the canonical system temporary path by default', async () => {
+  const previous = process.env.BLACKBOARD_TEST_TMP
+  delete process.env.BLACKBOARD_TEST_TMP
+  try {
+    let actual = ''
+    await withSuite((dir) => {
+      actual = path.dirname(dir)
+    }, quiet)
+    assert.equal(actual, fs.realpathSync.native(os.tmpdir()))
+  } finally {
+    if (previous !== undefined) process.env.BLACKBOARD_TEST_TMP = previous
+  }
+})
+
+test('Windows 套件只在指定绝对目录创建自己的副本，拒绝相对目录和链接', async () => {
+  const previous = process.env.BLACKBOARD_TEST_TMP
+  await withSuite(async (outer) => {
+    const target = path.join(outer, '空格 场景')
+    const link = path.join(outer, 'redirect')
+    fs.mkdirSync(target)
+    fs.symlinkSync(target, link, 'junction')
+    try {
+      process.env.BLACKBOARD_TEST_TMP = target
+      await withSuite((dir) => {
+        assert.equal(path.dirname(dir), target)
+        assert.notEqual(dir, outer)
+      }, quiet)
+      assert.deepEqual(fs.readdirSync(target), [])
+      for (const invalid of ['relative', link]) {
+        process.env.BLACKBOARD_TEST_TMP = invalid
+        await assert.rejects(
+          withSuite(() => assert.fail('不应启动'), quiet),
+          /绝对路径|链接/,
+        )
+      }
+      assert.deepEqual(fs.readdirSync(target), [])
+    } finally {
+      if (previous === undefined) delete process.env.BLACKBOARD_TEST_TMP
+      else process.env.BLACKBOARD_TEST_TMP = previous
+      fs.unlinkSync(link)
+    }
+  }, quiet)
+})
 
 test('Windows suite removes only its own passing run, even with another suite open', async () => {
   await withSuite(async (outer) => {

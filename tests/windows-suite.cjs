@@ -1,10 +1,10 @@
 // Isolate this invocation only. No discovery or deletion of other test profiles.
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { entries } = require('../scripts/copy-tree.cjs')
 
-const base = path.resolve(__dirname, '../.local-data')
 const prefix = 'win-suite-'
 
 function local(parent) {
@@ -13,7 +13,13 @@ function local(parent) {
 }
 
 async function withSuite(run, log = console) {
-  fs.mkdirSync(base, { recursive: true })
+  // Keep the application copy and throwaway repositories off the project
+  // volume. Expand Windows short paths before Electron and Git see them.
+  const target = process.env.BLACKBOARD_TEST_TMP || os.tmpdir()
+  if (!path.isAbsolute(target)) throw Error('测试临时目录必须是绝对路径')
+  const root = path.resolve(target)
+  if (process.env.BLACKBOARD_TEST_TMP || process.platform === 'win32') local(root)
+  const base = fs.realpathSync.native(root)
   local(base)
   const dir = fs.mkdtempSync(path.join(base, prefix))
   const id = randomUUID()

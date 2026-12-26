@@ -31,14 +31,14 @@ npm run smoke:win
 
 - `npm test` 在临时仓库中运行测试。测试进程单独使用 [测试 Git 配置](../tests/gitconfig)，避免机器上的换行、身份和签名设置影响结果。正常运行时仍沿用目标项目的 Git 配置。
 - `npm run win` 先执行 TypeScript 检查，再编译主进程、工作进程、预加载脚本和界面，最后生成 `dist/windows/Blackboard.exe` 和所需资源。重新打包前关闭应用，保留 `dist/windows` 内的构建清单。
-- `npm run smoke:win` 在 `.local-data/win-suite-*` 的中文空格路径下生成临时程序。运行前后分别验证临时程序和交付目录的构建清单及文件内容。所有场景共用一份临时程序，各用独立数据，使用本机模拟 CLI。全部通过后只回收本次创建的目录，若测试失败、目录标记不符或发现链接则保留现场，路径见 `Windows suite evidence`。可在 PowerShell 中执行 `node -e "require('./tests/windows-path-smoke.cjs').runWindows([['workflow-smoke']])"` 单独复测中文路径与开发流程。
+- `npm run smoke:win` 在系统临时目录的 `win-suite-*` 下生成副本，应用路径包含中文和空格。需要改用其他磁盘时，将环境变量 `BLACKBOARD_TEST_TMP` 设为已有目录的绝对路径。运行前后分别验证临时程序和交付目录的构建清单及文件内容。所有场景共用一份临时程序，各用独立数据，使用本机模拟 CLI。全部通过后只回收本次创建的目录，若测试失败、目录标记不符或发现链接则保留现场，路径见 `Windows suite evidence`。后续测试不会扫描或清理其他副本。使用 `--capture` 时，截图保存在项目的 `.local-data/ui-*`。可在 PowerShell 中执行 `node -e "require('./tests/windows-path-smoke.cjs').runWindows([['workflow-smoke']])"` 单独复测中文路径与开发流程。
 
 - `npm run zip:win` 只从已构建的 Windows 目录按清单归档，核对文件、解压后的逐文件摘要和 ZIP 摘要。在独立临时目录启动解压后的应用，检查离线模拟讨论、退出保存、重启和重复启动。需要 Windows PowerShell 和 .NET Framework。通过后输出到 `dist`，不覆盖同名产物。程序未经代码签名。
 - 可用 `npm run zip:win -- --upgrade-from .local-data/win-prior` 验证原位置升级。只指定由自己构建且信任的旧版本，脚本会复制并实际运行旧程序。使用前确认该目录确为要验证的版本。
 
 ### 0.7.6 的 Windows x64 验证
 
-本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试开启本机回环后共 230 项，229 项通过，0 项失败。Codex CLI 0.179.0 在临时用户目录连接本地模拟服务，完成讨论、只读评审和开发三种请求。未安装 Claude，跳过其真实 CLI 回环，另用模拟 CLI 验证协作。Windows 子进程测试核对了中文工作目录、断流和停止后的孙进程退出。
+本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试开启本机回环后共 232 项，231 项通过，0 项失败。Codex CLI 0.179.0 在临时用户目录连接本地模拟服务，完成讨论、只读评审和开发三种请求。未安装 Claude，跳过其真实 CLI 回环，另用模拟 CLI 验证协作。Windows 子进程测试核对了中文工作目录、断流和停止后的孙进程退出。
 
 | 打包版测试 | 实际核对内容 |
 | --- | --- |
@@ -65,6 +65,8 @@ npm run smoke:win
 0.5.12 及以前使用的十四组桌面场景在同机抽测，与命令行测试并行执行。原流程用时 109.3 秒，留下 14 份用户配置和 11 个测试项目，合计约 134.2 MiB。隔离流程用时 112.8 秒，运行中采样到的临时目录最大为 490.6 MiB（含一份应用），通过后残留 0 个目录。单独跑一轮用时 89.0 秒。耗时受本机负载影响，数据用于衡量测试产物的占用。
 
 十七组打包版测试均通过。它们不验证真实模型的登录、额度、回答质量或线上权限。macOS 需在对应平台运行 `npm run mac` 验证。
+
+本轮 17 组桌面验证使用系统临时目录，成功后回收此次创建的 531.1 MiB。另用[目录测试](../tests/windows-suite.test.ts)检查自定义中文目录、拒绝相对路径与链接、并行套件隔离和错误现场保留。
 
 ### 0.7.6 全局额度与型号
 
