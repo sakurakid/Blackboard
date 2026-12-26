@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
-import { Check, FileCode2, X } from 'lucide-react'
+import { Check, ChevronUp, FileCode2, X } from 'lucide-react'
 import type { Change } from '../shared'
+import { noteLength, noteLimit, type Note, type Line, type ReviewNotes } from './review-notes'
 
 export function FileLabel({ path }: { path: string }) {
   const split = path.lastIndexOf('/')
@@ -16,15 +17,18 @@ export const ChangeList = React.memo(function ChangeList({
   files,
   active,
   seen,
+  notes,
   select,
 }: {
   files: Change[]
   active: string
   seen?: string[]
+  notes?: readonly Note[]
   select: (path: string) => void
 }) {
   const list = React.useRef<HTMLDivElement>(null)
   const reviewed = new Set(seen)
+  const noted = new Set(notes?.map((note) => note.file))
   const current = files.findIndex((x) => x.path === active)
   React.useLayoutEffect(() => {
     const node = list.current?.querySelector<HTMLElement>('.file.active')
@@ -73,6 +77,14 @@ export const ChangeList = React.memo(function ChangeList({
             <FileCode2 className="blue" />
           )}
           <FileLabel path={x.path} />
+          {noted.has(x.path) && (
+            <span
+              className="file-note-dot"
+              role="img"
+              aria-label="有未加入草稿的批注"
+              title="有未加入草稿的批注"
+            />
+          )}
           {x.omitted ? (
             <small>大文件</small>
           ) : /\.(?:png|jpe?g|webp|gif)$/i.test(x.path) ? (
@@ -92,13 +104,15 @@ export const ChangeList = React.memo(function ChangeList({
   )
 })
 
-type Line = { index: number; label: string; number: number }
-type Append = (instruction: string) => boolean
+type Append = (instruction: string, unchanged: () => boolean) => Promise<string>
 type Props = {
   diff: string
   omitted?: boolean
   file?: string
   append?: Append
+  book?: ReviewNotes
+  task?: string
+  version?: string
 }
 
 // The composer changes on every keystroke. Its latest append handler must
@@ -109,7 +123,8 @@ export function Diff({ append, ...props }: Props) {
     latest.current = append
   }, [append])
   const appendCurrent = React.useCallback<Append>(
-    (message) => latest.current?.(message) ?? false,
+    (message, unchanged) =>
+      latest.current?.(message, unchanged) ?? Promise.resolve('暂时无法加入草稿'),
     [],
   )
   return (
@@ -121,58 +136,130 @@ export function Diff({ append, ...props }: Props) {
   )
 }
 
+// A changed or missing file is never re-anchored using only its line number.
+export function OlderNotes({ notes, book }: { notes: readonly Note[]; book: ReviewNotes }) {
+  const [copied, setCopied] = useState<Note>()
+  const [error, setError] = useState<Note>()
+  if (!notes.length) return null
+  const copy = async (note: Note) => {
+    try {
+      await navigator.clipboard.writeText(book.read(note))
+      setCopied(note)
+      setError(undefined)
+    } catch {
+      setError(note)
+    }
+  }
+  return (
+    <details className="older-notes">
+      <summary>文件已变化 · 查看 {notes.length} 条旧批注</summary>
+      {notes.map((note) => (
+        <section key={note.file}>
+          <div className="row">
+            <span className="ellipsis grow" title={note.file}>
+              {note.file}
+            </span>
+            <small>{note.line.label}</small>
+          </div>
+          <textarea readOnly rows={2} value={book.read(note)} aria-label="旧批注内容" />
+          <div className="row">
+            <small className="grow">
+              {error === note ? '可选中文字手动复制' : '未加入草稿 · 仅本次窗口'}
+            </small>
+            <button onClick={() => void copy(note)}>
+              {copied === note ? '已复制' : '复制'}
+            </button>
+            <button title="放弃旧批注" onClick={() => book.discard(note)}>
+              放弃
+            </button>
+          </div>
+        </section>
+      ))}
+    </details>
+  )
+}
+
 function LineEditor({
-  line,
-  file,
+  note,
+  book,
   append,
   input,
   error,
   setError,
-  cancel,
+  close,
 }: {
-  line: Line
-  file: string
+  note: Note
+  book: ReviewNotes
   append: Append
   input: React.RefObject<HTMLTextAreaElement | null>
   error: string
   setError: (message: string) => void
-  cancel: () => void
+  close: () => void
 }) {
-  const { label } = line
-  const [text, setText] = useState('')
-  function add() {
-    if (!text.trim()) return
-    if (
-      append(
-        `请修改 ` +
+  const { line, file } = note
+  const [text, setText] = useState(() => book.read(note))
+  React.useLayoutEffect(() => {
+    input.current
+      ?.closest('.line-editor')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [input])
+  function discard() {
+    book.discard(note)
+    close()
+  }
+  const [checking, setChecking] = useState(false)
+  const edits = React.useRef(0)
+  async function add() {
+    const field = input.current
+    if (!field || checking || !text.trim() || book.read(note) !== text) return
+    const revision = edits.current
+    const unchanged = () =>
+      field.isConnected &&
+      field === input.current &&
+      edits.current === revision &&
+      book.read(note) === text
+    setChecking(true)
+    try {
+      const message = await append(
+        '请修改 ' +
           file +
           ':' +
           line.number +
           (line.label.startsWith('旧版') ? '（旧版已删除行）' : '') +
           '，' +
           text.trim(),
+        unchanged,
       )
-    )
-      cancel()
-    else setError('草稿过长，请先缩短内容')
+      if (!message) discard()
+      else if (unchanged()) setError(message)
+    } finally {
+      setChecking(false)
+    }
   }
   return (
     <section className="line-editor">
       <div className="row">
-        <small className="grow">{label}</small>
-        <button title="取消批注" onClick={cancel}>
-          <X />
+        <small className="grow">{line.label}</small>
+        <button title="收起批注 · Esc" onClick={close}>
+          <ChevronUp />
+        </button>
+        <button title="取消批注" onClick={discard}>
+          {text.trim() ? '放弃' : <X />}
         </button>
       </div>
       <textarea
         ref={input}
-        autoFocus
         aria-label="行批注"
         placeholder="这里需要怎么改？"
         rows={2}
         value={text}
-        maxLength={3000}
+        maxLength={noteLength}
         onChange={(e) => {
+          edits.current++
+          if (!book.write(note, e.target.value)) {
+            setError('批注未保存，请先处理其他批注')
+            return
+          }
           setText(e.target.value)
           if (error) setError('')
         }}
@@ -181,31 +268,56 @@ function LineEditor({
           if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
           if (e.key === 'Escape') {
             e.preventDefault()
-            cancel()
+            close()
           }
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault()
-            add()
+            if (!e.repeat) void add()
           }
         }}
       />
       <div className="row">
-        <small className="grow">{error || '仅追加，不发送'}</small>
-        <button className="primary" disabled={!text.trim()} onClick={add}>
-          加入草稿
+        <small className="grow" role="status">
+          {error || '关窗前请加入草稿 · 不会发送'}
+        </small>
+        <button className="primary" disabled={!text.trim() || checking} onClick={add}>
+          {checking ? '核对中…' : '加入草稿'}
         </button>
       </div>
     </section>
   )
 }
 
-const DiffLines = React.memo(function DiffLines({ diff, omitted, file, append }: Props) {
-  const [line, setLine] = useState<Line>()
+const DiffLines = React.memo(function DiffLines({
+  diff,
+  omitted,
+  file,
+  append,
+  book,
+  task,
+  version,
+}: Props) {
+  const saved = task && file ? book?.find(task, file) : undefined
+  const restore = saved?.version === version ? saved : undefined
+  const [note, setNote] = useState<Note | undefined>(() => (append ? restore : undefined))
+  const line = note?.line
   const [error, setError] = useState('')
   const input = React.useRef<HTMLTextAreaElement>(null)
-  function cancel() {
-    setLine(undefined)
+  function close() {
+    setNote(undefined)
     setError('')
+  }
+  function open(target: Line) {
+    if (!book || !task || !file || !version) return
+    const pending = book.find(task, file)
+    if (pending && pending.version !== version) return
+    if (!pending && book.snapshot().length >= noteLimit) {
+      setError('已暂存 ' + noteLimit + ' 条批注，请先加入草稿或放弃一条')
+      return
+    }
+    setError(pending && pending.line.index !== target.index ? '请先加入草稿或取消这条批注' : '')
+    setNote(pending ?? { task, file, version, line: target })
+    requestAnimationFrame(() => input.current?.focus())
   }
   if (omitted)
     return (
@@ -217,95 +329,99 @@ const DiffLines = React.memo(function DiffLines({ diff, omitted, file, append }:
     old = 0,
     inHunk = false
   return (
-    <div className={'diff' + (append ? ' can-note' : '')}>
-      {diff.split('\n').map((s, i) => {
-        const pos = s.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
-        if (pos) {
-          current = Number(pos[2])
-          old = Number(pos[1])
-          inHunk = true
-          return (
-            <div key={i} className="hunk">
-              {s}
-            </div>
+    <>
+      {!note && restore && append && (
+        <button className="resume-note" onClick={() => open(restore.line)}>
+          继续批注 · {restore.line.label}
+        </button>
+      )}
+      {!note && error && (
+        <small role="status" className="note-limit">
+          {error}
+        </small>
+      )}
+      <div className={'diff' + (append ? ' can-note' : '')}>
+        {diff.split('\n').map((s, i) => {
+          const pos = s.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
+          if (pos) {
+            current = Number(pos[2])
+            old = Number(pos[1])
+            inHunk = true
+            return (
+              <div key={i} className="hunk">
+                {s}
+              </div>
+            )
+          }
+          if (
+            !s ||
+            (!inHunk &&
+              /^(new file mode |deleted file mode |diff --git|index |--- |\+\+\+ |Index:|===)/.test(
+                s,
+              ))
           )
-        }
-        if (
-          !s ||
-          (!inHunk &&
-            /^(new file mode |deleted file mode |diff --git|index |--- |\+\+\+ |Index:|===)/.test(
-              s,
-            ))
-        )
-          return null
-        if (!inHunk || !/^[-+ ]/.test(s))
+            return null
+          if (!inHunk || !/^[-+ ]/.test(s))
+            return (
+              <div className="diff-meta" key={i}>
+                {s}
+              </div>
+            )
+          const del = s[0] === '-',
+            added = s[0] === '+'
+          const n = del ? old : current
+          if (!del) current++
+          if (!added) old++
+          const label = (del ? '旧版第 ' : '第 ') + n + ' 行' + (del ? '（已删除）' : '')
+          const selected = line?.index === i
           return (
-            <div className="diff-meta" key={i}>
-              {s}
-            </div>
-          )
-        const del = s[0] === '-',
-          added = s[0] === '+'
-        const n = del ? old : current
-        if (!del) current++
-        if (!added) old++
-        const label = (del ? '旧版第 ' : '第 ') + n + ' 行' + (del ? '（已删除）' : '')
-        const selected = line?.index === i
-        return (
-          <React.Fragment key={i}>
-            <div
-              className={
-                (del ? 'removed' : added ? 'added' : '') + (selected ? ' selected-line' : '')
-              }
-            >
-              {append ? (
-                <button
-                  className="line-number"
-                  title={'批注' + label}
-                  aria-label={'批注' + label}
-                  aria-expanded={selected}
-                  onClick={() => {
-                    if (selected) {
-                      if (!input.current?.value) cancel()
-                      return
-                    }
-                    if (input.current?.value) {
-                      setError('请先加入草稿或取消这条批注')
-                      return
-                    }
-                    setLine({ index: i, label, number: n })
-                    setError('')
-                  }}
-                >
-                  {n}
-                </button>
-              ) : (
-                <span>{n || ''}</span>
+            <React.Fragment key={i}>
+              <div
+                className={
+                  (del ? 'removed' : added ? 'added' : '') + (selected ? ' selected-line' : '')
+                }
+              >
+                {append ? (
+                  <button
+                    className="line-number"
+                    title={'批注' + label}
+                    aria-label={'批注' + label}
+                    aria-expanded={selected}
+                    onClick={() => {
+                      if (selected && !input.current?.value) close()
+                      else open({ index: i, label, number: n })
+                    }}
+                  >
+                    {n}
+                  </button>
+                ) : (
+                  <span>{n || ''}</span>
+                )}
+                <b>{s[0]}</b>
+                <code>
+                  {s
+                    .slice(1)
+                    .split(
+                      /\b(export|function|return|const|let|if|new|class|import|true|false|null|async|await|type)\b/g,
+                    )
+                    .map((part, j) => (j % 2 ? <em key={j}>{part}</em> : part))}
+                </code>
+              </div>
+              {selected && note && append && book && (
+                <LineEditor
+                  input={input}
+                  note={note}
+                  book={book}
+                  append={append}
+                  error={error}
+                  setError={setError}
+                  close={close}
+                />
               )}
-              <b>{s[0]}</b>
-              <code>
-                {s
-                  .slice(1)
-                  .split(
-                    /\b(export|function|return|const|let|if|new|class|import|true|false|null|async|await|type)\b/g,
-                  )
-                  .map((part, j) => (j % 2 ? <em key={j}>{part}</em> : part))}
-              </code>
-            </div>
-            {selected && append && file && (
-              <LineEditor
-                input={input}
-                line={line}
-                file={file}
-                append={append}
-                error={error}
-                setError={setError}
-                cancel={cancel}
-              />
-            )}
-          </React.Fragment>
-        )
-      })}
-    </div>
+            </React.Fragment>
+          )
+        })}
+      </div>
+    </>
   )
 })

@@ -127,6 +127,18 @@ async function checkFiles(app, p, task) {
   await marked(true).waitFor()
   await count(1)
   await shot('review-mark')
+  await file('74').click()
+  assert.equal(await note.count(), 0)
+  await file('73').click()
+  assert.equal(await note.inputValue(), '这一条属于第 73 份文件')
+  assert.equal(await note.evaluate((el) => document.activeElement === el), false)
+  assert(
+    await note.evaluate((el) => {
+      const b = el.getBoundingClientRect(),
+        parent = el.closest('.diff').getBoundingClientRect()
+      return b.top >= parent.top - 1 && b.bottom <= parent.bottom + 1
+    }),
+  )
   const rename = (a, b) =>
     fs.renameSync(path.join(task.dir, 'module-' + a), path.join(task.dir, 'module-' + b))
   // Move a test-only directory earlier in the sort. The selected path and
@@ -141,10 +153,19 @@ async function checkFiles(app, p, task) {
   await note.waitFor({ state: 'detached' })
   const expected = '保留前台草稿\n请修改 module-73/index.ts:3，这一条属于第 73 份文件'
   assert.equal(await box.inputValue(), expected)
+  await line.click()
+  await note.fill('文件改名后仍能找回')
   rename('73', '79')
   await p.getByTitle('刷新改动').click()
   await file('79').waitFor()
   await check('00')
+  const older = p.locator('.older-notes')
+  await older.locator('summary').click()
+  assert.equal(await older.locator('textarea').inputValue(), '文件改名后仍能找回')
+  await older.getByText('module-73/index.ts', { exact: true }).waitFor()
+  await shot('renamed-note')
+  await older.getByTitle('放弃旧批注').click()
+  await older.waitFor({ state: 'detached' })
   assert.equal(await note.count(), 0)
   assert.equal(await box.inputValue(), expected)
   await p.locator('.viewer').getByText('1/80', { exact: true }).waitFor()

@@ -8,7 +8,8 @@ import { taskIndicator } from './task-indicator'
 import { useReadingPosition } from './reading-position'
 import { applyPreview, RefreshQueue } from './refresh'
 import { Mark, Starters, Welcome } from './start'
-import { Diff, FileLabel, ChangeList } from './review'
+import { Diff, FileLabel, ChangeList, OlderNotes } from './review'
+import { ReviewNotes } from './review-notes'
 import { canWrite, restrictEdits } from '../intent'
 import { OutputLink } from './outputs'
 import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
@@ -304,6 +305,7 @@ function SentContext({ task, step }: { task: string; step: string }) {
 
 function App() {
   const commitVersion = useRef('')
+  const [noteBook] = useState(() => new ReviewNotes())
   const [db, setDB] = useState<Snapshot>(),
     [error, setError] = useState(''),
     [modal, show] = useState(''),
@@ -393,7 +395,8 @@ function App() {
                 ? '进展'
                 : '改动',
           )
-        if (c.action !== 'send' && c.action !== 'retry') chooseFile(undefined)
+        if (c.action !== 'send' && c.action !== 'retry')
+          chooseFile(noteBook.lastFile(snapshot.current))
         setSourceView(false)
 
         if (['new', 'quick', 'sample', 'talk', 'select'].includes(c.action)) {
@@ -630,6 +633,15 @@ function App() {
       ? t.seen
       : undefined
   const fileReviewed = !!f && !!reviewed?.includes(f.key)
+  const allNotes = React.useSyncExternalStore(noteBook.subscribe, noteBook.snapshot)
+  const taskNotes = React.useMemo(
+    () => allNotes.filter((note) => note.task === t?.id),
+    [allNotes, t?.id],
+  )
+  const olderNotes = taskNotes.filter(
+    (note) => !files.some((file) => file.path === note.file && file.key === note.version),
+  )
+  const staleNote = olderNotes.some((note) => note.file === f?.path)
   const idx = files.indexOf(f)
   const stepFile = (offset: number) => {
     if (files.length) chooseFile(files[(idx + files.length + offset) % files.length].path)
@@ -1032,19 +1044,52 @@ function App() {
       diff={f.diff}
       omitted={f.omitted}
       file={f.path}
+      book={noteBook}
+      task={t?.id}
+      version={f.key}
       append={
         t &&
         !mergedView &&
+        !staleNote &&
         !running &&
         !t.closed &&
         !t.proposal &&
         f.kind !== '?' &&
         !d?.warning
-          ? (instruction) => {
+          ? async (instruction, unchanged) => {
               const next = draft + (draft && !draft.endsWith('\n') ? '\n' : '') + instruction
-              if (next.length > 40000) return false
+              if (next.length > 40000) return '草稿过长，请先缩短内容'
+              if (pending.current) return '请稍后再试'
+              // A local editor may have changed the file since the last
+              // refresh. Check only on explicit append, never while typing.
+              const before = editRevision.current
+              const fresh = await act({ action: 'get' })
+              const target = fresh?.tasks.find((row) => row.id === t.id)
+              if (
+                !fresh?.detail ||
+                fresh.detail.warning ||
+                !target ||
+                target.closed ||
+                target.proposal
+              )
+                return '无法核对文件，请刷新后再试'
+              const changes = fresh.detail.changes.length
+                ? fresh.detail.changes
+                : fresh.detail.committed
+              if (!changes?.some((row) => row.path === f.path && row.key === f.key))
+                return '文件已变化，请刷新后核对旧批注'
+              if (
+                pending.current ||
+                currentId.current !== t.id ||
+                fresh.current !== t.id ||
+                editRevision.current !== before ||
+                draft !== target.draft ||
+                input.current?.value !== draft ||
+                !unchanged()
+              )
+                return '草稿或任务已变化，请核对后重试'
               updateDraft(next)
-              return true
+              return ''
             }
           : undefined
       }
@@ -1103,7 +1148,7 @@ function App() {
           {f.diff.includes('图片 ·') && <small>{f.diff}</small>}
         </div>
       ) : (
-        review
+        modal !== 'diff' && review
       )}
     </>
   )
@@ -2060,11 +2105,15 @@ function App() {
                   )}
                 </div>
                 {d.warning && <p className="gold">{d.warning}</p>}
+                {!mergedView && olderNotes.length > 0 && (
+                  <OlderNotes key={t.id} notes={olderNotes} book={noteBook} />
+                )}
                 {f && (
                   <ChangeList
                     files={files}
                     active={f.path}
                     seen={reviewed}
+                    notes={mergedView ? undefined : taskNotes}
                     select={chooseFile}
                   />
                 )}

@@ -25,7 +25,7 @@ const fixture = [
   '#!/usr/bin/env node',
   'if(process.argv.includes("--version")){console.log("fixture");process.exit()}',
   'const fs=require("node:fs"), raw=fs.readFileSync(0,"utf8")',
-  'if (raw.includes("只读核对状态") && process.argv.includes("read-only")) {',
+  'if (raw.includes("只读核对状态") && !raw.includes("不要夹带这句批注") && process.argv.includes("read-only")) {',
   ' console.log(JSON.stringify({type:"response.output_text.delta",delta:"复核进行中"}))',
   ' setTimeout(()=>process.exit(2),20000)',
   '} else { fs.writeFileSync(__dirname+"/unexpected-send","unexpected"); process.exit(1) }',
@@ -167,7 +167,17 @@ async function run() {
     assert.deepEqual(errors, [])
     console.log('Compose, IME, review lines and latest draft OK')
     if (!smoke) return
+    const screens = path.resolve('.local-data/screens')
+    fs.mkdirSync(screens, { recursive: true })
+    const shot = async (name) => {
+      await p.mouse.move(1, 1)
+      await p.screenshot({ path: path.join(screens, name + '.png'), scale: 'css' })
+    }
+    const dot = p.locator('.file-note-dot')
+    const discard = () => diff.getByTitle('取消批注').click()
     await added.first().click()
+    await note.fill('    ')
+    assert.equal(await dot.count(), 0)
     await note.fill('待补充')
     await added.nth(1).click()
     await diff.getByText('请先加入草稿或取消这条批注').waitFor()
@@ -175,9 +185,20 @@ async function run() {
     await note.press('Escape')
     await note.waitFor({ state: 'detached' })
     assert.equal(await box.inputValue(), expected)
+    await p.locator('.resume-note').click()
+    assert.equal(await note.inputValue(), '待补充')
+    await discard()
+    await dot.waitFor({ state: 'detached' })
     await deleted.nth(4).click()
     await note.fill('兼容旧版')
-    await diff.getByText('加入草稿').click()
+    await p.locator('.side header button').filter({ hasText: '黑板' }).click()
+    await note.waitFor({ state: 'detached' })
+    await p.locator('.side header button').filter({ hasText: '改动' }).click()
+    assert.equal(await note.inputValue(), '兼容旧版')
+    assert.equal(await note.evaluate((el) => document.activeElement === el), false)
+    await diff.locator('.removed.selected-line').waitFor()
+    await diff.getByRole('button', { name: '加入草稿', exact: true }).click()
+    await note.waitFor({ state: 'detached' })
     const older = expected + '\n请修改 ' + primary + ':5（旧版已删除行），兼容旧版'
     assert.equal(await box.inputValue(), older)
     await p.getByTitle('宽屏查看').click()
@@ -186,7 +207,10 @@ async function run() {
     await wide.fill('先取消')
     await wide.press('Escape')
     await wide.waitFor({ state: 'detached' })
-    assert(await dialog.isVisible(), '取消批注不能关闭整个预览')
+    assert(await dialog.isVisible(), '收起批注不能关闭整个预览')
+    await dialog.locator('.resume-note').click()
+    assert.equal(await wide.inputValue(), '先取消')
+    await dialog.getByTitle('取消批注').click()
     await dialog.locator('.added .line-number').nth(3).click()
     await wide.fill('从宽屏追加')
     await wide.press('Control+Enter')
@@ -197,25 +221,106 @@ async function run() {
     assert.equal(await box.inputValue(), done)
     await added.first().click()
     await note.fill('不属于另一个文件')
-    await file(other).click()
+    // Dispatch the next edit in the same turn as the Ctrl+Enter command,
+    // before the disk read can complete. Do not rely on machine timings.
+    const race = async (target) =>
+      note.evaluate((el, target) => {
+        el.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            bubbles: true,
+            cancelable: true,
+            key: 'Enter',
+            ctrlKey: true,
+          }),
+        )
+        if (target === 'file') {
+          document.querySelector('.file:not(.active)').click()
+          return
+        }
+        const input = target === 'draft' ? document.querySelector('.compose textarea') : el
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(
+          input,
+          '核对时继续修改',
+        )
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }, target)
+    await race('draft')
+    await diff.getByText(/草稿或任务已变化/).waitFor()
+    assert.equal(await box.inputValue(), '核对时继续修改')
+    assert.equal(await note.inputValue(), '不属于另一个文件')
+    await box.fill(done)
+    await race('note')
+    await diff.getByRole('button', { name: '加入草稿', exact: true }).waitFor()
+    assert.equal(await note.inputValue(), '核对时继续修改')
+    assert.equal(await box.inputValue(), done)
+    await note.fill('不属于另一个文件')
+    await race('file')
     await note.waitFor({ state: 'detached' })
-    await file(primary).click()
+    assert.equal((await state()).tasks[0].draft, done)
+    assert.equal(await box.inputValue(), done)
+    await file(primary).locator('.file-note-dot').waitFor()
     await added.first().click()
-    assert.equal(await note.inputValue(), '')
+    await note.fill('辅助文件的意见')
+    assert.equal(await dot.count(), 2)
+    await file(primary).click()
+    assert.equal(await note.inputValue(), '不属于另一个文件')
+    await p.getByTitle('宽屏查看').click()
+    assert.equal(await wide.inputValue(), '不属于另一个文件')
+    assert.equal(await p.getByLabel('行批注').count(), 1)
+    await wide.fill('宽屏补充了文字')
+    await dialog.getByTitle('收起批注 · Esc').click()
+    await p.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'detached' })
+    assert.equal(await note.inputValue(), '宽屏补充了文字')
+    await file(other).click()
+    assert.equal(await note.inputValue(), '辅助文件的意见')
+    await discard()
+    await file(primary).click()
     await note.fill('旧快照')
     edit(2)
-    await refresh.click()
+    await note.press('Control+Enter')
     await note.waitFor({ state: 'detached' })
     await diff.locator('.added').first().filter({ hasText: 'readCache(0, 2)' }).waitFor()
+    const stale = p.locator('.older-notes')
+    await stale.locator('summary').click()
+    assert.equal(await stale.getByLabel('旧批注内容').inputValue(), '旧快照')
+    assert(await stale.getByLabel('旧批注内容').evaluate((el) => el.readOnly))
+    assert.equal(await diff.locator('.line-number').count(), 0)
+    assert.equal(await stale.getByRole('button', { name: '加入草稿', exact: true }).count(), 0)
+    assert.equal(await box.inputValue(), done)
+    await shot('old-comment')
+    await p.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', {
+        configurable: true,
+        value: async (text) => {
+          window.copiedNote = text
+        },
+      })
+    })
+    await stale.getByText('复制', { exact: true }).click()
+    await stale.getByText('已复制').waitFor()
+    assert.equal(await p.evaluate(() => window.copiedNote), '旧快照')
+    await stale.getByTitle('放弃旧批注').click()
+    await stale.waitFor({ state: 'detached' })
     await added.first().click()
     await note.fill('旧任务的批注')
+    await file(other).click()
+    await added.first().click()
+    await note.fill('最近编辑的第二份文件')
     await p.getByTitle('在当前项目新建对话').click()
     await p.locator('.tab').getByText('新对话').waitFor()
     assert.equal(await box.inputValue(), '')
+    assert.equal(await dot.count(), 0)
+    assert.equal(await note.count(), 0)
     await p.locator('#task-' + t.id).click()
     await added.first().waitFor()
-    assert.equal(await note.count(), 0)
+    await file(other).locator('.file-note-dot').waitFor()
+    assert.equal(await note.inputValue(), '最近编辑的第二份文件')
+    await discard()
+    await file(primary).click()
+    assert.equal(await note.inputValue(), '旧任务的批注')
     assert.equal(await box.inputValue(), done)
+    await discard()
     await box.fill('a'.repeat(39999))
     await added.nth(2).click()
     await note.fill('太长时保留全部内容')
@@ -236,6 +341,8 @@ async function run() {
       '缩短后的草稿\n请修改 ' + primary + ':3，太长时保留全部内容',
     )
     assert.equal((await state()).tasks.find((x) => x.id === t.id).runs.length, 0)
+    await added.nth(1).click()
+    await note.fill('不要夹带这句批注')
     await box.fill('只读核对状态')
     await box.press('Enter')
     await p.locator('.streaming').getByText('复核进行中').waitFor()
@@ -244,6 +351,9 @@ async function run() {
     assert.equal(await p.locator('.mark-file').count(), 0)
     await p.locator('.send.stopping').click()
     await added.first().waitFor()
+    assert.equal(await note.inputValue(), '不要夹带这句批注')
+    assert.equal(await box.inputValue(), '只读核对状态')
+    await discard()
     assert(!fs.existsSync(path.join(dir, 'unexpected-send')))
     assert.deepEqual(errors, [])
     console.log(

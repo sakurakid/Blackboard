@@ -162,7 +162,9 @@
   transform: translateY(-50%);
   width: 17px;
   height: 17px;
-  font: 16px/16px 'Segoe UI', sans-serif;
+  font:
+    16px/16px 'Segoe UI',
+    sans-serif;
   text-align: center;
   background: #377ad7;
   color: white;
@@ -173,11 +175,7 @@
   background-color: #203349;
 }
 .line-editor {
-  font:
-    13px/1.5 -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    sans-serif;
+  font: 13px/1.5 var(--ui);
   position: sticky;
   left: 0;
   display: block;
@@ -190,8 +188,7 @@
   gap: 6px;
 }
 .line-editor small {
-  color: #bcbec7;
-  font-size: 11.5px;
+  color: var(--soft);
 }
 .line-editor button {
   font: inherit;
@@ -213,6 +210,67 @@
 .line-editor textarea:focus {
   outline: 1px solid #77a5e8;
   outline-offset: 0;
+}
+
+.file-note-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.line-editor .row button,
+.older-notes button {
+  height: 26px;
+}
+.line-editor .row button[title^='收起'] {
+  padding-inline: 6px;
+}
+.line-editor small {
+  min-width: 0;
+  font: 12px/1.4 var(--ui);
+  white-space: normal;
+}
+.older-notes,
+.note-limit,
+.resume-note {
+  flex: none;
+  font: 12px/1.5 var(--ui);
+  padding: 6px 12px;
+  margin: 0;
+}
+.resume-note {
+  justify-content: flex-start;
+  width: 100%;
+  background: var(--selected);
+  color: #d7caff;
+  border-radius: 0;
+}
+.older-notes,
+.note-limit {
+  color: var(--gold);
+  background: #29251f;
+  border-block: 1px solid #3c352b;
+}
+.older-notes {
+  max-height: min(35vh, 202px);
+  overflow: auto;
+}
+.older-notes summary {
+  cursor: pointer;
+  line-height: 24px;
+}
+.older-notes section {
+  padding-block: 6px;
+  color: var(--soft);
+}
+.older-notes textarea {
+  margin-block: 5px;
+  padding: 6px;
+  font: 13px/1.45 var(--ui);
+}
+.older-notes small {
+  color: var(--soft);
 }
 
 .undo-box ul {
