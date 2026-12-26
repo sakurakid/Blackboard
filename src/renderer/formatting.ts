@@ -1,3 +1,13 @@
+// Match only single paragraphs where Markdown and the file-link plug-in
+// would render the original text. Keep list markers and bare paths out.
+export function plainReply(text: string) {
+  return (
+    /^[\p{L}\p{N} ，。！？、：；,.!?-]+$/u.test(text) &&
+    !/^ {4}|^ {0,3}(?:-|\d{1,9}\.(?: |$))/.test(text) &&
+    !/\.[a-z]|www\.|README|LICENSE|Makefile|Dockerfile/i.test(text)
+  )
+}
+
 // Cheap eligibility checks only. Markdown + KaTeX still parse the source.
 // Fenced examples, inline code and prices should not pull in the math renderer.
 export function mayHaveMath(text: string) {

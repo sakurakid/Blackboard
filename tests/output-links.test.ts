@@ -4,6 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
+import { plainReply } from '../src/renderer/formatting'
 import { lineOf, outputLinks, outputTarget, relativeOutput } from '../src/renderer/output-links'
 
 const render = (text: string) =>
@@ -101,4 +102,45 @@ test('不处理可执行协议、整段命令、嵌套代码或代码块', () =>
     'https://example.org',
     'src/app.tsx',
   ])
+})
+
+// Exercise the classifier against the actual Markdown + file-link pipeline.
+test('单行短答与富文本结果一致，连字符不应吞掉列表、链接或文件名', () => {
+  for (const text of [
+    'API-v2 已完成，待核验工单 QA-42。',
+    'local-test-result',
+    '版本 0.4.2 已发布！',
+    '中间 - 有空格',
+    '分支 task-1',
+  ]) {
+    assert(plainReply(text), text)
+    assert.equal(render(text), '<p>' + text + '</p>')
+  }
+  for (const text of [
+    '- 示例',
+    '   - item',
+    '---',
+    '1. 有序列表',
+    '    code',
+    'www.example.com',
+    '查看main.ts',
+    '打开foo-bar.md',
+    'README',
+    'LICENSE',
+    'Dockerfile',
+    'Makefile',
+    '[资料](./q.md)',
+    '**强调**',
+    '<abc>',
+    'a@b.com',
+    'a|b',
+    '`code`',
+    '$x$',
+    'a\nb',
+    '\\*',
+  ]) {
+    assert.equal(plainReply(text), false, text)
+  }
+  assert.match(render('1. 有序列表'), /<ol>/)
+  assert.deepEqual(targets('打开foo-bar.md'), ['foo-bar.md'])
 })

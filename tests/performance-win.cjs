@@ -18,6 +18,7 @@ const cli = fs.mkdtempSync(path.join(checks, 'bench-'))
 const markdown =
   '**结果**\n\n| 项目 | 价格 |\n| --- | --- |\n| 甲 | $10 |\n| 乙 | $20 |\n\n' +
   '\x60$ignored$\x60'
+const short = 'API-v2 已完成，待核验工单 QA-42。'
 const formula = '计算 $x^2+1$ 的结果。'
 for (const name of ['codex', 'claude', 'agy'])
   writeCli(
@@ -28,7 +29,9 @@ for (const name of ['codex', 'claude', 'agy'])
       'if(process.argv.includes("--version")){ console.log("fixture"); process.exit() }',
       'const prompt = require("node:fs").readFileSync(0, "utf8")',
       'if(!process.argv.includes("read-only")) process.exit(2)',
-      'const text = prompt.includes("计算公式") ? ' +
+      'const text = prompt.includes("简短回复") ? ' +
+        JSON.stringify(short) +
+        ' : prompt.includes("计算公式") ? ' +
         JSON.stringify(formula) +
         ' : ' +
         JSON.stringify(markdown),
@@ -79,6 +82,25 @@ async function run() {
       (await p.evaluate(() => window.desk.invoke({ action: 'get' }))).tools.codex.path,
       path.join(cli, 'codex.cmd'),
     )
+    if (process.argv.includes('--short')) {
+      await p.getByText('直接讨论', { exact: true }).first().click()
+      const box = p.locator('.compose textarea')
+      await box.fill('请简短回复')
+      const begin = performance.now()
+      await box.press('Enter')
+      const line = p.locator('.answer .prose p:not(.raw-reply)')
+      await line.waitFor()
+      const readyMs = Math.round(performance.now() - begin)
+      assert.equal(await line.innerText(), short)
+      const answerMiB = await memory()
+      const loaded = await modules()
+      return {
+        idleMiB,
+        answerMiB,
+        readyMs,
+        markdown: loaded.some((f) => f.startsWith('markdown-')),
+      }
+    }
     const project = performance.now()
     await p.getByText('体验本地示例', { exact: true }).click()
     await p.locator('.filetitle').waitFor()

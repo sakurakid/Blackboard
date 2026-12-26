@@ -4,7 +4,7 @@ import { ArrowLeft, Check, Copy, FolderOpen, X } from 'lucide-react'
 import type { OutputResult } from '../shared'
 import type { Components } from 'react-markdown'
 import { lineOf, relativeOutput } from './output-links'
-import { mayHaveMath, optionalModule } from './formatting'
+import { mayHaveMath, optionalModule, plainReply } from './formatting'
 import './outputs.css'
 
 const markdown = optionalModule(() => import('./markdown'))
@@ -63,7 +63,7 @@ export const Rich = React.memo(function Rich({
     }),
     [runId, navigate],
   )
-  const plain = /^[\p{L}\p{N} ，。！？、：；,.!?]+$/u.test(text) && !/^ {4}/.test(text)
+  const plain = plainReply(text)
   const math = !plain && mayHaveMath(text)
   const [failed, setFailed] = useState(false)
   const [, repaint] = React.useReducer((i) => i + 1, 0)

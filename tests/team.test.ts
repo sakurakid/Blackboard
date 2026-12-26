@@ -1399,3 +1399,69 @@ test('独立回答中止后保留同一组，未轮到的第三家只在重试�
   ])
   assert(t.runs.every((r) => r.state === '已完成'))
 })
+
+test('三个项目同时分别回答，停止中间项目不影响另外四份答复和各自草稿', async (ctx) => {
+  const waiting = () =>
+    Array.from({ length: 3 }, () => ({ answer: '各自完成', gate: 'continue' }))
+  const { e, t, root, called, release, calls } = scenario(ctx, {
+    codex: waiting(),
+    claude: waiting(),
+  })
+  const tasks = [t]
+  for (const name of ['第二个项目', '第三个项目']) {
+    const dir = path.join(root, name)
+    fs.mkdirSync(dir)
+    git(dir, 'init', '-b', 'main')
+    git(
+      dir,
+      '-c',
+      'user.name=QA',
+      '-c',
+      'user.email=local@example.invalid',
+      'commit',
+      '--no-gpg-sign',
+      '--allow-empty',
+      '-m',
+      'init',
+    )
+    e.handle({ action: 'add', value: dir })
+    e.handle({ action: 'new', id: e.db.projects.at(-1)!.id, value: name })
+    tasks.push(e.db.tasks[0])
+  }
+  assert.equal(new Set(tasks.map((t) => t.pid)).size, 3)
+  try {
+    for (const [i, task] of tasks.entries()) {
+      const id = task.id
+      e.handle({ action: 'direct', id, value: 'compare', recipients: ['codex', 'claude'] })
+      const value = '问题 ' + i
+      e.handle({ action: 'draft', id, value })
+      e.handle({
+        action: 'send',
+        id,
+        value,
+        directKey: directKey(task.direct),
+        version: hash(e.detail(task).context),
+      })
+      e.handle({ action: 'draft', id, value: '下一条 ' + i })
+    }
+    await until(() => called('codex-2') && called('claude-2'), '跨项目未并行')
+    assert.equal(e.stops.size, 3)
+    e.handle({ action: 'stop', id: tasks[1].id })
+    await until(() => !e.stops.has(tasks[1].id), '后台项目没有停止')
+    assert.equal(e.stops.size, 2)
+    release('continue')
+    await until(() => !e.stops.size, '其余项目未完成')
+    assert.equal(calls().length, 6)
+    for (const [i, task] of tasks.entries()) {
+      assert.equal(task.draft, '下一条 ' + i)
+      assert.equal(task.runs.length, 2)
+      for (const r of task.runs) {
+        assert.equal(r.dispatch?.message, '问题 ' + i)
+        assert.equal(r.state, i === 1 ? '已中断' : '已完成')
+      }
+    }
+  } finally {
+    for (const stop of e.stops.values()) stop()
+    await until(() => !e.stops.size, '跨项目进程未退出')
+  }
+})
