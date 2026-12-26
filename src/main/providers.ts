@@ -1,6 +1,7 @@
 import { redact } from '../redact'
 import { partnerId } from '../shared'
 import { capture } from './images'
+import { replyPreview, usedTool } from './reply-preview'
 import { inputPictures, googleVision, claudeInput } from './vision'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -460,26 +461,13 @@ export function run(
   function stop(reason = '用户已停止') {
     if (stopped) return
     stopped = reason
+    live.withdraw()
     terminate(false)
   }
   const timer = setTimeout(() => stop('已达到 5 分钟上限'), 300000)
   child.stdin.on('error', () => {})
-  let draft = '',
-    lastFrame = 0
-  function onDelta(delta: unknown) {
-    if (!preview || typeof delta !== 'string' || draft.length > 48000) return
-    draft += delta
-    // Only answer text, never reasoning, tool payloads or the planner's JSON.
-    if (
-      !draft.trim() ||
-      /^\s*[{\x60]/.test(draft) ||
-      draft.includes('data:image/') ||
-      Date.now() - lastFrame < 200
-    )
-      return
-    lastFrame = Date.now()
-    preview(redact(draft))
-  }
+  const live = replyPreview(r, preview)
+  child.once('exit', live.close)
   let visionFinished = false
   const receive = vision
     ? googleVision(
@@ -500,7 +488,7 @@ export function run(
           child.stdin.end()
           terminate(true)
         },
-        onDelta,
+        live.delta,
         workspace && r.mode === '修改' ? allowed : undefined,
         activity,
       )
@@ -514,6 +502,7 @@ export function run(
           : prompt,
     )
   child.on('error', (e) => {
+    live.withdraw()
     diagnostic = e.message
   })
   child.stderr.on('data', (chunk) => {
@@ -536,16 +525,16 @@ export function run(
         item.event?.type === 'content_block_delta' &&
         item.event.delta?.type === 'text_delta'
       )
-        onDelta(item.event.delta.text)
-      if (item.type === 'response.output_text.delta') onDelta(item.delta)
+        live.delta(item.event.delta.text)
+      if (item.type === 'response.output_text.delta') live.delta(item.delta)
       if (!account.native) usage(item, account)
       activity?.(item)
-      if (
+      const terminal =
         (item.type === 'turn.completed' && r.provider === 'codex') ||
         (item.type === 'result' && r.provider === 'claude' && !item.is_error) ||
-        (item.event === 'result' && r.provider === 'google' && item.result?.status === 'SUCCESS')
-      )
-        complete = true
+        (item.event === 'result' &&
+          r.provider === 'google' &&
+          item.result?.status === 'SUCCESS')
       if (
         item.type === 'turn.failed' ||
         item.is_error ||
@@ -554,7 +543,17 @@ export function run(
         failed = true
       const content = capture(r, item, message(item, r.provider), workspace || dir)
       if (content) r.answer = redact(content.slice(0, 180000))
-      if (r.provider === 'google' && item.event === 'result' && item.result?.status !== 'SUCCESS')
+      if (failed || item.type === 'error' || usedTool(item) || (complete && content))
+        live.withdraw()
+      if (terminal) {
+        complete = true
+        live.completed()
+      }
+      if (
+        r.provider === 'google' &&
+        item.event === 'result' &&
+        item.result?.status !== 'SUCCESS'
+      )
         diagnostic = String(item.result?.error || 'Antigravity 未完成本轮请求')
       if (item.is_error || item.type === 'error' || item.type === 'turn.failed')
         diagnostic = String(item.result || item.error?.message || item.message || '调用失败')
@@ -564,6 +563,7 @@ export function run(
     if (stopped && !win) terminate(true)
   }, 1200)
   child.on('close', (code) => {
+    live.close()
     if (r.provider === 'codex')
       for (const [i, p] of pictures.entries()) {
         try {

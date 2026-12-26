@@ -14,6 +14,8 @@ export type Reply = {
   remove?: string
   write?: { path: string; content: string }
   gate?: string
+  exitGate?: string
+  exitCode?: number
   fail?: boolean
   partial?: string
 }
@@ -81,6 +83,15 @@ function reply() {
     : provider==='claude' ? {type:'result',result:answer}
     : {event:'result',result:{status:'SUCCESS',response:answer}}))
   if(provider==='codex')console.log(JSON.stringify({type:'turn.completed'}))
+  const {exitGate,exitCode}=queue[i]
+  if(exitGate){
+    function close(){
+      if(Date.now()>=end)throw Error('exit gate timeout')
+      if(!fs.existsSync(path.join(__dirname,exitGate)))return setTimeout(close,15)
+      process.exitCode=exitCode||0
+    }
+    close()
+  }
 }
 reply()
 `

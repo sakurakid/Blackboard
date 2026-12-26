@@ -14,7 +14,21 @@ const mock = [
   'const fs=require("node:fs"),raw=fs.readFileSync(0,"utf8")',
   'const emit=x=>console.log(JSON.stringify(x))',
   'function finish(text){emit({type:"item.completed",item:{type:"agent_message",text}});emit({type:"turn.completed"})}',
-  'if(raw.includes("手动收尾")){emit({type:"response.output_text.delta",delta:"等待停止"});setTimeout(()=>process.exit(1),20000)}',
+  'const closing=raw.includes("升级时怎么保留我的本地配置")?"ok":raw.match(/收尾预览 (exit|cancel|fail)/)?.[1]',
+  'if(closing){',
+  '  finish(closing==="ok"?"先备份本地配置。更新程序时保留配置目录，首次启动后再核对账号、快捷键和项目列表。":"建议先备份，再覆盖安装。 token=NOT_FOR_DISPLAY")',
+  '  const deadline=Date.now()+20000',
+  '  function waitFor(key,fn){',
+  '    if(Date.now()>=deadline)process.exit(3)',
+  '    if(!fs.existsSync(__dirname+"/"+key))return setTimeout(()=>waitFor(key,fn),20)',
+  '    fn()',
+  '  }',
+  '  waitFor(closing,()=>{',
+  '    if(closing==="exit")process.exitCode=2',
+  '    if(closing==="fail"){emit({type:"turn.failed"});waitFor("late-close",()=>{})}',
+  '  })',
+  '}',
+  'else if(raw.includes("手动收尾")){emit({type:"response.output_text.delta",delta:"等待停止"});setTimeout(()=>process.exit(1),20000)}',
   'else if(!raw.includes("验收流"))finish("第一次检查完成。")',
   'else {',
   ' let i=1',
@@ -192,6 +206,72 @@ async function run() {
     assert.equal((await task()).runs.at(-1).state, '已中断')
     assert.equal(await box.inputValue(), '停止后仍保留')
     console.log('Stopped turn and inspector agree, draft OK')
+    const release = (name) => fs.writeFileSync(path.join(dir, name), 'go')
+    for (const kind of ['ok', 'exit', 'fail', 'cancel']) {
+      await p.locator('aside .talk').click()
+      await p.locator('.tab').getByText('新对话').waitFor()
+      const text =
+        kind === 'ok'
+          ? '先备份本地配置。更新程序时保留配置目录，首次启动后再核对账号、快捷键和项目列表。'
+          : '建议先备份，再覆盖安装。 token=[已隐藏]'
+      await send(
+        kind === 'ok'
+          ? '升级时怎么保留我的本地配置？'
+          : '只读，如何避免升级覆盖配置？收尾预览 ' + kind,
+      )
+      const pending = p.locator('.message').filter({ has: p.locator('.answer.streaming') })
+      await pending.getByText('预览', { exact: true }).waitFor()
+      await pending.locator('.answer').filter({ hasText: text }).waitFor()
+      const before = await task()
+      const run = before.runs.at(-1)
+      assert.equal(run.state, '执行中')
+      assert.equal(run.answer, '')
+      assert.equal(run.preview, text)
+      assert.equal(await pending.getByTitle('记到黑板').count(), 0)
+      assert.equal(await pending.getByText('沿这条继续').count(), 0)
+      assert(!JSON.stringify(before).includes('NOT_FOR_DISPLAY'))
+      const draft = '如果启动失败，怎么恢复到上一版？'
+      await box.fill(draft)
+      if (kind === 'ok') {
+        const screens = path.resolve('.local-data/screens')
+        fs.mkdirSync(screens, { recursive: true })
+        await p.screenshot({
+          path: path.join(screens, 'reply-preview.png'),
+          scale: 'css',
+          animations: 'disabled',
+        })
+        await toOther()
+        assert.equal(await p.locator('.answer.streaming').count(), 0)
+        await row(before.id).click()
+        await pending.waitFor()
+        assert.equal(await box.inputValue(), draft)
+      }
+      if (kind === 'cancel') await p.locator('.send.stopping').click()
+      else release(kind)
+      if (kind === 'fail') {
+        await pending.waitFor({ state: 'detached' })
+        assert.equal((await task()).runs.at(-1).state, '执行中')
+        assert(await p.locator('.send.stopping').isVisible())
+        release('late-close')
+      }
+      await p.locator('.send:not(.stopping)').waitFor()
+      const done = (await task()).runs.at(-1)
+      assert.equal(done.state, kind === 'ok' ? '已完成' : kind === 'cancel' ? '已中断' : '失败')
+      assert.equal(done.preview, undefined)
+      assert.equal(done.previewSequence, undefined)
+      assert.equal(done.answer, kind === 'ok' ? text : '')
+      assert.equal(await box.inputValue(), draft)
+      assert.equal(await p.locator('.message .answer.streaming').count(), 0)
+      assert.equal(
+        await p.getByTitle('记到黑板', { exact: true }).count(),
+        kind === 'ok' ? 1 : 0,
+      )
+      assert.equal(
+        await p.locator('.answer').filter({ hasText: text }).count(),
+        kind === 'ok' ? 1 : 0,
+      )
+    }
+    console.log('Post-result preview, switch, draft, stop, late failure and nonzero exit OK')
   } finally {
     await app.close()
     if (path.dirname(dir) === base && path.basename(dir).startsWith('progress-'))

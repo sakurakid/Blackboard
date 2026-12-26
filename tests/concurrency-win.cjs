@@ -8,6 +8,7 @@ const http = require('node:http')
 const { execFileSync } = require('node:child_process')
 const { _electron } = require('playwright-core')
 const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+const { inCopy } = require('./sidebar-bench.cjs')
 const { directKey } = require('../src/direct.ts')
 const { setTimeout: wait } = require('node:timers/promises')
 
@@ -137,11 +138,11 @@ function project(n) {
   return repo
 }
 
-async function main() {
+async function main(executablePath) {
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
   const paths = setup('http://127.0.0.1:' + server.address().port)
   const app = await _electron.launch({
-    executablePath: path.resolve('dist/windows/Blackboard.exe'),
+    executablePath,
     args: [],
     env: desktopEnv(root),
     timeout: 25000,
@@ -154,6 +155,7 @@ async function main() {
       ),
     )
   try {
+    console.log('Measured build', await app.evaluate(({ app }) => app.getVersion()))
     const p = await app.firstWindow()
     p.setDefaultTimeout(16000)
     const act = (action, extra = {}) =>
@@ -240,9 +242,33 @@ async function main() {
             .reduce((total, s) => total + values.find((v) => v[0] === s.pid)[1], 0) / 1048576,
         )
       const appMiB = await memory()
-      const snapshotBytes = Buffer.byteLength(JSON.stringify(await act('get')))
+      const snapshot = await act('get')
+      const snapshotBytes = Buffer.byteLength(JSON.stringify(snapshot))
       const release = Date.now()
       for (const respond of pending.splice(0)) respond()
+      // Only the one-project trial keeps the same task on screen throughout.
+      // Sample the first frame containing the answer, not just the process event.
+      let readable
+      if (n === 1) {
+        const run = snapshot.tasks
+          .find((task) => task.id === tasks[0])
+          .runs.find((r) => r.provider === 'codex' && r.state === '执行中')
+        const mark = await p.waitForFunction(
+          ({ id, answer, release }) => {
+            const el = document.getElementById('run-' + id)?.querySelector('.answer')
+            if (!el?.innerText.includes(answer)) return
+            const rect = el.getBoundingClientRect()
+            if (!rect.height || rect.bottom <= 0 || rect.top >= innerHeight) return
+            return {
+              readableMs: Date.now() - release,
+              preview: el.classList.contains('streaming'),
+            }
+          },
+          { id: run.id, answer, release },
+        )
+        readable = await mark.jsonValue()
+        await mark.dispose()
+      }
       for (const id of tasks.slice(0, n)) {
         let task = (await act('select', { id })).tasks.find((x) => x.id === id)
         while (task.runs.some((r) => r.state === '执行中')) {
@@ -257,6 +283,7 @@ async function main() {
           projects: n,
           active: n * 2,
           readyMs,
+          ...readable,
           drainMs: Date.now() - release,
           appMiB,
           snapshotBytes,
@@ -270,7 +297,7 @@ async function main() {
     await app.close()
   }
 }
-main()
+inCopy(main)
   .catch((e) => {
     console.error(e)
     process.exitCode = 1

@@ -316,6 +316,7 @@ function Answer({
               : run.files.join('、')}
           </span>
         ) : null}
+        {run.preview && <small title="仍在执行，结束前内容可能改变">预览</small>}
         <small title={run.time}>{run.time.split(' ').at(-1)?.slice(0, 5)}</small>
       </div>
       <div className={'answer' + (run.preview ? ' streaming' : '')}>

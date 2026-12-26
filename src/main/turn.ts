@@ -471,13 +471,14 @@ export function prepareTurn(
             finish(r, job)
           },
           (text) => {
-            if (
-              !r.actions?.length &&
-              !stopped &&
-              active.has(r.id) &&
-              !/^\s*[{\x60]/.test(text)
-            ) {
-              const target = { task: t.id, root: turnRoot(r) }
+            if (!active.has(r.id)) return
+            const target = { task: t.id, root: turnRoot(r) }
+            if (!text) {
+              if (!r.preview) return
+              delete r.preview
+              delete r.previewSequence
+              engine.notify(target)
+            } else if (!r.actions?.length && !stopped) {
               // The first frame establishes the step via a snapshot. Read-only updates
               // after that carry the complete display text, never raw model events.
               const fast =
