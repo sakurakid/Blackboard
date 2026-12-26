@@ -107,8 +107,11 @@ export type Step = {
   after?: string[]
 }
 export type Recovery = { from: string; files: string[] }
+export type AnswerSource = { id: string; provider: Provider; revision: string }
 export type Direct = {
-  kind: 'compare' | 'review' | 'synthesis' | 'partner' | 'pair'
+  held?: { message: boolean; images: string[] }
+  source?: AnswerSource
+  kind: 'compare' | 'review' | 'synthesis' | 'partner' | 'pair' | 'follow'
   model?: Model
   providers: Provider[]
   revision?: string
@@ -278,6 +281,8 @@ export type State = {
   profilesRoot: string
 }
 export type Detail = {
+  answers?: AnswerSource[]
+  selectedExcerpt?: boolean
   reviewBasis?: { count: number; clipped: boolean; partial: boolean; test?: TestResult['state'] }
   comparison?: { revision: string; providers: Provider[]; excerpt: boolean }
   canBorrow?: boolean
@@ -306,7 +311,7 @@ export type Snapshot = State & {
   refreshingProviders?: Provider[]
   saveIssue?: string
   confirmPartner?: true
-  changedPair?: true
+  changedRecipients?: true
   runRevision?: string
   reuseRuns?: true
 }
@@ -314,6 +319,7 @@ export type OutputResult =
   | { kind: 'opened' | 'revealed' }
   | { kind: 'text' | 'image'; name: string; content: string; relative?: string }
 export type Command = {
+  source?: AnswerSource
   knownRuns?: string
   recipients?: Provider[]
   directKey?: string

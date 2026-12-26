@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { ArrowLeftRight, Check, Plus, X } from 'lucide-react'
+import { ArrowLeftRight, ArrowRight, Quote, Check, Plus, X } from 'lucide-react'
 import type { recipientState } from '../direct'
 import { names, type Model, type Direct, type Provider } from '../shared'
 
@@ -82,9 +82,87 @@ export function PartnerBar({
   )
 }
 
+export function FollowBar({
+  target,
+  choices,
+  issue,
+  busy,
+  choose,
+  assign,
+  cancel,
+}: {
+  target: Direct
+  choices: Provider[]
+  issue: string
+  busy: boolean
+  choose: (provider: Provider) => void
+  assign?: () => void
+  cancel: () => void
+}) {
+  const actor = target.providers[0]
+  return (
+    <div className="direct-recipients follow-recipients">
+      <div className="row">
+        <b>
+          <Quote />
+          {names[target.source!.provider]} 的回答
+        </b>
+        <label>
+          交给
+          <select
+            aria-label="追问对象"
+            value={actor}
+            disabled={busy}
+            onChange={(e) => choose(e.target.value as Provider)}
+          >
+            {!choices.includes(actor) && (
+              <option value={actor} disabled>
+                {names[actor]}
+              </option>
+            )}
+            {choices.map((p) => (
+              <option value={p} key={p}>
+                {names[p]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {assign && (
+          <button
+            className="follow-mode"
+            type="button"
+            title="先选择执行人和复核人，确认后再发送"
+            disabled={busy}
+            onClick={assign}
+          >
+            按此执行
+            <ArrowRight />
+          </button>
+        )}
+        <button
+          className="cancel-recipients"
+          type="button"
+          title="取消引用，保留草稿"
+          aria-label="取消引用回答"
+          disabled={busy}
+          onClick={cancel}
+        >
+          <X />
+        </button>
+      </div>
+      {issue && (
+        <div role="status" className="recipient-warning">
+          {issue}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function PairBar({
   target,
   pairs,
+  ask,
   issue,
   busy,
   choose,
@@ -92,6 +170,7 @@ export function PairBar({
 }: {
   target: Direct
   pairs: Provider[][]
+  ask?: () => void
   issue: string
   busy: boolean
   choose: (next: Provider[]) => void
@@ -130,6 +209,25 @@ export function PairBar({
   }
   return (
     <div className="direct-recipients pair-recipients">
+      {target.source && (
+        <div className="row pair-source">
+          <b>
+            <Quote />
+            {names[target.source.provider]} 的回答
+          </b>
+          {ask && (
+            <button
+              className="follow-mode"
+              type="button"
+              disabled={busy}
+              title="撤去分工，只向当前执行人提问"
+              onClick={ask}
+            >
+              改为追问
+            </button>
+          )}
+        </div>
+      )}
       <div className="row">
         <label>
           <span>执行</span>
@@ -152,7 +250,7 @@ export function PairBar({
         <button
           type="button"
           className="cancel-recipients"
-          title="取消分工，保留草稿"
+          title={target.source ? '取消分工和引用，保留草稿' : '取消分工，保留草稿'}
           aria-label="取消分工"
           disabled={busy}
           onClick={cancel}

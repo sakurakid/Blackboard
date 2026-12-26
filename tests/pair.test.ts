@@ -152,7 +152,7 @@ test('确认前更换型号或账号、仅当前模型、只读要求、两个�
   assert.throws(() => send('让 Claude 编写导出模块，Codex 只读核对。'), /只读/)
   assert.equal(t.runs.length, 0)
   e.db.tools.claude.account = '另一个账号'
-  assert(e.snapshot().changedPair)
+  assert(e.snapshot().changedRecipients)
   assert.throws(() => send('编写导出说明'), /账号已变化/)
   assert.deepEqual(calls(), [])
   act('direct')

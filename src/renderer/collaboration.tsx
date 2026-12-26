@@ -1,5 +1,11 @@
 import { pairOptions, reviewOptions } from '../reviewers'
-import { matchesComparison, recipientState, reviewRevision } from '../direct'
+import {
+  directKey,
+  matchesAnswer,
+  matchesComparison,
+  recipientState,
+  reviewRevision,
+} from '../direct'
 import React, { useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -35,6 +41,8 @@ export function shortcuts(db: Snapshot, task: Task) {
         task.provider !== p ||
         db.tools[p].catalog?.some((model) => model.id === task.modelId)),
   )
+  const followers = task.single ? choices.filter((p) => p === task.provider) : choices
+  const lostAnswer = !!(task.direct?.source && !matchesAnswer(task.direct.source, db.detail))
   const source = db.detail?.comparison
   const synthesizers = source?.providers.filter((p) => choices.includes(p)) || []
   const revision = reviewRevision(task, db.detail)
@@ -55,6 +63,8 @@ export function shortcuts(db: Snapshot, task: Task) {
   const allowed = !task.closed && !task.single && task.access !== 'write'
   return {
     pairs,
+    followers,
+    lostAnswer,
     reviewers: others,
     attribution,
     noReviewer: allowed && !!review && !others.length && !task.direct,
@@ -65,14 +75,22 @@ export function shortcuts(db: Snapshot, task: Task) {
     synthesizers,
     synthesizer: synthesizers.includes(task.provider) ? task.provider : synthesizers[0],
     staleSource:
-      task.direct?.kind === 'pair'
-        ? !!db.changedPair ||
-          !pairs.some((row) => row.every((p, i) => p === task.direct!.providers[i]))
-        : reviewing
-          ? !revision || task.direct?.revision !== revision
-          : task.direct?.kind === 'synthesis' &&
-            (!matchesComparison(task.direct, source) || !!db.detail?.warning),
-    recipients: task.direct && recipientState(task.direct, reviewing ? others : choices),
+      lostAnswer ||
+      (task.direct?.kind === 'follow'
+        ? !!db.changedRecipients
+        : task.direct?.kind === 'pair'
+          ? !!db.changedRecipients ||
+            !pairs.some((row) => row.every((p, i) => p === task.direct!.providers[i]))
+          : reviewing
+            ? !revision || task.direct?.revision !== revision
+            : task.direct?.kind === 'synthesis' &&
+              (!matchesComparison(task.direct, source) || !!db.detail?.warning)),
+    recipients:
+      task.direct &&
+      recipientState(
+        task.direct,
+        reviewing ? others : task.direct.kind === 'follow' ? followers : choices,
+      ),
     review: allowed && revision ? others[0] : undefined,
     compare: allowed && choices.length >= 2 ? choices : undefined,
     revision,
@@ -176,7 +194,13 @@ export function Resume({
 }) {
   const [anchor, open] = useState<HTMLElement | null>(null)
   const dispatch = task.runs.at(-1)?.dispatch
-  if ((!dispatch?.planner && !dispatch?.direct) || task.single) return null
+  if (!dispatch?.planner && !dispatch?.direct) return null
+  const follow = dispatch.direct?.kind === 'follow'
+  if (
+    (task.single && !follow) ||
+    (task.direct?.source && directKey(task.direct) !== directKey(dispatch.direct))
+  )
+    return null
   const failed = task.runs.filter(
     (r) => r.dispatch?.id === dispatch.id && (r.state === '失败' || r.state === '已中断'),
   )
@@ -217,13 +241,21 @@ export function Resume({
         title={
           onlyReview
             ? '保留执行结果，只请指定复核人重新核对同一版本'
-            : conflict
-              ? '保留已完成的改动，按顺序继续处理冲突文件'
-              : '沿用已完成的结果，使用各模型当前账号重试'
+            : follow
+              ? '只用原来的回答和提问重试，不附本次草稿'
+              : conflict
+                ? '保留已完成的改动，按顺序继续处理冲突文件'
+                : '沿用已完成的结果，使用各模型当前账号重试'
         }
       >
         <RefreshCw />
-        {onlyReview ? '只重试复核' : conflict ? '按顺序重试' : '重试未完成的步骤'}
+        {onlyReview
+          ? '只重试复核'
+          : follow
+            ? '重试追问 · ' + names[failed[0].provider]
+            : conflict
+              ? '按顺序重试'
+              : '重试未完成的步骤'}
       </button>
       {!!options.length && (
         <button

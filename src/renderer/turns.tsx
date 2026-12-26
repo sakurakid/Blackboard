@@ -2,6 +2,7 @@ import { sender } from '../partner'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
+  CornerDownRight,
   ChevronDown,
   Check,
   Copy,
@@ -11,7 +12,7 @@ import {
   CircleAlert,
   Pin,
 } from 'lucide-react'
-import { type Task, type Run } from '../shared'
+import { names, type AnswerSource, type Task, type Run } from '../shared'
 import { sameAnswer } from './same-answer'
 import { Rich } from './outputs'
 import { Logo } from './pickers'
@@ -58,10 +59,16 @@ export function PreviewImage({ src: key, name }: { src: string; name: string }) 
 
 function Question({ run }: { run: Run }) {
   const [expanded, expand] = useState(false)
+  const source = run.dispatch?.direct?.source
   const text = run.dispatch?.message || run.prompt
   const long = text.length > 270 || text.split('\n').length > 6
   return (
     <div className="question">
+      {source && (
+        <div className="source-heading">
+          <CornerDownRight /> 沿 {names[source.provider]} 的回答继续
+        </div>
+      )}
       {run.attachments?.length ? (
         <div className="sent-images">
           {run.attachments.map((i) => (
@@ -187,6 +194,44 @@ function PinAnswer({ id }: { id: string }) {
   )
 }
 
+type ChooseAnswer = (source: AnswerSource) => void
+const AnswerChoices = React.createContext<
+  | {
+      answers?: AnswerSource[]
+      selected?: string
+      busy?: boolean
+      choose: ChooseAnswer
+    }
+  | undefined
+>(undefined)
+function FollowAnswer({ run }: { run: Run }) {
+  const actions = React.useContext(AnswerChoices)
+  const source = actions?.answers?.find((x) => x.id === run.id)
+  if (!source || !actions) return null
+  const selected = actions.selected === source.id
+  return (
+    <button
+      type="button"
+      className="follow-answer"
+      aria-label={'沿 ' + sender(run) + ' 的回答继续'}
+      aria-pressed={selected}
+      disabled={actions.busy}
+      title={
+        selected
+          ? '取消选择，保留草稿'
+          : '只引用原问题和这条回答，不重发上轮图片。选好接收者后再发送'
+      }
+      onClick={() => actions.choose(source)}
+    >
+      {selected ? <Check /> : <CornerDownRight />}
+      {selected ? '已选这条' : '沿这条继续'}
+    </button>
+  )
+}
+
+const needsNavigation = (r: Run) =>
+  r.answer.length >= 720 || r.answer.split('\n', 13).length === 13
+
 function Answer({
   run,
   show,
@@ -206,6 +251,10 @@ function Answer({
       ? answer.slice(prefix.length).trim()
       : answer)
   const error = run.error
+  const continuation = run.dispatch?.direct?.kind === 'compare' && run.state === '已完成' && (
+    <FollowAnswer run={run} />
+  )
+  const atEnd = !!continuation && needsNavigation(run)
   const applied = !run.native && /（已写入 ([^\n]+)）$/.exec(run.answer)
   const long =
     !run.preview &&
@@ -251,6 +300,7 @@ function Answer({
             <Layers />
           </button>
         </div>
+        {!atEnd && continuation}
       </div>
       <div className={'answer' + (run.preview ? ' streaming' : '')}>
         {text && (
@@ -283,17 +333,14 @@ function Answer({
           <small>已放弃，未写入</small>
         )}
       </div>
+      {atEnd && continuation}
     </section>
   )
 }
 function ComparisonLinks({ finished }: { finished: Run[] }) {
   // Only completed direct answers qualify. Never grow or shrink the toolbar
   // on individual streaming updates.
-  if (
-    finished.length < 2 ||
-    !finished.some((r) => r.answer.length >= 720 || r.answer.split('\n', 13).length === 13)
-  )
-    return null
+  if (finished.length < 2 || !finished.some(needsNavigation)) return null
 
   function jump(button: HTMLButtonElement, id?: string) {
     const turn = button.closest('article')
@@ -363,7 +410,11 @@ function Turn({ runs, show }: { runs: Run[]; show: (id: string) => void }) {
     : consultation
   const answers = runs.filter((r) => !collapsed.includes(r) && (r.preview || r.state !== '执行中'))
   return (
-    <article className={grouped ? 'turn batch' : 'turn'}>
+    <article
+      className={
+        grouped ? 'turn batch' : dispatch?.direct?.kind === 'compare' ? 'turn separate' : 'turn'
+      }
+    >
       <Question run={first} />
       {!active && dispatch?.direct?.kind === 'compare' && (
         <ComparisonLinks finished={finished} />
@@ -456,18 +507,34 @@ export function Turns({
   show,
   receipt,
   pin,
+  answers,
+  choose,
+  busy,
 }: {
   task: Task
   show: (id: string) => void
   receipt: React.ReactNode
   pin?: Pin
+  answers?: AnswerSource[]
+  choose?: ChooseAnswer
+  busy?: boolean
 }) {
   // Input edits do not replace the snapshot. Reuse groups until the worker
   // sends a new runs array. Pin must always use the current task and draft.
+  const chooser = useRef(choose)
   const pinRef = useRef(pin)
   React.useLayoutEffect(() => {
+    chooser.current = choose
     pinRef.current = pin
-  }, [pin])
+  }, [pin, choose])
+  const selected = task.direct?.source?.id
+  const choices = React.useMemo(
+    () =>
+      answers?.length
+        ? { answers, selected, busy, choose: (s: AnswerSource) => chooser.current?.(s) }
+        : undefined,
+    [answers, selected, busy],
+  )
   const pinCurrent = React.useCallback<Pin>(
     (id) => pinRef.current?.(id) ?? Promise.resolve(false),
     [],
@@ -484,18 +551,20 @@ export function Turns({
   const anchor = receipt && commitAnchor(task)
   return (
     <PinAction.Provider value={pin ? pinCurrent : undefined}>
-      {(!anchor || anchor === 'initial') && receipt}
-      {groups.map((g) => (
-        <React.Fragment key={g[0].dispatch?.planner?.id || g[0].dispatch?.id || g[0].id}>
-          <MemoTurn runs={g} show={show} />
-          {task.restored && (g[0].dispatch?.id || g[0].id) === task.restored.group && (
-            <small className="restored" title={task.restored.files.join('\n')}>
-              已撤回本轮 {task.restored.files.length} 个文件的改动
-            </small>
-          )}
-          {g.some((r) => r.id === anchor) && receipt}
-        </React.Fragment>
-      ))}
+      <AnswerChoices.Provider value={choices}>
+        {(!anchor || anchor === 'initial') && receipt}
+        {groups.map((g) => (
+          <React.Fragment key={g[0].dispatch?.planner?.id || g[0].dispatch?.id || g[0].id}>
+            <MemoTurn runs={g} show={show} />
+            {task.restored && (g[0].dispatch?.id || g[0].id) === task.restored.group && (
+              <small className="restored" title={task.restored.files.join('\n')}>
+                已撤回本轮 {task.restored.files.length} 个文件的改动
+              </small>
+            )}
+            {g.some((r) => r.id === anchor) && receipt}
+          </React.Fragment>
+        ))}
+      </AnswerChoices.Provider>
     </PinAction.Provider>
   )
 }

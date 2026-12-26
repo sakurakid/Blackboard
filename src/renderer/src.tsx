@@ -30,7 +30,7 @@ import { canWrite, restrictEdits } from '../intent'
 import { OutputLink } from './outputs'
 import { partnerProblem } from '../partner'
 import { turnScope } from '../turn-options'
-import { PairBar, PartnerBar, RecipientBar } from './recipients'
+import { FollowBar, PairBar, PartnerBar, RecipientBar } from './recipients'
 import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
 import { Turns, PreviewImage, commitAnchor } from './turns'
 import { RunWindow } from './run-window'
@@ -92,6 +92,7 @@ import {
   names,
   status,
   type Command,
+  type AnswerSource,
   type Direct,
   type Provider,
   type Snapshot,
@@ -311,7 +312,9 @@ function App() {
       }
       if (
         c.action === 'direct' &&
-        (c.value === 'synthesis' || (!c.value && t?.direct?.kind === 'synthesis')) &&
+        (c.value === 'synthesis' ||
+          c.source ||
+          (!c.value && (t?.direct?.kind === 'synthesis' || t?.direct?.held))) &&
         editRevision.current === before
       ) {
         // Preparation and cancellation also save the generated text. Preserve
@@ -503,21 +506,43 @@ function App() {
         ? '未找到反重力 CLI'
         : partnerProblem(partnerInfo, direct.model?.id || '')
       : ''
+  const sourceIssue = options?.lostAnswer ? '原回答已变化，请取消引用后重新选择。' : ''
+  const followIssue =
+    direct?.kind !== 'follow'
+      ? ''
+      : sourceIssue ||
+        (t?.single && direct.providers[0] !== t.provider
+          ? '已限制为当前模型，请手动选择 ' + names[t.provider] + ' 或取消引用。'
+          : options?.recipients?.missing.length
+            ? '接收者暂不可用，请换人或取消引用。'
+            : db?.changedRecipients
+              ? '型号或账号已变化，请重新选择接收者。'
+              : '')
+  const selectedPair =
+    direct?.kind === 'follow' && !followIssue
+      ? options?.pairs.find(([actor]) => actor === direct.providers[0])
+      : undefined
   const assignment = direct?.kind === 'pair' && t ? turnScope(t, p, draft, direct) : undefined
   const pairIssue = !assignment
     ? ''
-    : options?.staleSource
-      ? '型号、账号或可用性已变化，请重新选择分工。'
-      : draft.trim() && !(assignment.writing || assignment.checkout)
-        ? '当前要求为只读。请明确要改动的内容，或取消分工。'
-        : ''
+    : sourceIssue
+      ? sourceIssue
+      : options?.staleSource
+        ? '型号、账号或可用性已变化，请重新选择分工。'
+        : draft.trim() && !(assignment.writing || assignment.checkout)
+          ? '当前要求为只读。请明确要改动的内容，或取消分工。'
+          : ''
   const missingRecipient =
     direct?.kind === 'pair'
       ? !!pairIssue || !draft.trim()
       : direct?.kind === 'partner'
         ? !!db?.confirmPartner || !!partnerIssue
         : !!options?.recipients?.missing.length || !!options?.staleSource
-  const setRecipients = async (kind: Direct['kind'], recipients?: Provider[]) => {
+  const setRecipients = async (
+    kind: Direct['kind'],
+    recipients?: Provider[],
+    source: AnswerSource | undefined = direct?.source,
+  ) => {
     if (!options || !t || !recipients) return
     await act({
       action: 'direct',
@@ -525,6 +550,7 @@ function App() {
       value: kind,
       directKey: directKey(t.direct),
       recipients,
+      source,
       version:
         kind === 'review'
           ? options.revision
@@ -1734,6 +1760,26 @@ function App() {
                   task={t}
                   show={show}
                   pin={running || t.closed ? undefined : pin}
+                  answers={
+                    !running &&
+                    !t.closed &&
+                    !t.proposal &&
+                    !d.warning &&
+                    t.access !== 'write' &&
+                    (!direct || direct.kind === 'follow' || direct.kind === 'compare')
+                      ? d.answers
+                      : undefined
+                  }
+                  busy={busy || !!db.saveIssue}
+                  choose={(source) =>
+                    direct?.source?.id === source.id
+                      ? action('direct', '')
+                      : setRecipients(
+                          'follow',
+                          [direct?.kind === 'follow' ? direct.providers[0] : source.provider],
+                          source,
+                        )
+                  }
                   receipt={
                     t.commit ? (
                       <div className="row receipt">
@@ -1874,8 +1920,25 @@ function App() {
                 className={'box ' + (pictures.dragging ? 'dragging' : '')}
                 {...pictures.handlers}
               >
-                {direct?.kind === 'pair' && options ? (
+                {direct?.kind === 'follow' && direct.source && options ? (
+                  <FollowBar
+                    target={direct}
+                    choices={options.followers}
+                    issue={followIssue}
+                    busy={busy}
+                    choose={(provider) => setRecipients('follow', [provider])}
+                    assign={
+                      selectedPair ? () => setRecipients('pair', selectedPair) : undefined
+                    }
+                    cancel={() => action('direct', '')}
+                  />
+                ) : direct?.kind === 'pair' && options ? (
                   <PairBar
+                    ask={
+                      direct.source && !sourceIssue
+                        ? () => setRecipients('follow', [direct.providers[0]])
+                        : undefined
+                    }
                     target={direct}
                     pairs={options.pairs}
                     issue={pairIssue}
@@ -1968,17 +2031,19 @@ function App() {
                           ? '写下要改什么，以及复核时要注意什么…'
                           : direct?.kind === 'review'
                             ? reviewPrompt
-                            : direct?.kind === 'synthesis'
-                              ? '希望怎样比较上轮回答？'
-                              : direct?.kind === 'partner'
-                                ? '写下问题，只问本轮选中的型号…'
-                                : direct
-                                  ? '写下问题，每家独立回答…'
-                                  : discussing
-                                    ? '说说你的想法，也可以粘贴截图…'
-                                    : t.runs.length
-                                      ? '继续提问，或说说要改什么…'
-                                      : '输入需求，粘贴图片，或直接点名模型…'
+                            : direct?.kind === 'follow'
+                              ? '围绕选中的回答继续提问…'
+                              : direct?.kind === 'synthesis'
+                                ? '希望怎样比较上轮回答？'
+                                : direct?.kind === 'partner'
+                                  ? '写下问题，只问本轮选中的型号…'
+                                  : direct
+                                    ? '写下问题，每家独立回答…'
+                                    : discussing
+                                      ? '说说你的想法，也可以粘贴截图…'
+                                      : t.runs.length
+                                        ? '继续提问，或说说要改什么…'
+                                        : '输入需求，粘贴图片，或直接点名模型…'
                   }
                   onChange={(e) => updateDraft(e.target.value)}
                   onKeyDown={(e) => {
@@ -2074,6 +2139,9 @@ function App() {
                 {direct ? (
                   <>
                     <span>{direct.kind === 'pair' ? '执行可写 · 复核只读' : '本轮只读'}</span>
+                    {direct.source && !sourceIssue && d.selectedExcerpt && (
+                      <span className="ellipsis">原问题或回答有省略</span>
+                    )}
                     {direct.kind === 'review' && (
                       <span className="ellipsis" title={d.diffNote}>
                         {direct.revision !== options?.revision

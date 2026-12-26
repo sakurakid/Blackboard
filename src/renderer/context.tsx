@@ -100,6 +100,7 @@ export function NextContext({
           {direct
             ? {
                 pair: '执行和复核',
+                follow: '沿回答继续',
                 compare: '分别回答',
                 review: info.reviewUnknown ? '只读审阅' : '独立审阅',
                 synthesis: '综合意见',
@@ -169,8 +170,13 @@ export function NextContext({
         </div>
         {pairing && (
           <div className="context-hint">
-            下方是执行人收到的资料。复核人可读本轮要求、黑板、引用、图片、新改动和测试状态，不附历史回复。
+            {direct?.source
+              ? '复核人也会看到选中的回答、本轮要求和资料，以及新改动与测试状态。不附执行者自评。'
+              : '下方是执行人收到的资料。复核人可读本轮要求、黑板、引用、图片、新改动和测试状态，不附历史回复。'}
           </div>
+        )}
+        {direct?.source && (
+          <div className="context-hint">对话只附原问题和选中的回答。上轮图片不会自动附带。</div>
         )}
         {basis && (
           <div className="context-hint">

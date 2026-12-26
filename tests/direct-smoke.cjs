@@ -6,6 +6,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
 
+const follow = require('./follow-win.cjs')
 const fixture = String.raw`#!/usr/bin/env node
 const path = require('node:path')
 const fs = require('node:fs')
@@ -26,6 +27,7 @@ if (fs.existsSync(path.join(__dirname,'pairing'))) {
   if (name === 'claude' && first) process.exit(1)
 }
 const text = name === 'agy' ? JSON.parse(raw).message.content : raw
+${follow.script}
 if (fs.existsSync(path.join(__dirname,'pairing')) && text.includes('综合上轮各家')) {
   if (name !== 'claude' || !args.includes('dontAsk')) process.exit(6)
   fs.writeFileSync(path.join(__dirname,'summary.call'), text, {flag:'wx'})
@@ -321,6 +323,7 @@ async function exercise(count, pair = false) {
       await suggestion.waitFor()
       assert.equal(await box.inputValue(), '')
       await groupIcon(p.locator('.tab')).waitFor()
+      await follow.ask({ app, p, box, root, shot, state, earlyEnter })
       // In a real worktree, one failed answer must leave only the retry.
       // Once complete the follow-up stays read-only and requires its own Enter.
       const sample = await p.evaluate(() => window.desk.invoke({ action: 'sample' }))
@@ -350,6 +353,7 @@ async function exercise(count, pair = false) {
       await retry.waitFor()
       assert.equal(await suggestion.count(), 0)
       assert.equal(await p.locator('.apply-plan').count(), 0)
+      await follow.partial({ p, box, retry })
       fs.writeFileSync(path.join(root, 'last-ready'), '')
       await retry.click()
       await suggestion.waitFor()
@@ -370,6 +374,8 @@ async function exercise(count, pair = false) {
       assert.equal(current.runs.at(-1).mode, '审阅')
       assert(!current.runs.at(-1).native)
       assert(fs.existsSync(path.join(root, 'sent-review')))
+      await follow.execute({ p, box, root, shot, state, pid: current.pid })
+      assert.deepEqual(errors, [])
       console.log('Partial comparison, retry, read-only Git follow-up and markers OK')
     }
     if (count === 3) {

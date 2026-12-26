@@ -79,7 +79,12 @@ test('前文只占剩余空间，不向后继提供失败、未执行或被排�
     answer: '旧记录'.repeat(8000) + '较早结尾',
   }
   const items = [prev, first, second]
-  const { tail, log } = view(items)
+  const { tail, log, answers } = view(items)
+  assert.equal(answers?.length, 1)
+  assert.equal(answers[0].id, second.id)
+  assert.equal(answers[0].provider, second.provider)
+  assert.match(answers[0].revision, /^[a-f0-9]{64}$/)
+  assert.doesNotMatch(JSON.stringify(answers), /未完成文本|完整回复/)
   assert(tail.length <= 16000)
   assert.match(tail, /已省略较早的对话/)
   assert.match(tail, /较早结尾/)
@@ -96,7 +101,7 @@ test('前文只占剩余空间，不向后继提供失败、未执行或被排�
       dispatch: { ...first.dispatch!, id: 'next', direct: undefined },
     },
   ]
-  assert.deepEqual(view(next, thread({ runs: next }), 'next'), { tail, log })
+  assert.deepEqual(view(next, thread({ runs: next }), 'next'), { tail, log, answers })
   assert(view(next).tail.endsWith('综合步骤'))
 })
 

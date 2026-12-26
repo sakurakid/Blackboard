@@ -1,7 +1,13 @@
 import { sender } from '../partner'
-import { directJobs, directKey, matchesComparison } from '../direct'
+import { directJobs, directKey, matchesAnswer, matchesComparison } from '../direct'
 import { preserveWriters, reviewOptions } from '../reviewers'
-import { checkWriter, reviewHandoff, reviewInput, validatePair } from './pair'
+import {
+  checkWriter,
+  recipientRevision,
+  reviewHandoff,
+  reviewInput,
+  validatePair,
+} from './pair'
 import type { Detail, Direct, Model, TestResult } from '../shared'
 import { stepIsReadOnly } from '../intent'
 import { turnMessage, turnModel, turnScope } from '../turn-options'
@@ -88,12 +94,21 @@ export function checkDirect(
   completed: Provider[] = [],
 ) {
   if (target.kind === 'partner') return engine.confirmedPartner(t, target)
-  if (t.single) throw Error('当前仅使用一个模型，请先恢复自动协作')
   const recipients = target.providers
+  const follow = target.kind === 'follow'
+  if (t.single && !(follow && recipients.length === 1 && recipients[0] === t.provider))
+    throw Error('当前仅使用一个模型，请先恢复自动协作')
+  if (
+    (follow || target.source) &&
+    (!(follow || target.kind === 'pair') || !matchesAnswer(target.source, detail))
+  )
+    throw Error('原回答已变化，请重新选择')
+  if (follow && (recipients.length !== 1 || t.access === 'write'))
+    throw Error('请选择一位只读接收者')
   if (target.kind === 'synthesis' && !matchesComparison(target, detail?.comparison))
     throw Error('综合来源或接收者已变化，请重新选择')
   if (
-    !['review', 'compare', 'synthesis', 'pair'].includes(target.kind) ||
+    !['review', 'compare', 'synthesis', 'pair', 'follow'].includes(target.kind) ||
     (target.kind === 'pair' && recipients.length !== 2) ||
     new Set(recipients).size !== recipients.length ||
     recipients.some((p) => !providers.includes(p)) ||
@@ -115,6 +130,8 @@ export function checkDirect(
     if (!tool.path || !fs.existsSync(tool.path))
       throw Error(names[p] + ' · 未找到 CLI，请重新检测')
   }
+  if (follow && target.revision !== recipientRevision(engine, t, recipients))
+    throw Error('型号、工具或账号已变化，请重新选择接收者')
 }
 
 // A turn owns one stop handle, including while the planner gives way to the ready jobs.
@@ -230,7 +247,7 @@ export function prepareTurn(
       : base
     if (
       (!plan?.planner?.id && !plan?.direct) ||
-      single ||
+      (single && direct?.kind !== 'follow') ||
       writing !== !!previous[0].native ||
       attachmentKey !== previous[0].attachmentKey ||
       !previous.some((r) => r.state === '失败' || r.state === '已中断') ||
@@ -319,6 +336,7 @@ export function prepareTurn(
     t.draft = ''
     t.attachments = []
   }
+  if (retry && direct?.source && directKey(t.direct) === directKey(direct)) delete t.direct
   if (!retry && t.access === 'write') delete t.access
   delete t.archived
   delete t.unread
@@ -520,7 +538,7 @@ export function prepareTurn(
           .filter(Boolean)
           .join('\n\n')
       const r = create(job.provider, job.instruction, context)
-      if (partner) r.solo = single
+      if (partner || direct?.kind === 'follow') r.solo = single
       if (pair && index === 1) {
         r.reviewedVersion = review?.version
         r.retryContext = review?.key
@@ -668,7 +686,9 @@ export function prepareTurn(
       )
         throw Error('改动版本或测试已变化，请核对文件')
       workspace.verify()
-      checkDirect(engine, t, pair, d, [writer.provider])
+      // The writer is now the latest turn. Validate the selection against
+      // the original comparison. Handoff rechecks the live log and answer.
+      checkDirect(engine, t, pair, detail, [writer.provider])
       if (engine.saveIssue) throw Error('请先保存本地记录')
       const context = handoff(writer, d, test)
       review = {

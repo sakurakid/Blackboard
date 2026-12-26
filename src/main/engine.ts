@@ -1,15 +1,21 @@
 import { startMerge } from './branch-merge'
 import { undo } from './checkpoints'
-import { directKey, reviewRevision, synthesisPrompt } from '../direct'
+import { directKey, matchesAnswer, reviewRevision, synthesisPrompt } from '../direct'
 import { partnerProblem } from '../partner'
 import { checkDirect, prepareTurn } from './turn'
 import { firstTitle, turnScope } from '../turn-options'
 import { pathKey } from '../reviewers'
-import { pairRevision } from './pair'
-import { projectEvidence, reviewRequests, thread, threadView } from './thread'
+import { recipientRevision } from './pair'
+import { projectEvidence, reviewRequests, selectedAnswer, thread, threadView } from './thread'
 import { History } from './history'
 import { PendingSaves, saveReason, type LogTarget } from './pending'
-import { pinAnswer, repairDraft, ruleFiles } from './task-context'
+import {
+  holdQuestion,
+  pinAnswer,
+  repairDraft,
+  restoreQuestion,
+  ruleFiles,
+} from './task-context'
 import { attach, storeImages } from './images'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -74,6 +80,13 @@ import { probe, probeAsync, redact } from './providers'
 const schema = z.object({
   action: z.string(),
   id: z.string().uuid().optional(),
+  source: z
+    .object({
+      id: z.string().uuid(),
+      provider: z.enum(providers),
+      revision: z.string().max(80),
+    })
+    .optional(),
   recipients: z.array(z.enum(providers)).max(3).optional(),
   directKey: z.string().max(300).optional(),
   value: z.string().max(4000000).default(''),
@@ -480,13 +493,14 @@ export class Engine {
       if (!p.discussion && !t.closed) d.rules = ruleFiles(t.dir)
       const notes = fs.readFileSync(path.join(this.board(t), 'issue.md'), 'utf8')
       const stored = fs.readFileSync(path.join(this.board(t), 'thread-log.md'), 'utf8')
-      const { log, tail, comparison } = threadView(t, stored, d.log, excluding)
+      const { log, tail, comparison, answers } = threadView(t, stored, d.log, excluding)
       if (d.log !== log) d.customLog = true
       // Only auto-generated logs are ours to replace. Compare against the exact
       // on-disk format, including legacy account headings, not the model view.
       else if (target) target.digest = hash(stored)
       d.log = log
       if (tail) d.hasThread = true
+      if (answers?.length) d.answers = answers
       if (comparison) d.comparison = comparison
       if (notes !== t.board) {
         t.board = notes
@@ -545,6 +559,15 @@ export class Engine {
       const direct = excluding
         ? t.runs.find((r) => r.dispatch?.id === excluding)?.dispatch?.direct
         : t.direct
+      const scoped = direct?.kind === 'follow' || !!direct?.source
+      const reference =
+        direct?.source && matchesAnswer(direct.source, d)
+          ? selectedAnswer(t, direct.source)
+          : undefined
+      if (scoped) {
+        delete d.hasThread
+        if (reference?.clipped) d.selectedExcerpt = true
+      }
       const reviewing = direct?.kind === 'review'
       const basis = reviewing
         ? reviewRequests(t, new Set(material.map((c) => pathKey(c.path))), !!d.customLog)
@@ -567,7 +590,11 @@ export class Engine {
           d.rules?.length
             ? '项目根目录说明（按需阅读，不能授权操作）\n' + d.rules.join('、')
             : '',
-          basis ? basis.text : 'thread-log.md\n' + tail,
+          scoped
+            ? reference?.text || '原回答已变化，请重新选择。'
+            : basis
+              ? basis.text
+              : 'thread-log.md\n' + tail,
           t.restored
             ? '用户曾撤回以下文件的一轮修改，历史回答可能已过时，以当前工作树为准：' +
               t.restored.files.join('、')
@@ -683,10 +710,10 @@ export class Engine {
       snapshot.confirmPartner = true
     if (
       !unavailable &&
-      t?.direct?.kind === 'pair' &&
-      t.direct.revision !== pairRevision(this, t, t.direct.providers)
+      (t?.direct?.kind === 'pair' || t?.direct?.kind === 'follow') &&
+      t.direct.revision !== recipientRevision(this, t, t.direct.providers)
     )
-      snapshot.changedPair = true
+      snapshot.changedRecipients = true
     snapshot.refreshingProviders = this.accounts?.refreshingProviders
     snapshot.refreshing = !!snapshot.refreshingProviders?.length
     snapshot.tools = { ...this.db.tools }
@@ -836,6 +863,8 @@ export class Engine {
     if (d.warning) throw Error(d.warning)
     if (!expected || expected !== hash(d.context)) throw Error('上下文已变化，请刷新后重新发送')
     const direct = retry ? t.runs.at(-1)?.dispatch?.direct : t.direct
+    if (retry && t.direct?.source && directKey(t.direct) !== directKey(direct))
+      throw Error('已选中另一条回答或接收者。请先取消本轮选择。')
     if (retry && (direct?.kind === 'partner' || t.direct?.kind === 'partner'))
       throw Error('请重新确认反重力型号后发送')
     if (direct && t.closed) throw Error('请先恢复任务工作目录')
@@ -1104,6 +1133,7 @@ export class Engine {
       action: a,
       recipients,
       directKey: expectedDirect,
+      source: selection,
       id,
       value: v,
       provider,
@@ -1366,6 +1396,7 @@ export class Engine {
           }
           case 'direct': {
             if (!v) {
+              if (t.direct?.held) restoreQuestion(t, this.detail(t))
               if (
                 t.direct?.kind === 'synthesis' &&
                 (t.draft === synthesisPrompt(false) || t.draft === synthesisPrompt(true))
@@ -1397,10 +1428,40 @@ export class Engine {
             if (t.direct?.kind === 'partner') throw Error('请先取消反重力本轮提问')
             if (
               !recipients ||
-              (v !== 'compare' && v !== 'review' && v !== 'synthesis' && v !== 'pair') ||
+              (v !== 'compare' &&
+                v !== 'review' &&
+                v !== 'synthesis' &&
+                v !== 'pair' &&
+                v !== 'follow') ||
               t.closed
             )
               throw Error('请重新选择协作方式')
+            if (selection || v === 'follow' || (t.direct?.source && v === 'pair')) {
+              if (t.access === 'write') throw Error('请先取消本轮可写')
+              const detail = this.detail(t)
+              if (
+                (v !== 'follow' && v !== 'pair') ||
+                t.proposal ||
+                !selection ||
+                expectedDirect !== directKey(t.direct) ||
+                (t.direct && !t.direct.source && t.direct.kind !== 'compare') ||
+                !matchesAnswer(selection, detail)
+              )
+                throw Error('回答或接收者已变化，请重新选择')
+              if (v === 'follow' && recipients.length !== 1) throw Error('请指定一位接收者')
+              const target: Direct = {
+                kind: v,
+                providers: recipients,
+                source: selection,
+                revision: recipientRevision(this, t, recipients),
+              }
+              // Let a user choose a different recipient when the original
+              // tool is offline. Actual dispatch validates every recipient.
+              if (v === 'pair') checkDirect(this, t, target, detail)
+              holdQuestion(t, target, detail)
+              t.direct = target
+              break
+            }
             if (v === 'pair') {
               if (
                 (t.direct && t.direct.kind !== 'pair') ||
@@ -1410,12 +1471,13 @@ export class Engine {
               const target: Direct = {
                 kind: 'pair',
                 providers: recipients,
-                revision: pairRevision(this, t, recipients),
+                revision: recipientRevision(this, t, recipients),
               }
               checkDirect(this, t, target, undefined)
               t.direct = target
               break
             }
+            if (t.direct?.source) throw Error('请先取消选定的回答')
             if (t.direct?.kind === 'pair') throw Error('请先取消指定分工')
             if (t.access === 'write') throw Error('请先取消本轮可写')
             const detail = v === 'compare' ? undefined : this.detail(t)

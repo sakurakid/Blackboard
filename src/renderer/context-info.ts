@@ -1,4 +1,4 @@
-import { directKey, matchesComparison, reviewRevision } from '../direct'
+import { directKey, matchesAnswer, matchesComparison, reviewRevision } from '../direct'
 import { reviewOptions } from '../reviewers'
 import { partnerProblem } from '../partner'
 import { redact } from '../redact'
@@ -27,8 +27,10 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
       ? reviewOptions(t, d, direct.providers, (p) => db.tools[p].catalog || [])
       : undefined
   const changed =
-    direct?.kind === 'pair'
-      ? !!db.changedPair
+    direct?.kind === 'pair' || direct?.kind === 'follow'
+      ? !!db.changedRecipients ||
+        !!(direct.source && !matchesAnswer(direct.source, d)) ||
+        !!(direct.kind === 'follow' && t.single && direct.providers[0] !== t.provider)
       : direct?.kind === 'synthesis'
         ? !matchesComparison(direct, d?.comparison)
         : direct?.kind === 'review' &&
@@ -94,6 +96,9 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
   const sources = [
     !!t.board && '黑板',
     d?.hasThread && '近期对话',
+    direct?.source &&
+      matchesAnswer(direct.source, d) &&
+      names[direct.source.provider] + ' 的回答' + (d?.selectedExcerpt ? '（有省略）' : ''),
     basis &&
       (basis.count
         ? basis.count + ' 条原始要求' + (basis.clipped ? '（有省略）' : '')

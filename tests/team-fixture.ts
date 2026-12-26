@@ -41,6 +41,7 @@ const fs = require('node:fs'), path = require('node:path')
 const name = path.basename(process.argv[1])
 const provider = name === 'agy' ? 'google' : name
 const queue = JSON.parse(fs.readFileSync(path.join(__dirname,'replies.json'), 'utf8'))[provider] || []
+if (process.argv[2] === 'acp') throw Error('Use an ACP fixture for Antigravity image requests')
 const raw = fs.readFileSync(0, 'utf8')
 const prompt = provider === 'google' ? JSON.parse(raw).message.content : raw
 const disk = {cwd: process.cwd(), args: process.argv.slice(2), files: {}}
@@ -117,8 +118,8 @@ export function scenario(
   const t = e.db.tasks[0],
     id = t.id
   ctx.after(async () => {
-    e.stops.get(id)?.()
-    await until(() => !e.stops.has(id), '子进程未在测试结束时退出')
+    for (const stop of [...e.stops.values()]) stop()
+    await until(() => !e.stops.size, '子进程未在测试结束时退出')
     fs.rmSync(root, { force: true, recursive: true })
   })
   e.handle({ action: 'model', id, provider, model: e.catalog(provider)[0].label })

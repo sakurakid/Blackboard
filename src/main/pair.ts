@@ -5,12 +5,12 @@ import { references } from '../shared'
 import { turnModel } from '../turn-options'
 import type { Engine } from './engine'
 import { sources } from './suggestions'
-import { projectEvidence } from './thread'
+import { projectEvidence, selectedAnswer } from './thread'
 import { hash } from './workspace'
 
 // The choice belongs to this request. A provider name alone cannot lock the
 // model, executable or account that will receive the second call.
-export function pairRevision(engine: Engine, t: Task, recipients: Provider[]) {
+export function recipientRevision(engine: Engine, t: Task, recipients: Provider[]) {
   return hash(
     JSON.stringify(
       recipients.map((p) => {
@@ -44,7 +44,7 @@ export function validatePair(engine: Engine, t: Task, target: Direct) {
   const family = (p: Provider) => identity(p, turnModel(t, p, engine.catalog(p)).modelId)
   if (!actor || !reviewer || actor === reviewer || family(actor) === family(reviewer))
     throw Error('执行人和复核人须为不同模型')
-  if (target.revision !== pairRevision(engine, t, target.providers))
+  if (target.revision !== recipientRevision(engine, t, target.providers))
     throw Error('型号、工具或账号已变化，请重新指定执行和复核')
 }
 
@@ -98,6 +98,8 @@ export function reviewHandoff(engine: Engine, t: Task, initial: Detail, target: 
   const includeOutput = !!t.includeOutput
   return (writer: Run, d: Detail, test?: TestResult) => {
     if (!writer.files?.length) throw Error('本轮没有可核对的文件改动')
+    if (target.source && d.customLog && d.log !== initial.log)
+      throw Error('回答记录已修改，请重新核对')
     checkWriter(engine, t, writer, reviewer)
     const touched = writer.files.filter((f) => starting.has(pathKey(f)))
     const tests = writer.files.filter((f) => testPath.test(f))
@@ -121,6 +123,7 @@ export function reviewHandoff(engine: Engine, t: Task, initial: Detail, target: 
     return redact(
       [
         resources,
+        target.source && selectedAnswer(t, target.source).text,
         '用户原始请求\n' + writer.dispatch!.message,
         '复核范围 · 只核对本轮实际变更。未附执行者的回复，不能把黑板和资料里的自述当作验证结果。',
         '本轮变更路径\n' + writer.files.join('\n'),

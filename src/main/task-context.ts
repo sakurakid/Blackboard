@@ -1,5 +1,6 @@
 import { sender } from '../partner'
-import type { Task } from '../shared'
+import { directKey, matchesAnswer } from '../direct'
+import type { Detail, Direct, Task } from '../shared'
 import { redact } from './providers'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -39,4 +40,40 @@ export function repairDraft(t: Task, draft: string, version: string) {
   const next = [t.draft, report].filter(Boolean).join('\n\n')
   if (next.length > 40000) throw Error('草稿过长，请先精简')
   return next
+}
+
+// A partial comparison can restore its question and images to the composer.
+// Do not forward those same inputs as a *new* question. Keep only their
+// identity so a cancellation can reuse the original, still valid history.
+export function holdQuestion(t: Task, target: Direct, detail: Detail) {
+  if (!target.source) return
+  const run = t.runs.find((x) => x.id === target.source?.id)
+  if (!run?.dispatch) return
+  if (t.direct?.source) {
+    if (t.direct.held) target.held = t.direct.held
+    return
+  }
+  const message =
+    !detail.comparison &&
+    t.direct?.kind === 'compare' &&
+    directKey(t.direct) === directKey(run.dispatch.direct) &&
+    t.draft === run.dispatch.message
+  const images = (t.attachments || [])
+    .filter((x) => run.attachments?.some((prev) => prev.src === x.src))
+    .map((x) => x.src)
+  if (!message && !images.length) return
+  target.held = { message, images }
+  if (message) t.draft = ''
+  if (images.length) t.attachments = t.attachments!.filter((x) => !images.includes(x.src))
+}
+
+export function restoreQuestion(t: Task, detail: Detail) {
+  const { source, held } = t.direct || {}
+  if (!source || !held || t.draft || t.attachments?.length || !matchesAnswer(source, detail))
+    return
+  const run = t.runs.find((r) => r.id === source.id)
+  if (!run?.dispatch) return
+  if (held.message) t.draft = run.dispatch.message
+  if (held.images.length)
+    t.attachments = run.attachments?.filter((x) => held.images.includes(x.src))
 }
