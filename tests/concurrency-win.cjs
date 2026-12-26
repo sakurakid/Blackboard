@@ -240,6 +240,7 @@ async function main() {
             .reduce((total, s) => total + values.find((v) => v[0] === s.pid)[1], 0) / 1048576,
         )
       const appMiB = await memory()
+      const snapshotBytes = Buffer.byteLength(JSON.stringify(await act('get')))
       const release = Date.now()
       for (const respond of pending.splice(0)) respond()
       for (const id of tasks.slice(0, n)) {
@@ -258,6 +259,7 @@ async function main() {
           readyMs,
           drainMs: Date.now() - release,
           appMiB,
+          snapshotBytes,
           codexMiB: privateMiB('codex'),
           mockMiB: privateMiB('claude'),
         }),

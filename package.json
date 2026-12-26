@@ -1,7 +1,7 @@
 {
  "name": "blackboard",
  "productName": "Blackboard",
- "version": "0.5.1",
+ "version": "0.5.2",
  "private": true,
  "main": "out/main/index.js",
  "scripts": {
@@ -12,6 +12,7 @@
   "smoke": "node tests/smoke.cjs",
   "bench:switch": "node --require tsx/cjs tests/switch-performance.cjs",
   "bench:win": "node tests/performance-win.cjs",
+  "bench:typing": "node tests/typing-win.cjs",
   "bench:multi": "node --require tsx/cjs tests/concurrency-win.cjs",
   "smoke:win": "node tests/windows-smoke.cjs",
   "zip:win": "node scripts/portable.cjs",

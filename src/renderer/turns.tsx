@@ -422,6 +422,8 @@ export function commitAnchor(task: Task) {
       .at(-1)?.id
   )
 }
+const MemoTurn = React.memo(Turn)
+
 export function Turns({
   task,
   show,
@@ -433,19 +435,32 @@ export function Turns({
   receipt: React.ReactNode
   pin?: Pin
 }) {
-  const groups: Run[][] = []
-  for (const r of task.runs) {
-    const prior = groups.at(-1)
-    if (prior && r.dispatch && prior[0].dispatch?.id === r.dispatch.id) prior.push(r)
-    else groups.push([r])
-  }
+  // Input edits do not replace the snapshot. Reuse groups until the worker
+  // sends a new runs array. Pin must always use the current task and draft.
+  const pinRef = useRef(pin)
+  React.useLayoutEffect(() => {
+    pinRef.current = pin
+  }, [pin])
+  const pinCurrent = React.useCallback<Pin>(
+    (id) => pinRef.current?.(id) ?? Promise.resolve(false),
+    [],
+  )
+  const groups = React.useMemo(() => {
+    const list: Run[][] = []
+    for (const r of task.runs) {
+      const prior = list.at(-1)
+      if (prior && r.dispatch && prior[0].dispatch?.id === r.dispatch.id) prior.push(r)
+      else list.push([r])
+    }
+    return list
+  }, [task.runs])
   const anchor = receipt && commitAnchor(task)
   return (
     <>
       {(!anchor || anchor === 'initial') && receipt}
       {groups.map((g) => (
         <React.Fragment key={g[0].dispatch?.planner?.id || g[0].dispatch?.id || g[0].id}>
-          <Turn runs={g} show={show} pin={pin} />
+          <MemoTurn runs={g} show={show} pin={pin ? pinCurrent : undefined} />
           {task.restored && (g[0].dispatch?.id || g[0].id) === task.restored.group && (
             <small className="restored" title={task.restored.files.join('\n')}>
               已撤回本轮 {task.restored.files.length} 个文件的改动
