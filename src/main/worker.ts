@@ -71,7 +71,7 @@ port.on('message', async ({ data: { key, c, visibility } }) => {
     const engine = await ready
     if (closing) throw Error('正在关闭')
     if (c.action === 'output') {
-      const locate = (intent: 'info' | 'open' | 'reveal' = 'open') =>
+      const locate = (intent: 'info' | 'open' | 'reveal' | 'preview' = 'open') =>
         resolveOutput(engine.root, engine.panelState(c.panelRoot), { ...c, intent })
       const value =
         typeof c.intent === 'object'

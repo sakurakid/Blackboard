@@ -359,12 +359,12 @@ export type PackageInfo = {
   checksum?: PackageChecksum
 }
 export type PackageRead = { action: 'hash' | 'cancel' | 'checksum'; token: string; version: string }
-export type OutputIntent = 'open' | 'reveal' | 'info' | PackageRead
+export type OutputIntent = 'open' | 'reveal' | 'info' | 'preview' | PackageRead
 export type OutputResult =
   | PackageInfo
   | { kind: 'cancelled' }
   | { kind: 'opened' | 'revealed' }
-  | { kind: 'text' | 'image'; name: string; content: string; relative?: string }
+  | { kind: 'text' | 'image'; name: string; content: string; relative: string; version: string }
 export type OfflineText = {
   reason: string
   items: { id: string; label: string }[]

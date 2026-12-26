@@ -5,7 +5,13 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import { plainReply } from '../src/renderer/formatting'
-import { lineOf, outputLinks, outputTarget, relativeOutput } from '../src/renderer/output-links'
+import {
+  lineOf,
+  lineRange,
+  outputLinks,
+  outputTarget,
+  relativeOutput,
+} from '../src/renderer/output-links'
 
 const render = (text: string) =>
   renderToStaticMarkup(
@@ -57,6 +63,20 @@ test('链接与中文标点相邻时可分别打开，保留端口、查询和�
   )
   assert.equal(lineOf('src/entry.ts:2:3'), 2)
   assert.equal(lineOf('file:///src/a.ts#L20-L22'), 20)
+})
+
+test('行号定位按物理行切分，区分空白行、末尾换行、越界和空文档', () => {
+  const text = '第一行\r\n\r\n第三行\r最后\n'
+  for (const [i, label] of ['第一行', '', '第三行', '最后'].entries()) {
+    const target = lineRange(text, i + 1)
+    assert(target)
+    assert.equal(text.slice(target.start, target.end), label)
+  }
+  assert.deepEqual(lineRange('one', 1), { start: 0, end: 3 })
+  for (const n of [0, -1, 5, 12, Number.MAX_VALUE, Infinity])
+    assert.equal(lineRange(text, n), undefined)
+  assert.equal(lineRange('', 1), undefined)
+  assert.equal(lineRange('new\n', 2), undefined)
 })
 
 test('Windows 盘符路径支持 Markdown、行号和空格，不拼接文档目录', () => {

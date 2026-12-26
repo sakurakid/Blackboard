@@ -11,7 +11,7 @@ import {
   type Task,
 } from '../shared'
 import { rasterType, svg } from './images'
-import { validatePath, isPlainPath, readBytes } from './workspace'
+import { hash, validatePath, isPlainPath, readBytes } from './workspace'
 
 type OutputRequest = Pick<Command, 'id' | 'value' | 'intent'> & { panelRoot?: string }
 export type OutputTarget =
@@ -112,7 +112,7 @@ export function resolveOutput(root: string, db: State, request: OutputRequest): 
         (/^[a-z]:[\\/]/i.test(value) || (packageFile.test(value) && !value.startsWith('\\')))
       )) ||
     typeof intent !== 'string' ||
-    !['open', 'reveal', 'info'].includes(intent)
+    !['open', 'reveal', 'info', 'preview'].includes(intent)
   )
     throw Error('链接格式不支持')
   if (/^https?:\/\/[^/]/i.test(value)) {
@@ -136,11 +136,17 @@ export function resolveOutput(root: string, db: State, request: OutputRequest): 
   const file = taskFile(root, t, localPath(value))
   const stat = checkLocal(t.dir, file)
   const name = path.basename(file)
-  if (intent !== 'reveal' && packageFile.test(name))
+  // Revisiting a local preview must never launch the shell, even when the
+  // file has since been replaced by a folder or by a different file type.
+  const previewOnly = intent === 'preview'
+  const unavailable = '当前文件无法预览，请检查文件类型或内容'
+  if (previewOnly && !stat.isFile()) throw Error(unavailable)
+  if (!previewOnly && intent !== 'reveal' && packageFile.test(name))
     return packageTarget(t.dir, file, stat, r?.startedAt)
   if (intent === 'info') throw Error('请选择安装包或压缩包')
   if (intent === 'reveal' || stat.isDirectory()) return { kind: 'reveal', file, dir: t.dir }
-  if (/\.(html?|pdf)$/i.test(name)) {
+  const relative = path.relative(t.dir, file).split(path.sep).join('/')
+  if (!previewOnly && /\.(html?|pdf)$/i.test(name)) {
     return { kind: 'open', file, dir: t.dir }
   }
   if (/\.(png|jpg|jpeg|webp|gif|svg)$/i.test(name)) {
@@ -156,7 +162,7 @@ export function resolveOutput(root: string, db: State, request: OutputRequest): 
         content = 'data:image/' + format + ';base64,' + bytes.toString('base64')
     }
     if (!content) throw Error('图片格式无效或无法安全预览')
-    return { kind: 'image', name, content }
+    return { kind: 'image', name, relative, content, version: hash(bytes) }
   }
   if (textFile.test(name) || name.startsWith('.')) {
     const bytes = readBytes(file, stat, 512_000)
@@ -166,9 +172,11 @@ export function resolveOutput(root: string, db: State, request: OutputRequest): 
         kind: 'text',
         name,
         content,
-        relative: path.relative(t.dir, file).split(path.sep).join('/'),
+        relative,
+        version: hash(bytes),
       }
   }
+  if (previewOnly) throw Error(unavailable)
   return { kind: 'reveal', file, dir: t.dir }
 }
 

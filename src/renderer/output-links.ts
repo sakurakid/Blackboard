@@ -12,6 +12,17 @@ const extension =
 export function lineOf(target: string) {
   return Number(suffix.exec(target)?.[1]) || undefined
 }
+
+// Scan only as far as the requested line. A final newline terminates the
+// previous line; it isn't a second, empty target for a link.
+export function lineRange(text: string, line: number) {
+  if (!Number.isSafeInteger(line) || line < 1) return
+  const end = /\r\n?|\n/g
+  for (let n = 1; n < line; n++) if (!end.exec(text)) return
+  const start = end.lastIndex
+  if (start >= text.length) return
+  return { start, end: end.exec(text)?.index ?? text.length }
+}
 // Markdown paths are relative to the document. The final target still goes
 // through the same worktree validation as an ordinary message link.
 export function relativeOutput(target: string, source?: string) {

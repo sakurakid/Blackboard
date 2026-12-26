@@ -43,9 +43,89 @@ dialog.output-preview[open] {
 .output-preview header small {
   margin-right: 8px;
 }
+.output-preview header :is(button, small) {
+  flex: none;
+}
+.preview-location {
+  display: flex;
+  align-items: baseline;
+  margin-right: 6px;
+  user-select: text;
+}
+.preview-location span {
+  color: var(--dim);
+  font-size: 12px;
+  flex-shrink: 3;
+  direction: rtl;
+  text-align: left;
+}
+.preview-location b {
+  flex: none;
+  max-width: 100%;
+}
+.preview-location span + b {
+  max-width: 75%;
+}
+.output-preview button.retry-copy:not(:disabled) {
+  color: var(--blue);
+  background: var(--blue-tint);
+}
+.preview-notice {
+  padding: 7px 20px;
+  font-size: 13px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+  flex: none;
+}
+.preview-notice.warn {
+  background: #382e23;
+  color: var(--gold);
+}
+.output-preview mark:empty {
+  display: inline-block;
+  width: calc(100% - 2px);
+  height: 1.4em;
+  background: #efbe5d21;
+  box-shadow: inset 2px 0 #efbe5d99;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+@media (max-width: 580px) {
+  .output-preview header {
+    gap: 1px;
+    padding-inline: 8px;
+  }
+  .output-preview header button {
+    min-width: 29px;
+    padding-inline: 6px;
+  }
+  .output-preview header small {
+    margin-right: 3px;
+  }
+}
+/* On the 380px inspector a line number, Markdown switch and navigation
+   leave too little room to distinguish two files with the same name. */
+@media (max-width: 460px) {
+  .output-preview header:has(.preview-location) {
+    height: auto;
+    padding-top: 10px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .output-preview .preview-location {
+    order: -1;
+    flex: 0 0 100%;
+    padding-inline: 6px;
+    margin: 0;
+  }
+  .output-preview header .preview-back {
+    margin-right: auto;
+  }
+}
 dialog.output-preview[open]:has(> img) {
   width: fit-content;
-  min-width: min(340px, 94vw);
+  min-width: min(390px, 94vw);
   max-width: min(1080px, 94vw);
 }
 .output-preview img {

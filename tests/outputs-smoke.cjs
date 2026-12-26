@@ -39,6 +39,8 @@ const { setTimeout: delay } = require('node:timers/promises')
   )
   const url = 'https://example.invalid/guide?a=1#demo'
   const pkg = require('./package-preview-win.cjs')
+  const docs = require('./document-preview-win.cjs')
+  const scale = [100, 125, 150, 175, 200].find((n) => process.argv.includes('--' + n))
   const reply = [
     '[项目文档](' + url + ') 和 https://example.invalid/demo，localhost:4173。',
     '打开 `index.html` 或 [说明](说明%20文档.md)，参见 src/entry.js:2 和 [图片](logo.png)。',
@@ -71,7 +73,10 @@ console.log(JSON.stringify({type:'turn.completed'}))
   for (const name of ['claude', 'agy']) writeCli(dir, name, cli)
   const env = desktopEnv(dir)
   const app = await _electron.launch({
-    args: env.DESK_APP ? [] : ['.'],
+    args: [
+      ...(env.DESK_APP ? [] : ['.']),
+      ...(scale ? ['--force-device-scale-factor=' + scale / 100] : []),
+    ],
     executablePath: env.DESK_APP,
     env,
     timeout: 25000,
@@ -170,6 +175,7 @@ console.log(JSON.stringify({type:'turn.completed'}))
     }
     await box.fill('保留这条草稿')
     await pkg.check({ main, task, link, preview, launched, checkLaunch, box })
+    await docs.check({ main, task, link, preview, launched, box })
     await main.screenshot({ path: path.join(dir, 'links.png'), scale: 'css' })
     await link(main, '项目文档').click()
     await checkLaunch('openExternal', url)
@@ -207,6 +213,7 @@ console.log(JSON.stringify({type:'turn.completed'}))
       40,
     )
     await main.screenshot({ path: path.join(dir, 'preview.png'), scale: 'css' })
+    await docs.imageUpdates({ main, task, launched, preview })
     await preview(main).getByTitle('在文件夹中显示').click()
     await checkLaunch('showItemInFolder', path.join(task.dir, 'logo.png'))
     await preview(main).getByTitle('关闭预览').click()
@@ -235,6 +242,9 @@ console.log(JSON.stringify({type:'turn.completed'}))
     const child = await opened
     monitor(child)
     await checkText(child, '说明', '桌面预览测试')
+    const childWindow = await app.browserWindow(child)
+    await childWindow.evaluate((win) => win.setSize(380, 600))
+    await docs.check({ main: child, task, link, preview, launched, narrow: true })
     await link(child, '项目文档').click()
     await checkLaunch('openExternal', url)
     await link(child, 'index.html').click()

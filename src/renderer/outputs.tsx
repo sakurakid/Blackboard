@@ -1,10 +1,19 @@
 import React, { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Check, Copy, FolderOpen, Package, X } from 'lucide-react'
+import {
+  ArrowLeft,
+  Check,
+  CircleAlert,
+  Copy,
+  FolderOpen,
+  Package,
+  RefreshCw,
+  X,
+} from 'lucide-react'
 import type { OutputResult } from '../shared'
 import type { Components } from 'react-markdown'
 import { PackagePreview } from './package-preview'
-import { lineOf, relativeOutput } from './output-links'
+import { lineOf, lineRange, relativeOutput } from './output-links'
 import { mayHaveMath, optionalModule, plainReply } from './formatting'
 import './outputs.css'
 
@@ -56,7 +65,7 @@ export const Rich = React.memo(function Rich({
 }: {
   text: string
   runId: string
-  navigate?: (href: string) => void
+  navigate?: (href: string, from: HTMLButtonElement) => void
 }) {
   const components = React.useMemo<Components>(
     () => ({
@@ -68,7 +77,7 @@ export const Rich = React.memo(function Rich({
             type="button"
             className="output-link"
             title={href}
-            onClick={() => navigate(href)}
+            onClick={(event) => navigate(href, event.currentTarget)}
           >
             {children || href}
           </button>
@@ -146,24 +155,35 @@ function failure(e: unknown) {
   )
 }
 
-function TextPreview({ text, line }: { text: string; line?: number }) {
+function TextPreview({ text, range }: { text: string; range?: ReturnType<typeof lineRange> }) {
   const mark = useRef<HTMLElement>(null)
   React.useEffect(() => {
     mark.current?.scrollIntoView({ block: 'center' })
-  }, [line])
-  if (!line) return <pre tabIndex={0}>{text}</pre>
-  const lines = text.split('\n')
-  if (line > lines.length) return <pre tabIndex={0}>{text}</pre>
+  }, [range, text])
   return (
     <pre tabIndex={0}>
-      {lines.slice(0, line - 1).join('\n')}
-      {line > 1 && '\n'}
-      <mark ref={mark}>{lines[line - 1] || ' '}</mark>
-      {line < lines.length && '\n'}
-      {lines.slice(line).join('\n')}
+      {range ? (
+        <>
+          {text.slice(0, range.start)}
+          <mark ref={mark}>{text.slice(range.start, range.end)}</mark>
+          {text.slice(range.end)}
+        </>
+      ) : (
+        text
+      )}
     </pre>
   )
 }
+
+// Only a rendered Markdown document can have outgoing preview links. Keep
+// its location, not a stack of document bodies that may already be obsolete.
+type Place = { value: string; relative: string; version: string; top: number; link: number }
+type Page = {
+  value: string
+  file: Preview | { kind: 'unavailable'; relative: string; name: string }
+}
+const notCopied = '内容已变，未复制。请核对新版后重试。'
+
 function FilePreview({
   id,
   value: initialTarget,
@@ -177,51 +197,121 @@ function FilePreview({
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [error, fail] = useState('')
+  const [notice, inform] = useState('')
   const [copied, setCopied] = useState(false)
   const [size, resize] = useState('')
-  const [history, setHistory] = useState([{ file: initialFile, value: initialTarget }])
-  const { file, value } = history.at(-1)!
+  const [{ file, value }, setPage] = useState<Page>({ file: initialFile, value: initialTarget })
+  const [history, setHistory] = useState<Place[]>([])
   const [source, setSource] = useState(!!lineOf(initialTarget))
   const markdown = file.kind === 'text' && /\.(md|markdown|mdx)$/i.test(file.name)
-  const navigating = useRef(false)
+  const reading = useRef(false)
+  const restore = useRef<Place | undefined>(undefined)
   const navigate = React.useCallback(
-    async (href: string) => {
-      if (navigating.current) return
-      navigating.current = true
+    async (href: string, from: HTMLButtonElement) => {
+      if (reading.current || file.kind !== 'text') return
+      reading.current = true
       fail('')
       try {
         const next = relativeOutput(href, file.relative)
         const target = await window.desk.output(id, next)
-        if ('name' in target) {
-          setCopied(false)
+        const parent = from.closest<HTMLElement>('.prose')
+        if (parent && ref.current?.open && 'name' in target) {
+          const link = Array.from(parent.querySelectorAll('.output-link')).indexOf(from)
+          const place = {
+            value,
+            relative: file.relative,
+            version: file.version,
+            top: parent.scrollTop,
+            link,
+          }
+          setHistory((prev) => [...prev.slice(-8), place])
+          setPage({ file: target, value: next })
           setSource(!!lineOf(next))
-          setHistory((prev) => [...prev.slice(-9), { file: target, value: next }])
+          setCopied(false)
+          resize('')
+          inform('')
         }
       } catch (error) {
         fail(failure(error))
       } finally {
-        navigating.current = false
+        reading.current = false
       }
     },
-    [id, file.relative],
+    [id, value, file],
   )
   React.useLayoutEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  const image = file.kind === 'image'
-  const line = !image ? lineOf(value) : undefined
-  const copy = async () => {
-    if (file.kind !== 'text') return
+  React.useLayoutEffect(() => {
+    const place = restore.current
+    restore.current = undefined
+    const doc = ref.current?.querySelector<HTMLElement>(':scope > .prose')
+    if (!doc || !place) return
+    doc.scrollTop = place.top
+    doc
+      .querySelectorAll<HTMLButtonElement>('.output-link')
+      [place.link]?.focus({ preventScroll: true })
+  }, [file, value])
+  React.useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  async function reread(action: 'copy' | 'refresh' | 'back') {
+    if (reading.current) return
+    const place = action === 'back' ? history.at(-1) : undefined
+    const path = place?.value ?? value
+    const relative = place?.relative ?? file.relative
+    const version = place?.version ?? (file.kind !== 'unavailable' ? file.version : undefined)
+    reading.current = true
+    setCopied(false)
+    fail('')
+    inform('')
     try {
-      await navigator.clipboard.writeText(file.content)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    } catch {
-      fail('无法复制，请选中内容后手动复制')
+      const next = await window.desk.output(id, path, 'preview')
+      if (!ref.current?.open) return
+      if ((next.kind !== 'text' && next.kind !== 'image') || next.relative !== relative)
+        throw Error('文件路径已变化，请重新打开')
+      const changed = version !== next.version
+      if (place || changed) {
+        if (place && !changed) restore.current = place
+        setPage({ file: next, value: path })
+        resize('')
+        if (place) setSource(false)
+        if (version && changed) inform(action === 'copy' ? notCopied : '内容已变，已显示新版')
+      } else if (action === 'copy' && next.kind === 'text') {
+        try {
+          await navigator.clipboard.writeText(next.content)
+          setCopied(true)
+        } catch {
+          fail('未复制，请选中文字后手动复制')
+        }
+      } else if (action === 'refresh') inform('内容未变')
+    } catch (e) {
+      if (!ref.current?.open) return
+      if (place) setSource(false)
+      setPage({
+        value: path,
+        file: { kind: 'unavailable', relative, name: relative.split('/').at(-1)! },
+      })
+      resize('')
+      fail((action === 'copy' ? '未复制。' : '') + failure(e))
+    } finally {
+      if (place) setHistory((prev) => prev.slice(0, -1))
+      reading.current = false
     }
   }
+
+  const line = file.kind === 'text' && source ? lineOf(value) : undefined
+  const text = file.kind === 'text' ? file.content : ''
+  const range = React.useMemo(() => (line ? lineRange(text, line) : undefined), [text, line])
+  const directory = file.relative.slice(0, -file.name.length)
+  const hint = line && text && !range ? '找不到第 ' + line + ' 行，已显示全文' : ''
+  const message =
+    notice === notCopied ? [notice, hint].filter(Boolean).join(' ') : hint || notice
   return (
     <dialog
       ref={ref}
@@ -235,27 +325,34 @@ function FilePreview({
       }}
     >
       <header className="row">
-        {history.length > 1 && (
+        {!!history.length && (
           <button
             type="button"
+            className="preview-back"
             title="返回上一份文件"
-            onClick={() => {
-              if (navigating.current) return
-              setHistory((prev) => prev.slice(0, -1))
-              setSource(false)
-              setCopied(false)
-              resize('')
-              fail('')
-            }}
+            onClick={() => void reread('back')}
           >
             <ArrowLeft />
           </button>
         )}
-        {file.kind === 'package' && <Package aria-hidden="true" />}
-        <b className="ellipsis grow" title={file.name}>
-          {file.kind === 'package' ? '本地文件' : file.name}
-        </b>
-        {line && source && <small>第 {line} 行</small>}
+        {file.kind === 'package' ? (
+          <>
+            <Package aria-hidden="true" />
+            <b className="ellipsis grow" title={file.name}>
+              本地文件
+            </b>
+          </>
+        ) : (
+          <div className="preview-location grow" title={file.relative}>
+            {directory && (
+              <span className="ellipsis">
+                <bdi dir="ltr">{directory}</bdi>
+              </span>
+            )}
+            <b className="ellipsis">{file.name}</b>
+          </div>
+        )}
+        {line && range && <small>第 {line} 行</small>}
         {size && <small>{size}</small>}
         {markdown && (
           <button
@@ -267,11 +364,22 @@ function FilePreview({
           </button>
         )}
         {file.kind === 'text' && (
-          <button type="button" title={copied ? '已复制' : '复制内容'} onClick={copy}>
+          <button
+            type="button"
+            title={copied ? '已复制' : markdown ? '复制 Markdown 原文' : '复制内容'}
+            className={notice === notCopied ? 'retry-copy' : undefined}
+            disabled={!text}
+            onClick={() => void reread('copy')}
+          >
             {copied ? <Check /> : <Copy />}
           </button>
         )}
         {file.kind !== 'package' && (
+          <button type="button" title="刷新预览" onClick={() => void reread('refresh')}>
+            <RefreshCw />
+          </button>
+        )}
+        {file.kind !== 'package' && file.kind !== 'unavailable' && (
           <button
             type="button"
             title="在文件夹中显示"
@@ -286,15 +394,26 @@ function FilePreview({
           <X />
         </button>
       </header>
-      {error && (
+      {error ? (
         <div className="output-error" role="alert">
           {error}
         </div>
+      ) : (
+        message && (
+          <div
+            className={'preview-notice row' + (notice === notCopied ? ' warn' : '')}
+            role="status"
+          >
+            {notice === notCopied && <CircleAlert />}
+            {message}
+          </div>
+        )
       )}
       {file.kind === 'package' ? (
         <PackagePreview key={value} id={id} value={value} initial={file} />
-      ) : image ? (
+      ) : file.kind === 'image' ? (
         <img
+          key={file.version}
           alt={file.name}
           src={file.content}
           onError={() => fail('无法显示这张图片')}
@@ -302,10 +421,12 @@ function FilePreview({
             resize(currentTarget.naturalWidth + ' × ' + currentTarget.naturalHeight)
           }
         />
+      ) : file.kind === 'unavailable' ? null : !text ? (
+        <div className="preview-notice">文件为空</div>
       ) : markdown && !source ? (
-        <Rich key={value} text={file.content} runId={id} navigate={navigate} />
+        <Rich key={file.version} text={text} runId={id} navigate={navigate} />
       ) : (
-        <TextPreview key={value} text={file.content} line={line} />
+        <TextPreview key={file.version} text={text} range={range} />
       )}
     </dialog>
   )

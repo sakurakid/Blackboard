@@ -110,6 +110,7 @@ test('源文件行号链接、中文空格路径和图片在应用内预览，�
       name: '新 文件.md',
       relative: '说明/新 文件.md',
       content: '代码\n说明',
+      version: createHash('sha256').update('代码\n说明').digest('hex'),
     })
   }
   write(
@@ -129,6 +130,57 @@ test('源文件行号链接、中文空格路径和图片在应用内预览，�
     assert.match(out.content, /^data:image\//)
   }
   for (const file of ['script.svg', 'invalid.jpg', 'huge.md']) assert.throws(() => get(file))
+  assert.deepEqual(opens, [])
+})
+
+test('返回和复制只允许重读本地预览，内容而非时间决定版本，不能退回到系统打开', async (ctx) => {
+  const { write, shell, db, home, get, opens } = fixture(ctx)
+  const open = (value: string, id = 'r2') =>
+    resolveOutput(home, db, { value, id, intent: 'preview' })
+  const file = write('docs/说明.md', '旧发布说明\n')
+  fs.utimesSync(file, 1200000000, 1200000000)
+  const old = get(file)
+  assert(old.kind === 'text')
+  assert.deepEqual(open(file), old)
+  fs.writeFileSync(file, '新发布说明\n')
+  fs.utimesSync(file, 1200000000, 1200000000)
+  const fresh = await presentOutput(open(file), shell)
+  assert(fresh.kind === 'text')
+  assert.notEqual(fresh.version, old.version)
+  assert.equal(fresh.content, '新发布说明\n')
+  fs.utimesSync(file, 1200000010, 1200000010)
+  assert.deepEqual(open(file), fresh)
+  assert.throws(() => open(file, 'other'), /对应任务/)
+  assert.throws(() => open(file, 'r3'), /合入/)
+  const art = write('图标/logo.svg', '<svg><circle r="1"/></svg>')
+  const image = open(art)
+  assert(image.kind === 'image')
+  assert.equal(image.relative, '图标/logo.svg')
+  assert.deepEqual(image, get(art))
+  fs.writeFileSync(art, '<svg><circle r="2"/></svg>')
+  const other = open(art)
+  assert(other.kind === 'image')
+  assert.notEqual(image.version, other.version)
+  for (const path of [
+    'https://example.invalid/page.md',
+    write('a.html', '<main></main>'),
+    write('doc.pdf', '%PDF-1.7'),
+    write('dist/package.zip', 'test'),
+    write('launch.command', 'test'),
+    write('binary.txt', 'a\0b'),
+    write('bad.md', Buffer.from([255])),
+    write('bad.svg', '<svg><script></script></svg>'),
+    write('large.txt', 'a'.repeat(512001)),
+    write('../outside.md', 'no'),
+  ])
+    assert.throws(() => open(path))
+  fs.unlinkSync(file)
+  assert.throws(() => open(file), /不存在/)
+  fs.symlinkSync(art, file)
+  assert.throws(() => open(file), /普通文件/)
+  fs.unlinkSync(file)
+  fs.mkdirSync(file)
+  assert.throws(() => open(file), /无法预览/)
   assert.deepEqual(opens, [])
 })
 
