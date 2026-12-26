@@ -486,3 +486,65 @@ aside .usage button > small {
 .direct-recipients button {
   padding: 5px;
 }
+
+/* The keyboard picker lives above the workspace only while Ctrl is held. */
+.switch-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #04050a88;
+  z-index: 40;
+  -webkit-app-region: no-drag;
+}
+.task-switcher {
+  width: min(570px, calc(100vw - 40px));
+  padding: 8px;
+  border-radius: 15px;
+  background: var(--floating);
+  border: 1px solid var(--stroke);
+  box-shadow: 0 18px 50px #0006;
+}
+.switch-heading {
+  gap: 14px;
+  padding: 7px 11px 12px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.switch-heading kbd,
+.recent-title kbd {
+  padding-inline: 5px;
+  background: var(--line);
+  border-radius: 4px;
+}
+.switch-row {
+  height: min(44px, calc((100vh - 92px) / 6));
+  gap: 10px;
+  padding-inline: 12px;
+  border-radius: 8px;
+  color: var(--soft);
+}
+.switch-row > svg {
+  color: var(--dim);
+}
+.switch-project {
+  text-align: right;
+  max-width: 44%;
+}
+.switch-row[aria-selected='true'] {
+  background: #37314d;
+  color: #f4f1ff;
+  box-shadow: inset 2px 0 var(--accent);
+}
+.switch-row[aria-selected='true'] > svg {
+  color: var(--accent);
+}
+.switch-row[aria-selected='true'] .switch-project {
+  color: #cfc5ed;
+}
+.recent-title {
+  padding: 4px 9px;
+}
+.recent-tasks .task {
+  padding-block: 6px;
+}

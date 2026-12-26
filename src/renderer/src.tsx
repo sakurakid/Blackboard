@@ -2,6 +2,8 @@ import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } fro
 import { compareLabel, directKey, reviewPrompt } from '../direct'
 import { ThreadFind, type FindHandle } from './thread-find'
 import { projectHints, projectLabel, searchText } from './project-labels'
+import { rememberTask, recentTasks } from './recent'
+import { TaskSwitcher, hasPendingNote } from './task-switcher'
 import { taskIndicator } from './task-indicator'
 import { useReadingPosition } from './reading-position'
 import { applyPreview, RefreshQueue } from './refresh'
@@ -310,6 +312,7 @@ function App() {
     [q, setQ] = useState(''),
     [searching, setSearching] = useState(false),
     [cursor, setCursor] = useState<number>(),
+    [recent, setRecent] = useState<readonly string[]>([]),
     [discussionPanel, setDiscussionPanel] = useState(false),
     [filter, setFilter] = useState('全部'),
     [undoRequest, setUndoRequest] = useState<{ task: string; id: string; file?: string }>(),
@@ -366,6 +369,8 @@ function App() {
       }
       if (lock) setError('')
       setDB(snapshot)
+      if (currentId.current !== snapshot.current)
+        setRecent((list) => rememberTask(list, snapshot.current))
       if (
         currentId.current !== snapshot.current ||
         ['send', 'sample', 'retry'].includes(c.action)
@@ -775,13 +780,21 @@ function App() {
     return true
   }
   React.useLayoutEffect(() => {
-    const node = document.querySelector('.tree .task.active')
+    const node = document.querySelector(
+      searching ? '.tree .task.highlight' : '.tree .task.active',
+    )
     if (!node) return
-    const reveal = () => node.scrollIntoView({ block: 'nearest' })
+    const reveal = () => {
+      if (node.matches('.recent-tasks button:first-of-type')) {
+        const tree = node.closest('.tree')
+        if (tree) tree.scrollTop = 0
+      }
+      node.scrollIntoView({ block: 'nearest' })
+    }
     reveal()
     window.addEventListener('resize', reveal)
     return () => window.removeEventListener('resize', reveal)
-  }, [t?.id, left])
+  }, [t?.id, left, searching, cursor, q, filter])
   const resultClick = React.useEffectEvent((id: string) => {
     if (pending.current || modal) return
     setQ('')
@@ -811,8 +824,15 @@ function App() {
       e.preventDefault()
       if (!e.repeat) void sendMessage()
     }
-    if (cmd && e.key === 'k' && (t || db?.projects.length)) {
+    if (
+      cmd &&
+      !e.altKey &&
+      !e.shiftKey &&
+      e.key.toLowerCase() === 'k' &&
+      (t || db?.projects.length)
+    ) {
       e.preventDefault()
+      if (e.keyCode === 229 || pending.current || hasPendingNote()) return
 
       setLeft(true)
       if (innerWidth < 1100) setRight(false)
@@ -855,10 +875,6 @@ function App() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [])
-  useEffect(() => {
-    if (searching)
-      document.querySelector('.task.highlight')?.scrollIntoView({ block: 'nearest' })
-  }, [cursor, q, searching, filter])
   const warning = error && (
     <div className="error row">
       <span className="grow">{error}</span>
@@ -919,7 +935,7 @@ function App() {
       },
     ]),
   )
-  const pathOnly = new Set<Task>()
+  const pathOnly = new Set<string>()
   for (const item of shown) {
     const group = projects.get(item.pid)
     if (!group) continue
@@ -931,7 +947,7 @@ function App() {
         if (!hints.has(project.id)) continue
         const path = searchText(project.path)
         if (!missing.every((word) => path.includes(word))) continue
-        pathOnly.add(item)
+        pathOnly.add(item.id)
       }
     }
     group.items.push(item)
@@ -942,14 +958,42 @@ function App() {
     }
   }
   const groups = [...projects.values()]
-  const results = searching || q ? groups.flatMap(({ items }) => items) : []
+  const recentRows = () => {
+    const tasks = recentTasks(db.tasks, projects, db.current, recent)
+    return tasks.map((task) => {
+      const { project } = projects.get(task.pid)!
+      const info = states.get(task)!
+      const sameName = tasks.filter((row) => task.pid === row.pid && task.title === row.title)
+      let detail = projectLabel(project, hints)
+      if (sameName.length > 1) {
+        const suffix = task.branch || names[task.provider]
+        detail += ' · ' + suffix
+        if (
+          sameName.some((row) => row !== task && (row.branch || names[row.provider]) === suffix)
+        )
+          detail += ' · ' + task.id.slice(0, 4)
+      }
+      return {
+        id: task.id,
+        title: task.title,
+        project: detail,
+        discussion: !!project.discussion,
+        unread: !!task.unread,
+        text: task === t ? '当前' : info.text,
+        tone: task === t ? 'muted' : info.tone,
+      }
+    })
+  }
+  const lastTasks = searching && !terms.length && filter === '全部' ? recentRows() : null
+  const results = lastTasks ?? (searching || q ? groups.flatMap(({ items }) => items) : [])
   // Preserve the default Enter target when another project only matches by its path.
-  const first = pathOnly.size
-    ? Math.max(
-        0,
-        results.findIndex((item) => !pathOnly.has(item)),
-      )
-    : 0
+  const first =
+    !lastTasks && pathOnly.size
+      ? Math.max(
+          0,
+          results.findIndex((item) => !pathOnly.has(item.id)),
+        )
+      : 0
   const selectedRow = Math.min(cursor ?? first, results.length - 1)
   const highlighted = searching ? results[selectedRow]?.id : undefined
   const marks = (item: Task) =>
@@ -1140,6 +1184,22 @@ function App() {
   )
   return (
     <div className={'app ' + (mac ? 'mac' : '')}>
+      {t && !modal && !pop && !busy && (
+        <TaskSwitcher
+          key={t.id}
+          items={recentRows}
+          choose={(id) => {
+            if (
+              pending.current ||
+              id === t.id ||
+              !visibleTasks.some((x) => x.id === id && projects.has(x.pid))
+            )
+              return
+            setFilter('全部')
+            void choose(id)
+          }}
+        />
+      )}
       {left && !home && (
         <aside>
           <header className="row">
@@ -1162,6 +1222,8 @@ function App() {
                 value={q}
                 placeholder="搜索项目或任务"
                 aria-label="搜索项目、任务或分支"
+                aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}
+                title="搜索项目、任务或分支 · Ctrl+Tab 回到上一任务"
                 aria-controls="task-list"
                 aria-activedescendant={highlighted && 'task-' + highlighted}
                 onFocus={() => {
@@ -1235,101 +1297,136 @@ function App() {
                 暂无{filter}任务 · 查看全部
               </button>
             )}
-            {groups.map(({ project, hidden, items, issues, active, unread }) => {
-              if (!items.length && (project.discussion || q || filter !== '全部')) return null
-              return (
-                <section key={project.id}>
-                  <div className="row project">
-                    <button
-                      aria-expanded={!hidden}
-                      title={project.discussion ? '自由讨论' : project.path}
-                      className="grow"
-                      onClick={() =>
-                        collapse(
-                          hidden
-                            ? collapsed.filter((x) => x !== project.id)
-                            : [...collapsed, project.id],
-                        )
-                      }
-                    >
-                      {hidden ? <ChevronRight /> : <ChevronDown />}
-                      {project.discussion ? <MessagesSquare /> : <FolderOpen />}
-                      {hints.has(project.id) ? (
-                        <span className="project-identity">
-                          <b className="ellipsis">{project.name}</b>
-                          <small className="ellipsis">{hints.get(project.id)}</small>
-                        </span>
-                      ) : (
-                        <b className="ellipsis">{project.name}</b>
-                      )}
-                      {hidden && (
-                        <span className="project-counts">
-                          {!!issues && (
-                            <small className="gold" title={issues + ' 个任务需要处理'}>
-                              <CircleAlert />
-                              {issues}
-                            </small>
-                          )}
-                          {!!active && (
-                            <small className="working-label" title={active + ' 个任务进行中'}>
-                              <Loader />
-                              {active}
-                            </small>
-                          )}
-                          {unread && <span className="unread-dot" aria-label="有新结果" />}
-                        </span>
-                      )}
-                    </button>
-                    <button
-                      title={'在 ' + projectLabel(project, hints) + ' 中新建任务'}
-                      onClick={() => (project.discussion ? newChat(true) : create(project.id))}
-                    >
-                      <Plus />
-                    </button>
-                  </div>
-                  {(!hidden || q || filter !== '全部') &&
-                    items.map((item) => (
+            {lastTasks && lastTasks.length > 0 && (
+              <section className="recent-tasks" aria-label="最近任务">
+                <div className="row recent-title">
+                  <small className="grow">最近任务</small>
+                  <kbd>Ctrl Tab</kbd>
+                </div>
+                {lastTasks.map((item) => (
+                  <button
+                    id={'task-' + item.id}
+                    key={item.id}
+                    aria-current={item.id === t?.id ? 'true' : undefined}
+                    title={item.title + ' · ' + item.project}
+                    className={
+                      'task' +
+                      (item.id === t?.id ? ' active' : '') +
+                      (item.id === highlighted ? ' highlight' : '')
+                    }
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => choose(item.id)}
+                  >
+                    <span className="row">
+                      <span className="grow ellipsis">{item.title}</span>
+                      {item.unread && <span className="unread-dot" aria-label="有新结果" />}
+                    </span>
+                    <small className="row">
+                      <span className="grow ellipsis">{item.project}</span>
+                      {item.text && <span className={item.tone}>{item.text}</span>}
+                    </small>
+                  </button>
+                ))}
+              </section>
+            )}
+            {!lastTasks &&
+              groups.map(({ project, hidden, items, issues, active, unread }) => {
+                if (!items.length && (project.discussion || q || filter !== '全部')) return null
+                return (
+                  <section key={project.id}>
+                    <div className="row project">
                       <button
-                        id={'task-' + item.id}
-                        aria-current={item === t ? 'true' : undefined}
-                        title={item.title + (item.branch ? ' · ' + item.branch : '')}
-                        className={
-                          'task ' +
-                          (item === t ? 'active' : '') +
-                          (highlighted === item.id ? ' highlight' : '')
+                        aria-expanded={!hidden}
+                        title={project.discussion ? '自由讨论' : project.path}
+                        className="grow"
+                        onClick={() =>
+                          collapse(
+                            hidden
+                              ? collapsed.filter((x) => x !== project.id)
+                              : [...collapsed, project.id],
+                          )
                         }
-                        key={item.id}
-                        onMouseDown={(e) => {
-                          if (searching) e.preventDefault()
-                        }}
-                        onClick={() => choose(item.id)}
                       >
-                        <span className="row">
-                          <span className="grow ellipsis">{item.title}</span>
-                          {item.unread && (
-                            <span
-                              className="unread-dot"
-                              title="有新结果"
-                              aria-label="有新结果"
-                            />
-                          )}
-                        </span>
-                        <small className="row">
-                          <TaskLogo
-                            task={item}
-                            detail={project.discussion ? 'model' : 'branch'}
-                          />
-                          {states.get(item)?.text && (
-                            <span className={'task-indicator ' + states.get(item)!.tone}>
-                              {states.get(item)!.text}
-                            </span>
-                          )}
-                        </small>
+                        {hidden ? <ChevronRight /> : <ChevronDown />}
+                        {project.discussion ? <MessagesSquare /> : <FolderOpen />}
+                        {hints.has(project.id) ? (
+                          <span className="project-identity">
+                            <b className="ellipsis">{project.name}</b>
+                            <small className="ellipsis">{hints.get(project.id)}</small>
+                          </span>
+                        ) : (
+                          <b className="ellipsis">{project.name}</b>
+                        )}
+                        {hidden && (
+                          <span className="project-counts">
+                            {!!issues && (
+                              <small className="gold" title={issues + ' 个任务需要处理'}>
+                                <CircleAlert />
+                                {issues}
+                              </small>
+                            )}
+                            {!!active && (
+                              <small className="working-label" title={active + ' 个任务进行中'}>
+                                <Loader />
+                                {active}
+                              </small>
+                            )}
+                            {unread && <span className="unread-dot" aria-label="有新结果" />}
+                          </span>
+                        )}
                       </button>
-                    ))}
-                </section>
-              )
-            })}
+                      <button
+                        title={'在 ' + projectLabel(project, hints) + ' 中新建任务'}
+                        onClick={() =>
+                          project.discussion ? newChat(true) : create(project.id)
+                        }
+                      >
+                        <Plus />
+                      </button>
+                    </div>
+                    {(!hidden || q || filter !== '全部') &&
+                      items.map((item) => (
+                        <button
+                          id={'task-' + item.id}
+                          aria-current={item === t ? 'true' : undefined}
+                          title={item.title + (item.branch ? ' · ' + item.branch : '')}
+                          className={
+                            'task ' +
+                            (item === t ? 'active' : '') +
+                            (highlighted === item.id ? ' highlight' : '')
+                          }
+                          key={item.id}
+                          onMouseDown={(e) => {
+                            if (searching) e.preventDefault()
+                          }}
+                          onClick={() => choose(item.id)}
+                        >
+                          <span className="row">
+                            <span className="grow ellipsis">{item.title}</span>
+                            {item.unread && (
+                              <span
+                                className="unread-dot"
+                                title="有新结果"
+                                aria-label="有新结果"
+                              />
+                            )}
+                          </span>
+                          <small className="row">
+                            <TaskLogo
+                              task={item}
+                              detail={project.discussion ? 'model' : 'branch'}
+                            />
+                            {states.get(item)?.text && (
+                              <span className={'task-indicator ' + states.get(item)!.tone}>
+                                {states.get(item)!.text}
+                              </span>
+                            )}
+                          </small>
+                        </button>
+                      ))}
+                  </section>
+                )
+              })}
             {!!archived && (
               <button
                 className={'archive-toggle row ' + (filter === '已归档' ? 'active' : '')}

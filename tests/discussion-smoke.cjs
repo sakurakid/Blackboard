@@ -77,6 +77,9 @@ console.log(JSON.stringify({type:'turn.completed'}))
       await p.locator('.side, .access-select, .branch-link, .foot .lucide-git-branch').count(),
       0,
     )
+    await p.keyboard.press('Control+Tab')
+    await focusBox()
+    assert.equal(await p.locator('.switch-backdrop').count(), 0)
     await p.getByTitle('添加附件', { exact: true }).click()
     assert.equal(await p.getByTitle('引用文本文件').count(), 0)
     await p.keyboard.press('Escape')
@@ -151,6 +154,8 @@ console.log(JSON.stringify({type:'turn.completed'}))
     await p.locator('.open-project').click()
     const create = p.locator('dialog[open]')
     await create.locator('input').first().fill('修改界面')
+    await p.keyboard.press('Control+Tab')
+    assert.equal(await create.locator('input').first().inputValue(), '修改界面')
     const select = create.locator('select').first()
     assert.deepEqual(await select.locator('option').allTextContents(), [
       '团队甲/客户端/frontend',
@@ -199,6 +204,167 @@ console.log(JSON.stringify({type:'turn.completed'}))
         .evaluateAll(
           (items) => items.length === 2 && items.every((el) => el.clientWidth >= 50),
         ),
+    )
+    // Two repositories share both the task and directory name. Preview is
+    // local and should not change the current task or read the other draft.
+    const preview = p.locator('.task-switcher')
+    const option = preview.locator('[aria-selected=true]')
+    const previous = current.tasks.find((x) => x.title === '修改界面' && x.pid !== selected)
+    const waitTask = async (id, text) => {
+      await p.locator('#task-' + id + '.active').waitFor()
+      await focusBox()
+      assert.equal(await box.inputValue(), text)
+      assert.equal((await snapshot()).current, id)
+    }
+    const hold = async () => {
+      await p.keyboard.down('Control')
+      await p.keyboard.press('Tab')
+      await preview.waitFor({ timeout: 2800 })
+    }
+    const release = async () => {
+      await p.keyboard.up('Control')
+      await preview.waitFor({ state: 'detached' })
+    }
+    await hold()
+    assert.match(await option.innerText(), /团队甲\/客户端\/frontend/)
+    const labels = await preview.locator('.switch-project').allTextContents()
+    assert.equal(labels.length, 5)
+    assert.equal(labels.at(-1), '团队乙/客户端/frontend')
+    const sizes = await preview.locator('.switch-row').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const r = node.getBoundingClientRect()
+        return [
+          r.height,
+          r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
+          node.scrollWidth <= node.clientWidth,
+        ]
+      }),
+    )
+    assert(sizes.every(([height, fits, width]) => height === sizes[0][0] && fits && width))
+    await shot('recent-switch')
+    await p.keyboard.press('Tab')
+    assert.match(await option.innerText(), /server/)
+    await p.keyboard.press('Shift+Tab')
+    assert.match(await option.innerText(), /团队甲/)
+    assert.deepEqual(await preview.locator('.switch-project').allTextContents(), labels)
+    assert.equal((await snapshot()).current, current.current)
+    await p.keyboard.press('Escape')
+    await release()
+    await waitTask(current.current, '团队乙的草稿')
+    await hold()
+    await p.evaluate(() => window.dispatchEvent(new Event('blur')))
+    await release()
+    await waitTask(current.current, '团队乙的草稿')
+    await p.evaluate(() => {
+      const el = document.activeElement
+      for (const key of ['k', 'Tab'])
+        el.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            bubbles: true,
+            cancelable: true,
+            key,
+            isComposing: true,
+            ctrlKey: true,
+          }),
+        )
+      el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Control' }))
+    })
+    await waitTask(current.current, '团队乙的草稿')
+    await p.keyboard.press('Control+k')
+    await p.locator('.recent-tasks .highlight').waitFor()
+    assert.equal(await p.locator('.task.highlight').getAttribute('id'), 'task-' + previous.id)
+    assert.equal(await search.getAttribute('aria-activedescendant'), 'task-' + previous.id)
+    await search.press('ArrowUp')
+    await p.locator('#task-' + current.current + '.highlight').waitFor()
+    assert(
+      await p.locator('.task.highlight').evaluate((el) => {
+        const bounds = el.closest('.tree').getBoundingClientRect()
+        const row = el.getBoundingClientRect()
+        return row.top >= bounds.top - 1 && row.bottom <= bounds.bottom + 1
+      }),
+    )
+    await search.press('ArrowDown')
+    assert.equal(await p.locator('.tree').evaluate((el) => el.scrollTop), 0)
+    await shot('recent-search')
+    await search.press('Enter')
+    await waitTask(previous.id, '保留修改界面')
+    await box.fill('刚输入，立刻切走')
+    await p.evaluate(() => {
+      window.shown = 0
+      window.switchObserver = new MutationObserver((entries) => {
+        for (const entry of entries)
+          for (const node of entry.addedNodes) {
+            if (node.classList?.contains('switch-backdrop')) window.shown++
+          }
+      })
+      window.switchObserver.observe(document.querySelector('.app'), { childList: true })
+    })
+    await p.keyboard.press('Control+Tab')
+    await waitTask(current.current, '团队乙的草稿')
+    await p.keyboard.press('Control+Tab')
+    await waitTask(previous.id, '刚输入，立刻切走')
+    assert.equal(
+      await p.evaluate(() => {
+        window.switchObserver.disconnect()
+        return window.shown
+      }),
+      0,
+      'Quick toggle flashed the switcher',
+    )
+    if (process.argv.includes('--timing')) {
+      // Start at the actual key release. A locator wait would include its
+      // polling interval and can make a quick switch look considerably slower.
+      const times = []
+      for (let i = 0; i < 10; i++) {
+        const id = i % 2 ? previous.id : current.current
+        const draft = i % 2 ? '刚输入，立刻切走' : '团队乙的草稿'
+        await p.evaluate(
+          ({ id, draft }) => {
+            window.readyMs = null
+            const start = (e) => {
+              if (e.key !== 'Control') return
+              window.removeEventListener('keyup', start, true)
+              const from = performance.now()
+              const check = () => {
+                if (
+                  document.getElementById('task-' + id)?.classList.contains('active') &&
+                  document.querySelector('.compose textarea:focus')?.value === draft
+                ) {
+                  window.readyMs = Math.round(performance.now() - from)
+                } else if (performance.now() - from < 10000) requestAnimationFrame(check)
+              }
+              requestAnimationFrame(check)
+            }
+            window.addEventListener('keyup', start, true)
+          },
+          { id, draft },
+        )
+        await p.keyboard.press('Control+Tab')
+        await p.waitForFunction(() => window.readyMs !== null)
+        times.push(await p.evaluate(() => window.readyMs))
+      }
+      console.log(
+        'Ctrl+Tab across Git projects, release to focused draft (ms)',
+        JSON.stringify(times),
+      )
+    }
+    await hold()
+    await p.keyboard.press('Tab')
+    const nextTitle = await option.locator('.grow').innerText()
+    assert.match(await option.innerText(), /server/)
+    await release()
+    await p.locator('.tab').getByText(nextTitle, { exact: true }).waitFor()
+    await focusBox()
+    const after = await snapshot()
+    assert.equal(
+      after.tasks.find((x) => x.id === after.current).pid,
+      after.projects.find((x) => x.name === 'server').id,
+    )
+    await p.keyboard.press('Control+k')
+    await p.locator('#task-' + previous.id + '.highlight').click()
+    await waitTask(previous.id, '刚输入，立刻切走')
+    console.log(
+      'Quick toggle, held navigation, cancellation, MRU, identity and immediate draft restore OK',
     )
     await jump('读书')
     assert.equal(await box.inputValue(), '保留读书草稿')
