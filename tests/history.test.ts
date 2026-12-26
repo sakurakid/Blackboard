@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
+import { savedRuns, restoreRuns } from '../src/renderer/refresh'
 import { desktopSnapshot } from '../src/main/history'
 import { Engine } from '../src/main/engine'
 import { hash } from '../src/main/workspace'
@@ -328,4 +329,116 @@ test('普通桌面快照不重复发送历史资料，按当前任务精确回�
   task.runs[0] = entry({ context: '替换后' })
   await assert.rejects(get(restarted), /已变化/)
   assert.equal(await get(restarted, t.id, task.runs[0].id), '替换后')
+})
+
+test('版本命中仅省去历史和自动日志，其他字段仍更新，恢复后与完整读取一致', (ctx) => {
+  const { e, t } = setup(ctx)
+  const first = entry({ answer: '操作流程'.repeat(12000) })
+  t.runs.push(first, entry())
+  e.sync(t)
+  e.save()
+  const initial = structuredClone(desktopSnapshot(e.snapshot()))
+  const known = savedRuns(initial)!
+  assert.equal(known.task, t.id)
+  assert.equal(known.runs[0].context, '')
+  assert(known.log.includes(first.answer))
+  t.draft = '保留我刚写的文字'
+  t.unread = '后台结果'
+  t.single = true
+  t.board = '按最新要求'
+  e.sync(t)
+  e.save()
+  const full = structuredClone(desktopSnapshot(e.snapshot()))
+  const packet = structuredClone(desktopSnapshot(e.snapshot(), known.revision))
+  assert(packet.reuseRuns)
+  assert.equal(packet.tasks[0].runs.length, 0)
+  assert.equal(packet.detail?.log, '')
+  assert.equal(packet.tasks[0].single, true)
+  assert.equal(packet.tasks[0].draft, t.draft)
+  assert.equal(packet.tasks[0].unread, t.unread)
+  assert(packet.detail?.context.includes(t.board))
+  assert(JSON.stringify(packet).length < JSON.stringify(full).length / 2)
+  const rebuilt = restoreRuns(packet, known)!
+  assert.deepEqual(rebuilt, full)
+  assert.equal(rebuilt.tasks[0].runs, known.runs)
+  assert.equal(packet.tasks[0].runs.length, 0)
+  assert.equal(t.runs[0].context, first.context)
+  assert.equal(savedRuns(packet), undefined)
+  assert.equal(restoreRuns(packet), undefined)
+  assert.equal(restoreRuns(packet, { ...known, task: randomUUID() }), undefined)
+  assert.equal(restoreRuns(packet, { ...known, revision: 'stale' }), undefined)
+  assert.equal(restoreRuns({ ...packet, tasks: [] }, known), undefined)
+  assert.equal(restoreRuns(full, known), full)
+})
+test('改写同一步、未保存结果、执行中和手改原始记录都不复用旧内容', (ctx) => {
+  const { e, t } = setup(ctx)
+  const r = entry()
+  t.runs.push(r)
+  e.sync(t)
+  e.save()
+  const known = savedRuns(desktopSnapshot(e.snapshot()))!
+  const fresh = () => {
+    const view = desktopSnapshot(e.snapshot(), known.revision)
+    assert.equal(view.reuseRuns, undefined)
+    assert.equal(view.tasks[0].runs[0].answer, r.answer)
+    return view
+  }
+  e.stops.set(t.id, () => {})
+  assert.equal(fresh().runRevision, undefined)
+  e.stops.delete(t.id)
+  const custom = '外部保留的手动记录'
+  fs.writeFileSync(path.join(e.board(t), 'thread-log.md'), custom)
+  const edited = fresh()
+  assert.equal(edited.detail?.log, custom)
+  assert.equal(edited.runRevision, undefined)
+  assert.equal(savedRuns(edited), undefined)
+  assert.equal(restoreRuns({ ...edited, reuseRuns: true }, known), undefined)
+  r.answer = '同长度新答'
+  e.record(t, r)
+  e.sync(t)
+  assert.equal(fresh().runRevision, undefined)
+  e.save()
+  const revised = fresh()
+  assert(revised.runRevision && revised.runRevision !== known.revision)
+  assert.equal(revised.detail?.log.includes(r.answer), true)
+  r.state = '执行中'
+  r.preview = '临时内容'
+  e.record(t, r)
+  e.sync(t)
+  e.save()
+  const frame = fresh()
+  assert.equal(frame.runRevision, undefined)
+  assert.equal(frame.tasks[0].runs[0].preview, r.preview)
+})
+test('旧任务确认值不能隐藏另一任务的同名回答、读取故障或空白页', (ctx) => {
+  const { e, t } = setup(ctx)
+  t.runs.push(entry())
+  e.sync(t)
+  e.save()
+  const old = savedRuns(desktopSnapshot(e.snapshot()))!
+  const other = e.newTask(t.pid, '任务二', '', '')
+  assert.equal(e.db.current, other.id)
+  const empty = desktopSnapshot(e.snapshot(), old.revision)
+  assert.equal(empty.reuseRuns, undefined)
+  assert.equal(savedRuns(empty), undefined)
+  other.runs.push({ ...t.runs[0] })
+  e.sync(other)
+  e.save()
+  const view = desktopSnapshot(e.snapshot(), old.revision)
+  assert.notEqual(view.runRevision, old.revision)
+  assert.equal(view.reuseRuns, undefined)
+  const matching = savedRuns(view)!
+  assert.equal(matching.task, other.id)
+  assert.equal(matching.runs[0].answer, old.runs[0].answer)
+  const oldDir = other.dir
+  other.dir = path.join(oldDir, '该目录不存在')
+  const error = desktopSnapshot(e.snapshot(), matching.revision)
+  assert.match(error.detail?.warning ?? '', /目录不存在/)
+  assert.equal(error.reuseRuns, undefined)
+  assert.equal(error.runRevision, undefined)
+  other.dir = oldDir
+  fs.writeFileSync(path.join(e.board(other), 'thread-log.md'), '手动更新')
+  const changed = desktopSnapshot(e.snapshot(), matching.revision)
+  assert.equal(changed.reuseRuns, undefined)
+  assert.equal(changed.detail?.log, '手动更新')
 })

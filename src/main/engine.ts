@@ -210,6 +210,7 @@ export class Engine {
     runs.forEach((r, i) => {
       r.answer = r.answer.slice(0, -pendingSuffix.length) + '（' + decisions[i] + '）'
     })
+    this.history.mark(t)
     atomic(file, thread(t))
   }
   private resolveProposal(t: Task, decision: string) {
@@ -384,6 +385,7 @@ export class Engine {
       const notes = fs.readFileSync(path.join(this.board(t), 'issue.md'), 'utf8')
       const stored = fs.readFileSync(path.join(this.board(t), 'thread-log.md'), 'utf8')
       const { log, tail, comparison } = threadView(t, stored, d.log, excluding)
+      if (d.log !== log) d.customLog = true
       d.log = log
       if (comparison) d.comparison = comparison
       if (notes !== t.board) {
@@ -525,6 +527,8 @@ export class Engine {
       ),
       detail,
     }
+    if (t && !live && detail && !detail.warning && !detail.customLog)
+      snapshot.runRevision = this.history.savedRuns(t)
     if (this.draftError && snapshot.detail)
       snapshot.detail = { ...snapshot.detail, warning: '草稿未保存，请检查磁盘空间或目录权限' }
     snapshot.refreshing = this.accounts?.refreshing

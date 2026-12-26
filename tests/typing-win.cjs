@@ -129,6 +129,10 @@ async function run() {
       await profile('draft ' + turn)
     }
     if (probe) return
+    if (process.argv.includes('--refresh')) {
+      await wait(250)
+      await require('./refresh-win.cjs').measureRefresh(p, 60)
+    }
     await wait(3000)
     await profile('after idle')
     if (rendering) {

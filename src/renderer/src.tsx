@@ -6,7 +6,7 @@ import { rememberTask, recentTasks } from './recent'
 import { TaskSwitcher, hasPendingNote } from './task-switcher'
 import { taskIndicator } from './task-indicator'
 import { useReadingPosition } from './reading-position'
-import { applyPreview, RefreshQueue } from './refresh'
+import { applyPreview, RefreshQueue, restoreRuns, savedRuns, type SavedRuns } from './refresh'
 import { Mark, Starters, Welcome } from './start'
 import { Diff, FileLabel, ChangeList, OlderNotes } from './review'
 import { ReviewNotes } from './review-notes'
@@ -240,6 +240,7 @@ function App() {
     stream = useRef<HTMLDivElement>(null)
   const currentId = useRef(''),
     pending = useRef<Command | null>(null)
+  const acceptedRuns = useRef<SavedRuns | undefined>(undefined)
   const [updates] = useState(() => new RefreshQueue(() => act({ action: 'get' })))
   const editRevision = useRef(0)
   const act: Act = async (c) => {
@@ -259,9 +260,16 @@ function App() {
       }
     }
     try {
-      const snapshot = await window.desk.invoke(c)
-      if (!snapshot) return
+      const prior = acceptedRuns.current
+      const received = await window.desk.invoke(prior ? { ...c, knownRuns: prior.revision } : c)
+      if (!received) return
       if (!lock && !current(currentId.current)) {
+        updates.request()
+        return
+      }
+      const snapshot = restoreRuns(received, prior)
+      if (!snapshot) {
+        acceptedRuns.current = undefined
         updates.request()
         return
       }
@@ -273,6 +281,7 @@ function App() {
         return
       }
       if (lock) setError('')
+      acceptedRuns.current = savedRuns(snapshot)
       setDB(snapshot)
       if (currentId.current !== snapshot.current) {
         remember()

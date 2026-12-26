@@ -275,16 +275,23 @@ export type Detail = {
   integrated?: Change[]
   changes: Change[]
   log: string
+  customLog?: true
   context: string
   version: string
   warning: string
   dirty: boolean
 }
-export type Snapshot = State & { detail?: Detail; refreshing?: boolean }
+export type Snapshot = State & {
+  detail?: Detail
+  refreshing?: boolean
+  runRevision?: string
+  reuseRuns?: true
+}
 export type OutputResult =
   | { kind: 'opened' | 'revealed' }
   | { kind: 'text' | 'image'; name: string; content: string; relative?: string }
 export type Command = {
+  knownRuns?: string
   recipients?: Provider[]
   directKey?: string
   step?: string

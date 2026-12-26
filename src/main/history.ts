@@ -5,12 +5,18 @@ import { atomic, hash } from './workspace'
 
 // Historical contexts include repeated thread logs, references and diffs.
 // Keep those exact bytes on the worker until the user inspects one step.
-export function desktopSnapshot(value: Snapshot): Snapshot {
+export function desktopSnapshot(value: Snapshot, knownRuns?: string): Snapshot {
+  const reuse =
+    !!value.runRevision &&
+    value.runRevision === knownRuns &&
+    !!value.detail &&
+    !value.detail.customLog
   return {
     ...value,
+    ...(reuse ? { reuseRuns: true as const, detail: { ...value.detail!, log: '' } } : {}),
     tasks: value.tasks.map((t) =>
       t.id === value.current && t.runs.length
-        ? { ...t, runs: t.runs.map((run) => ({ ...run, context: '' })) }
+        ? { ...t, runs: reuse ? [] : t.runs.map((run) => ({ ...run, context: '' })) }
         : t,
     ),
   }
@@ -133,6 +139,16 @@ export class History {
 
   loaded(t: Task) {
     return !Object.getOwnPropertyDescriptor(t, 'runs')?.get
+  }
+
+  // Reuse only an immutable, successfully saved revision. Never wake a lazy
+  // task or reuse the last saved answer while a newer one is being written.
+  savedRuns(t: Task) {
+    const ref = this.index.get(t)
+    if (!ref?.digest || this.dirty.has(t) || !this.loaded(t) || ref.runs !== t.runs.length)
+      return
+    if (t.runs.some((r) => r.state === '执行中' || r.preview)) return
+    return ref.digest
   }
 
   mark(t: Task) {

@@ -1,5 +1,35 @@
 import { turnRoot, type PreviewFrame, type Snapshot } from '../shared'
 
+export type SavedRuns = {
+  task: string
+  revision: string
+  log: string
+  runs: Snapshot['tasks'][number]['runs']
+}
+
+export function savedRuns(db: Snapshot): SavedRuns | undefined {
+  const revision = db.runRevision
+  if (!revision || !db.detail || db.detail.customLog) return
+  const task = db.tasks.find((t) => t.id === db.current)
+  if (task?.runs.length) return { task: task.id, revision, log: db.detail.log, runs: task.runs }
+}
+
+// Restore only from the exact array this request offered. Other responses
+// may have arrived in between. A mismatch requires a full read, never a
+// replay of the action nor an empty conversation.
+export function restoreRuns(db: Snapshot, prior?: SavedRuns): Snapshot | undefined {
+  if (!db.reuseRuns) return db
+  if (!prior || prior.task !== db.current || prior.revision !== db.runRevision) return
+  const t = db.tasks.find((row) => row.id === db.current)
+  if (!t || t.runs.length || !db.detail || db.detail.customLog || db.detail.log) return
+  const { reuseRuns, ...snapshot } = db
+  return {
+    ...snapshot,
+    detail: { ...db.detail, log: prior.log },
+    tasks: snapshot.tasks.map((row) => (row === t ? { ...row, runs: prior.runs } : row)),
+  }
+}
+
 // A full snapshot must already have supplied the first preview. A late packet
 // cannot recreate a finished step, replace a tool action or cross a retry.
 export function applyPreview(db: Snapshot | undefined, frame: PreviewFrame) {
