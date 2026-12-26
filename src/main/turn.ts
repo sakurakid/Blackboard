@@ -1,7 +1,8 @@
 import { sender } from '../partner'
 import { directJobs, directKey, matchesComparison } from '../direct'
 import { preserveWriters, reviewOptions } from '../reviewers'
-import type { Detail, Direct, Model } from '../shared'
+import { checkWriter, reviewHandoff, reviewInput, validatePair } from './pair'
+import type { Detail, Direct, Model, TestResult } from '../shared'
 import { stepIsReadOnly } from '../intent'
 import { turnMessage, turnModel, turnScope } from '../turn-options'
 import path from 'node:path'
@@ -92,7 +93,8 @@ export function checkDirect(
   if (target.kind === 'synthesis' && !matchesComparison(target, detail?.comparison))
     throw Error('综合来源或接收者已变化，请重新选择')
   if (
-    !['review', 'compare', 'synthesis'].includes(target.kind) ||
+    !['review', 'compare', 'synthesis', 'pair'].includes(target.kind) ||
+    (target.kind === 'pair' && recipients.length !== 2) ||
     new Set(recipients).size !== recipients.length ||
     recipients.some((p) => !providers.includes(p)) ||
     (target.kind === 'review'
@@ -105,6 +107,7 @@ export function checkDirect(
     !reviewOptions(t, detail, recipients, (p) => engine.catalog(p)).choices.length
   )
     throw Error('该模型参与了当前改动的写入，请选择其他模型复核')
+  if (target.kind === 'pair') validatePair(engine, t, target)
   for (const p of recipients) {
     if (completed.includes(p)) continue
     const { error, tool } = selection(engine, t, p)
@@ -119,7 +122,7 @@ export function prepareTurn(
   engine: Engine,
   t: Task,
   detail: Detail,
-  publish: (notice?: '有改动，测试未运行') => boolean,
+  publish: (notice?: '有改动，测试未运行' | '待复核') => boolean,
   retry?: string,
   route?: { provider: Provider; step: string },
 ) {
@@ -153,6 +156,17 @@ export function prepareTurn(
     direct,
     retry ? !!previous[0]?.native : undefined,
   )
+  const pair = direct?.kind === 'pair' ? direct : undefined
+  if (pair && !writing) throw Error('当前要求为只读，请取消分工或核对写入权限')
+  const handoff = pair ? reviewHandoff(engine, t, detail, pair) : undefined
+  const reviewRetry = pair && previous.find((r) => r.dispatch?.index === 1)
+  let review = reviewRetry
+    ? {
+        context: reviewRetry.context,
+        version: reviewRetry.reviewedVersion,
+        key: reviewRetry.retryContext,
+      }
+    : undefined
   const mode = writing ? '修改' : readable ? '审阅' : '讨论'
   const instructions = writing ? workInstructions : readable ? reviewInstructions : readInstructions
   const workspace = writing ? new NativeWork(engine, t) : undefined
@@ -210,21 +224,28 @@ export function prepareTurn(
   root.planning = !single
   root.solo = single
   if (retry) {
+    const key = reviewRetry?.retryContext ?? previous[0]?.retryContext
+    const inputs = reviewRetry?.retryContext
+      ? reviewInput(t, detail, previous[0], reviewRetry.context)
+      : base
     if (
       (!plan?.planner?.id && !plan?.direct) ||
       single ||
       writing !== !!previous[0].native ||
       attachmentKey !== previous[0].attachmentKey ||
       !previous.some((r) => r.state === '失败' || r.state === '已中断') ||
-      (previous[0].retryContext
-        ? previous[0].retryContext !==
-          (previous[0].retryContext.startsWith('tree:')
-            ? workspace?.retryKey(base)
-            : hash(base))
+      (key
+        ? key !== (key.startsWith('tree:') ? workspace?.retryKey(inputs) : hash(inputs))
         : previous[0].context !== [base, request].join('\n\n'))
     )
       throw Error('权限、附件或工作目录的上下文已变化，请核对后重新发送')
     if (route && direct) throw Error('指定接收者的步骤不能改派')
+    if (
+      reviewRetry &&
+      (!reviewRetry.reviewedVersion || reviewRetry.reviewedVersion !== detail.version)
+    )
+      throw Error('成果版本已变化，请重新选择审阅')
+    if (reviewRetry && pair) checkWriter(engine, t, previous[0], pair.providers[1])
     if (route) {
       const target = previous.find((r) => r.id === route.step)
       if (
@@ -371,12 +392,13 @@ export function prepareTurn(
               : undefined
             : workspace.open(
                 r,
-                independent || !!r.recovery,
+                !!pair || independent || !!r.recovery,
                 deps.map((d) => d.id),
               )
       const watch = new Set<string>()
       if (project?.git && project.base) watch.add(project.path)
       if (dir && r.mode === '审阅') watch.add(dir)
+      if (pair && r.mode === '审阅') watch.add(t.dir)
       const stamp = () => [...watch].map(gitStamp).join(':')
       const before = stamp()
       active.set(
@@ -469,31 +491,40 @@ export function prepareTurn(
       )
         continue
       const deps = predecessors(jobs, job)
-      const replies = deps.map((s) => {
-        const prior = runs.get(s.id)!
-        return '前序回复 · ' + names[s.provider] + '\n' + prior.prompt + '\n' + prior.answer
-      })
+      const replies = pair
+        ? []
+        : deps.map((s) => {
+            const prior = runs.get(s.id)!
+            return '前序回复 · ' + names[s.provider] + '\n' + prior.prompt + '\n' + prior.answer
+          })
       const files = deps.flatMap((s) => runs.get(s.id)?.files || [])
       const retried = saved.get(job.id)
       const recovery = relays.get(job.id) || retried?.recovery
-      const context = [
-        base,
-        request,
-        ...replies,
-        retried?.conflicts?.length
-          ? '上次并行改动有冲突。请在先完成的版本上接着处理，保留前序成果。'
-          : '',
-        retried && retried.provider !== job.provider
-          ? '用户已将本步改派给你，请接着完成原步骤。'
-          : '',
-        files.length && !job.advice && !job.consult?.length
-          ? '前序改动已在当前工作树，请直接读取最新文件：' + [...new Set(files)].join('、')
-          : '',
-      ]
-        .filter(Boolean)
-        .join('\n\n')
+      if (pair && index === 1 && !review) continue
+      const context =
+        (pair && index === 1 ? review?.context : undefined) ??
+        [
+          base,
+          request,
+          ...replies,
+          retried?.conflicts?.length
+            ? '上次并行改动有冲突。请在先完成的版本上接着处理，保留前序成果。'
+            : '',
+          retried && retried.provider !== job.provider
+            ? '用户已将本步改派给你，请接着完成原步骤。'
+            : '',
+          files.length && !job.advice && !job.consult?.length
+            ? '前序改动已在当前工作树，请直接读取最新文件：' + [...new Set(files)].join('、')
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n')
       const r = create(job.provider, job.instruction, context)
       if (partner) r.solo = single
+      if (pair && index === 1) {
+        r.reviewedVersion = review?.version
+        r.retryContext = review?.key
+      }
       if (recovery) r.recovery = recovery
       if (job.advice || job.consult?.length) r.mode = '讨论'
       else if (job.readonly && readable) r.mode = '审阅'
@@ -592,14 +623,83 @@ export function prepareTurn(
     syncDispatch()
     return true
   }
+  function launchSaved() {
+    const wave = ready.splice(0)
+    if (
+      !engine.saveIssue &&
+      wave.every(({ run }) => engine.recordProgress(t, run)) &&
+      publish()
+    ) {
+      for (const { launch } of wave) launch()
+      return true
+    }
+    // The planner or a sibling may already have done real work. Keep those
+    // results. Saving later never implicitly runs the rejected follow-up.
+    failed = blocked = true
+    for (const { run } of wave) {
+      run.state = '失败'
+      run.finishedAt = Date.now()
+      run.error = '本地记录保存失败，这一步未发送'
+      engine.recordProgress(t, run)
+    }
+    event('已暂停后续步骤，请先保存记录再重试')
+    return false
+  }
+
+  function skipReview(writer: Run, reason: string) {
+    engine.stops.delete(t.id)
+    writer.reviewGap = redact(reason).slice(0, 180)
+    event('未复核 · ' + writer.reviewGap)
+    engine.recordProgress(t, writer)
+    publish('待复核')
+  }
+  function startReview(writer: Run, d: Detail, test?: TestResult) {
+    if (!pair || !handoff || !workspace) throw Error('未指定复核')
+    try {
+      if (
+        test &&
+        (test.state === '已停止' || test.state === '已中断' || test.state === '测试中')
+      )
+        throw Error('测试未完成，请先核对执行结果')
+      if (
+        d.warning ||
+        d.changes.some((c) => c.kind === '?') ||
+        (test && (test.state === '已过期' || test.version !== d.version))
+      )
+        throw Error('改动版本或测试已变化，请核对文件')
+      workspace.verify()
+      checkDirect(engine, t, pair, d, [writer.provider])
+      if (engine.saveIssue) throw Error('请先保存本地记录')
+      const context = handoff(writer, d, test)
+      review = {
+        version: d.version,
+        context,
+        key: workspace.retryKey(reviewInput(t, d, writer, context)),
+      }
+    } catch (e) {
+      return skipReview(writer, (e as Error).message)
+    }
+    engine.stops.set(t.id, cancel)
+    launchReady()
+    if (!ready.length) return skipReview(writer, '复核尚未发送，请查看执行结果')
+    if (!launchSaved()) {
+      engine.stops.delete(t.id)
+      publish('待复核')
+    }
+  }
   function finish(r: Run, job?: Job) {
     r.planning = false
     let delegated = false
     let recovering = false
     try {
-      workspace?.finish(r, job?.id || root.id, job ? predecessors(jobs, job).map((s) => s.id) : [])
+      workspace?.finish(
+        r,
+        job?.id || root.id,
+        job ? predecessors(jobs, job).map((s) => s.id) : [],
+      )
+      if (pair && r.mode === '审阅') workspace?.verify()
       if (r.state === '已完成' && !stopped) {
-        const plan = !direct && readPlan(r.answer)
+        const plan = (!direct || pair) && readPlan(r.answer)
         const asked = !direct && job && readInquiry(r.answer, job)
         if (job?.consult?.length && !asked) throw Error('未完成约定的咨询，请重试')
         if (job && asked) consult(r, job, asked)
@@ -613,7 +713,8 @@ export function prepareTurn(
           jobs = plan
           delegated = true
         }
-        if (!failed && !delegated && !active.size && jobs.length === runs.size) workspace?.flush()
+        if (!failed && !delegated && !active.size && (pair || jobs.length === runs.size))
+          workspace?.flush()
       }
     } catch (e) {
       r.state = '失败'
@@ -637,39 +738,21 @@ export function prepareTurn(
       t.runs.pop()
       event(names[leader] + ' 已安排 ' + jobs.length + ' 项工作')
     } else event(sender(r) + ' · ' + r.state + (r.error ? ' · ' + r.error.slice(0, 100) : ''))
-    if (jobs.length && !stopped && !blocked) launchReady()
-    if (ready.length) {
-      const wave = ready.splice(0)
-      if (
-        !engine.saveIssue &&
-        wave.every(({ run }) => engine.recordProgress(t, run)) &&
-        publish()
-      ) {
-        for (const { launch } of wave) launch()
-        return
-      }
-      // The planner or a sibling may already have done real work. Keep those
-      // results. Saving later never implicitly runs the rejected follow-up.
-      failed = blocked = true
-      for (const { run } of wave) {
-        run.state = '失败'
-        run.finishedAt = Date.now()
-        run.error = '本地记录保存失败，这一步未发送'
-        engine.recordProgress(t, run)
-      }
-      event('已暂停后续步骤，请先保存记录再重试')
-    }
+    const checking = !!pair && r.mode === '审阅'
+    if (!pair && jobs.length && !stopped && !blocked) launchReady()
+    if (ready.length && launchSaved()) return
     if (!active.size) {
       engine.stops.delete(t.id)
-      if (!retry && (failed || stopped) && !t.draft && !t.attachments?.length) {
+      if (!retry && !checking && (failed || stopped) && !t.draft && !t.attachments?.length) {
         if (direct) t.direct = direct
         t.draft = message
         t.attachments = attachments.slice()
         t.single = single
       }
       for (const p of used) choices.get(p)?.afterUse?.()
+      used.clear()
     }
-    if (!active.size && writing) {
+    if (!active.size && writing && !checking) {
       if (
         workspace &&
         [root, ...runs.values()].some((step) => !step.isolated && step.files?.length)
@@ -687,29 +770,45 @@ export function prepareTurn(
     if (
       !active.size &&
       writing &&
+      !checking &&
       !stopped &&
       !failed &&
-      [root, ...runs.values()].some((item) => item.files?.length && !item.isolated)
+      (pair || [root, ...runs.values()].some((item) => item.files?.length && !item.isolated))
     ) {
       try {
         const d = engine.detail(t)
+        if (pair && !r.files?.length) return skipReview(r, '本轮没有可核对的文件改动')
         if (d.testPlan && !d.warning && d.changes.every((x) => x.kind !== '?')) {
-          engine.startTests(t, d.version, false, publish)
+          engine.startTests(
+            t,
+            d.version,
+            false,
+            publish,
+            pair
+              ? (result, after) => {
+                  startReview(r, after, result)
+                  return true
+                }
+              : undefined,
+          )
           return
         }
+        if (pair) return startReview(r, d)
         if (d.warning || d.changes.some((x) => x.kind === '?')) {
           event('未自动运行测试 · 请核对工作目录')
           publish('有改动，测试未运行')
           return
         }
       } catch (e) {
+        if (pair)
+          return skipReview(r, '未能启动测试 · ' + redact((e as Error).message).slice(0, 180))
         event('未能启动测试 · ' + redact((e as Error).message).slice(0, 180))
         publish('有改动，测试未运行')
         return
       }
     }
     publish()
-    if (!active.size && (stopped || failed) && jobs.length) {
+    if (!active.size && !checking && (stopped || failed) && jobs.length) {
       const first = t.runs.find((x) => x.dispatch?.id === group)
       const current = engine.detail(t, group)
       if (first && !current.warning) {

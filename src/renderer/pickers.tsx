@@ -69,6 +69,7 @@ export function Floating({
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const panel = ref.current!
+    const context = anchor.matches('.context-size')
     const update = () => {
       if (!anchor.isConnected) {
         close()
@@ -81,23 +82,25 @@ export function Floating({
         return
       }
       const up = r.top >= innerHeight - r.bottom
-      panel.style.maxHeight = (up ? r.top - 18 : innerHeight - r.bottom - 18) + 'px'
-      panel.style.left =
-        Math.max(
-          10,
-          Math.min(
-            innerWidth - panel.offsetWidth - 10,
-            anchor.matches('main header button, .quota-entry')
-              ? r.right - panel.offsetWidth
-              : r.left,
-          ),
-        ) + 'px'
-      panel.style.top = (up ? r.top - panel.offsetHeight - 8 : r.bottom + 8) + 'px'
+      const space = (up ? r.top : innerHeight - r.bottom) - 18
+      // A fresh task puts the input in the middle. Give a context preview the
+      // full window height there, keeping the trigger reachable when possible.
+      panel.style.maxHeight = (context ? innerHeight - 20 : space) + 'px'
+      const width = panel.offsetWidth
+      const height = panel.offsetHeight
+      let left = anchor.matches('main header button, .quota-entry') ? r.right - width : r.left
+      let top = up ? r.top - height - 8 : r.bottom + 8
+      if (context) {
+        top = Math.max(10, Math.min(innerHeight - height - 10, top))
+        if (innerWidth - r.right >= width + 18) left = r.right + 8
+        else if (r.left >= width + 18) left = r.left - width - 8
+      }
+      panel.style.left = Math.max(10, Math.min(innerWidth - width - 10, left)) + 'px'
+      panel.style.top = top + 'px'
     }
     const observer = new ResizeObserver(update)
     observer.observe(panel)
     update()
-    const context = anchor.matches('.context-size')
     if (context && anchor.matches(':focus-visible'))
       panel
         .querySelector<HTMLElement>('input:not(:disabled), summary')

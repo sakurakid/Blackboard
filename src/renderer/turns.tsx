@@ -217,6 +217,11 @@ function Answer({
       <div className="by row">
         <Logo p={run.provider} />
         <b>{sender(run)}</b>
+        {run.dispatch?.direct?.kind === 'pair' && (
+          <span className="role pair-role">
+            {run.dispatch.index === 1 ? '只读复核' : '执行'}
+          </span>
+        )}
         {run.files?.length && (!run.native || grouped) ? (
           <span title={run.files.join('、')} className="role ellipsis">
             {run.native
@@ -371,15 +376,17 @@ function Turn({ runs, show }: { runs: Run[]; show: (id: string) => void }) {
                 <Logo key={p} p={p} />
               ))}
             </span>
-            {consultation.length && !grouped
-              ? '查看模型间的问答'
-              : active || failure
-                ? collapsed.length + ' 项已完成'
-                : finished.some((r) => r.recovery && !r.isolated)
-                  ? '已接力解决冲突'
-                  : finished.some((r) => r.mergedFiles?.length && !r.isolated)
-                    ? '已自动合并'
-                    : '查看中间步骤'}
+            {dispatch?.direct?.kind === 'pair'
+              ? '查看 ' + sender(first) + ' 的执行记录'
+              : consultation.length && !grouped
+                ? '查看模型间的问答'
+                : active || failure
+                  ? collapsed.length + ' 项已完成'
+                  : finished.some((r) => r.recovery && !r.isolated)
+                    ? '已接力解决冲突'
+                    : finished.some((r) => r.mergedFiles?.length && !r.isolated)
+                      ? '已自动合并'
+                      : '查看中间步骤'}
             <ChevronDown />
           </summary>
           {collapsed.map((r) => (
@@ -400,6 +407,9 @@ function Turn({ runs, show }: { runs: Run[]; show: (id: string) => void }) {
         <small>已放弃，未写入</small>
       )}
       {active && <Working runs={runs} />}
+      {first.reviewGap && (
+        <small className="turn-note review-wait">待复核 · {first.reviewGap}</small>
+      )}
       {native && !active && isolated && (
         <button className="row unmerged" onClick={() => window.desk.openRun(isolated.id)}>
           查看未合入任务分支的改动 <ExternalLink />

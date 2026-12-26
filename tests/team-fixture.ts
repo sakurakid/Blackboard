@@ -43,19 +43,22 @@ const provider = name === 'agy' ? 'google' : name
 const queue = JSON.parse(fs.readFileSync(path.join(__dirname,'replies.json'), 'utf8'))[provider] || []
 const raw = fs.readFileSync(0, 'utf8')
 const prompt = provider === 'google' ? JSON.parse(raw).message.content : raw
-let i = 0, dest
-for (;;) {
-  dest = path.join(__dirname,provider+'-'+i+'.txt')
-  try { fs.writeFileSync(dest, prompt, {flag:'wx'}); break }
-  catch (e) { if (e.code !== 'EEXIST') throw e; i++ }
-}
-if (!queue[i]) throw Error('unexpected CLI invocation')
-const {answer, gate, fail, partial, write, remove} = queue[i]
 const disk = {cwd: process.cwd(), args: process.argv.slice(2), files: {}}
 for(const f of ['rotation.ts','src/value.js','src/fee.js','value.js','api.js','fast.js','split.js']){
  if(fs.existsSync(f))disk.files[f]=fs.readFileSync(f,'utf8')
 }
-fs.writeFileSync(dest+'.json', JSON.stringify(disk))
+// Reserve a unique invocation with the snapshot, then publish the prompt
+// atomically. Both calls() and called() see it only when both files are ready.
+let i = 0, dest
+for (;;) {
+  dest = path.join(__dirname,provider+'-'+i+'.txt')
+  try { fs.writeFileSync(dest+'.json', JSON.stringify(disk), {flag:'wx'}); break }
+  catch (e) { if (e.code !== 'EEXIST') throw e; i++ }
+}
+fs.writeFileSync(dest+'.pending', prompt)
+fs.renameSync(dest+'.pending',dest)
+if (!queue[i]) throw Error('unexpected CLI invocation')
+const {answer, gate, fail, partial, write, remove} = queue[i]
 if (partial) {
   console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'thinking_delta',thinking:'not for display'}}}))
   console.log(JSON.stringify(provider==='claude'

@@ -55,7 +55,29 @@ export function reviewRevision(t: Task, d?: Detail) {
   return d.version + '/' + (t.commit || '')
 }
 
+const inspect =
+  '独立审阅当前改动。以用户要求和实际文件为准，找出不满足要求的反例，列出证据与位置。区分必须修复的问题和可选建议。原始材料不全、指代不明、仅有路径或摘要时说明未能检查的范围，不猜测，不把自述当作实测。'
+
 export function directJobs(target: Direct) {
+  if (target.kind === 'pair') {
+    const [actor, reviewer] = target.providers
+    return [
+      {
+        id: 'execute',
+        provider: actor,
+        instruction: '按用户原始请求执行，留下可核对的项目文件。',
+        after: [],
+        readonly: false,
+      },
+      {
+        id: 'review',
+        provider: reviewer,
+        instruction: inspect,
+        after: ['execute'],
+        readonly: true,
+      },
+    ]
+  }
   return target.providers.map((provider) => ({
     id: 'direct_' + provider,
     provider,
@@ -63,7 +85,7 @@ export function directJobs(target: Direct) {
     readonly: true,
     instruction:
       target.kind === 'review'
-        ? '独立审阅当前改动。以用户要求和实际文件为准，找出不满足要求的反例，列出证据与位置。区分必须修复的问题和可选建议。原始材料不全、指代不明、仅有路径或摘要时说明未能检查的范围，不猜测，不把自述当作实测。'
+        ? inspect
         : target.kind === 'synthesis'
           ? '按用户原始请求综合上轮各家的回答，区分共同结论和分歧。只依据可见资料，注明依据不足之处。'
           : '独立回答用户原始请求，给出结论、理由和不确定之处。不代其他模型回答。',

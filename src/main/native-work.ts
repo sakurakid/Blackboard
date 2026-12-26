@@ -84,7 +84,7 @@ export class NativeWork {
     const t = this.task
     guard(t.commit ? { ...t, head: t.commit, commit: undefined } : t)
   }
-  private verify() {
+  verify() {
     this.guard()
     if (snapshot(this.engine.root, this.task.dir) !== this.expected)
       throw Error('工作目录在执行期间有其他改动，已停止汇入')
@@ -151,7 +151,12 @@ export class NativeWork {
     this.verify()
     // Reviewers normally read the task checkout directly. A separate snapshot
     // is only needed if unmerged dependencies coexist with unrelated writers.
-    if (r.mode !== '修改' && independent && !deps.some((id) => this.pending.has(id))) {
+    if (
+      r.mode !== '修改' &&
+      independent &&
+      r.dispatch?.direct?.kind !== 'pair' &&
+      !deps.some((id) => this.pending.has(id))
+    ) {
       return t.dir
     }
     if (!independent && !r.recovery) {
@@ -210,6 +215,7 @@ export class NativeWork {
       if (snapshot(this.engine.root, dir) !== after)
         throw Error('独立工作树有新的改动，已保留在 ' + dir)
       git(t.dir, 'worktree', 'remove', '--force', dir)
+      if (!names.length && r.dispatch?.direct?.kind === 'pair') r.isolated = false
     }
     if (names.length && r.mode !== '修改') {
       if (!isolated) this.readOnlyChanged = true

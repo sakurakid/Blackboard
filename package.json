@@ -1,7 +1,7 @@
 {
  "name": "blackboard",
  "productName": "Blackboard",
- "version": "0.7.22",
+ "version": "0.7.23",
  "private": true,
  "main": "out/main/index.js",
  "scripts": {
@@ -9,6 +9,7 @@
   "build": "tsc --noEmit && electron-vite build",
   "start": "electron .",
   "test": "tsx --require ./tests/test-setup.cjs --test tests/*.test.ts",
+  "test:timeout": "tsx --require ./tests/test-setup.cjs --test tests/pair-timeout.ts",
   "smoke": "node tests/windows-desktop.cjs smoke",
   "bench:history": "node --require tsx/cjs tests/history-performance.cjs",
   "bench:switch": "node --require tsx/cjs tests/switch-performance.cjs",

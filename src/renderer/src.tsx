@@ -29,7 +29,8 @@ import { ReviewNotes } from './review-notes'
 import { canWrite, restrictEdits } from '../intent'
 import { OutputLink } from './outputs'
 import { partnerProblem } from '../partner'
-import { PartnerBar, RecipientBar } from './recipients'
+import { turnScope } from '../turn-options'
+import { PairBar, PartnerBar, RecipientBar } from './recipients'
 import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
 import { Turns, PreviewImage, commitAnchor } from './turns'
 import { RunWindow } from './run-window'
@@ -502,16 +503,27 @@ function App() {
         ? '未找到反重力 CLI'
         : partnerProblem(partnerInfo, direct.model?.id || '')
       : ''
+  const assignment = direct?.kind === 'pair' && t ? turnScope(t, p, draft, direct) : undefined
+  const pairIssue = !assignment
+    ? ''
+    : options?.staleSource
+      ? '型号、账号或可用性已变化，请重新选择分工。'
+      : draft.trim() && !(assignment.writing || assignment.checkout)
+        ? '当前要求为只读。请明确要改动的内容，或取消分工。'
+        : ''
   const missingRecipient =
-    direct?.kind === 'partner'
-      ? !!db?.confirmPartner || !!partnerIssue
-      : !!options?.recipients?.missing.length || !!options?.staleSource
+    direct?.kind === 'pair'
+      ? !!pairIssue || !draft.trim()
+      : direct?.kind === 'partner'
+        ? !!db?.confirmPartner || !!partnerIssue
+        : !!options?.recipients?.missing.length || !!options?.staleSource
   const setRecipients = async (kind: Direct['kind'], recipients?: Provider[]) => {
     if (!options || !t || !recipients) return
     await act({
       action: 'direct',
       id: t.id,
       value: kind,
+      directKey: directKey(t.direct),
       recipients,
       version:
         kind === 'review'
@@ -525,6 +537,10 @@ function App() {
     reviewer ? setRecipients('review', [reviewer]) : setRecipients('compare', options?.compare)
   const pictures = useImages(offline ? undefined : t?.id, act, setError, running, {
     discussion: discussing,
+    assign:
+      !direct && options?.pairs.length
+        ? () => setRecipients('pair', options.pairs[0])
+        : undefined,
     compare: direct ? undefined : options?.compare,
     review: direct ? undefined : options?.review,
     reviewWait: options?.noReviewer ? options.attribution : undefined,
@@ -538,6 +554,17 @@ function App() {
       (item) => item.dispatch?.id === r.dispatch!.id && item.isolated && item.files?.length,
     )
   )
+  const pairResult = r?.dispatch?.direct?.kind === 'pair' && !running && !t?.commit
+  const staleReview = pairResult && !!r.reviewedVersion && r.reviewedVersion !== d?.version
+  const reviewNotice = !pairResult
+    ? ''
+    : staleReview
+      ? '文件已变化。上次复核对应旧版本，请重新核对当前改动。'
+      : r.dispatch?.index === 1 && r.state !== '已完成'
+        ? '复核未完成。提交只保存本地改动，不能代替复核。'
+        : r.reviewGap
+          ? '本轮未复核。' + r.reviewGap + '。'
+          : ''
   const passed = t?.test?.state === '通过'
   const result = mergeInfo(t)
   const integrated = result?.state === '已合并' ? result : undefined
@@ -1257,14 +1284,17 @@ function App() {
             {files.length} 个文件 {stats}
           </button>
           {openPage}
-          {!running && !direct && options?.review && (
-            <button
-              onClick={() => chooseDirect(options.review)}
-              title={options.attribution + ' · 请 ' + names[options.review] + ' 只读审阅改动'}
-            >
-              审阅
-            </button>
-          )}
+          {!running &&
+            !direct &&
+            options?.review &&
+            (!pairResult || staleReview || r?.reviewGap) && (
+              <button
+                onClick={() => chooseDirect(options.review)}
+                title={options.attribution + ' · 请 ' + names[options.review] + ' 只读审阅改动'}
+              >
+                审阅
+              </button>
+            )}
           {!running && options?.noReviewer && (
             <small
               className="review-wait"
@@ -1278,7 +1308,7 @@ function App() {
           {t.branch && !testButton && <small>未识别项目测试</small>}
           {t.branch && !needsTest && !running && (
             <button
-              className="primary"
+              className={pairResult || direct?.kind === 'pair' ? undefined : 'primary'}
               disabled={busy || files.some((x) => x.kind === '?')}
               onClick={() => {
                 commitVersion.current = d.version
@@ -1721,6 +1751,7 @@ function App() {
                   }
                 />
                 {!running &&
+                  !staleReview &&
                   direct?.kind !== 'partner' &&
                   r?.dispatch?.direct?.kind !== 'partner' &&
                   (r?.dispatch?.planner || r?.dispatch?.direct) &&
@@ -1734,6 +1765,7 @@ function App() {
                       busy={busy || !!db.saveIssue}
                     />
                   )}
+                {staleReview && <small className="turn-note review-wait">{reviewNotice}</small>}
                 {t.proposal && (
                   <div className="result">
                     <div className="row delivery">
@@ -1842,7 +1874,16 @@ function App() {
                 className={'box ' + (pictures.dragging ? 'dragging' : '')}
                 {...pictures.handlers}
               >
-                {direct?.kind === 'partner' ? (
+                {direct?.kind === 'pair' && options ? (
+                  <PairBar
+                    target={direct}
+                    pairs={options.pairs}
+                    issue={pairIssue}
+                    busy={busy}
+                    choose={(providers) => setRecipients('pair', providers)}
+                    cancel={() => action('direct', '')}
+                  />
+                ) : direct?.kind === 'partner' ? (
                   <PartnerBar
                     target={direct}
                     models={partnerInfo?.partner?.models || []}
@@ -1923,19 +1964,21 @@ function App() {
                       ? '先写下一条，完成后可发送…'
                       : t.proposal
                         ? '写入或放弃建议后可发送…'
-                        : direct?.kind === 'review'
-                          ? reviewPrompt
-                          : direct?.kind === 'synthesis'
-                            ? '希望怎样比较上轮回答？'
-                            : direct?.kind === 'partner'
-                              ? '写下问题，只问本轮选中的型号…'
-                              : direct
-                                ? '写下问题，每家独立回答…'
-                                : discussing
-                                  ? '说说你的想法，也可以粘贴截图…'
-                                  : t.runs.length
-                                    ? '继续提问，或说说要改什么…'
-                                    : '输入需求，粘贴图片，或直接点名模型…'
+                        : direct?.kind === 'pair'
+                          ? '写下要改什么，以及复核时要注意什么…'
+                          : direct?.kind === 'review'
+                            ? reviewPrompt
+                            : direct?.kind === 'synthesis'
+                              ? '希望怎样比较上轮回答？'
+                              : direct?.kind === 'partner'
+                                ? '写下问题，只问本轮选中的型号…'
+                                : direct
+                                  ? '写下问题，每家独立回答…'
+                                  : discussing
+                                    ? '说说你的想法，也可以粘贴截图…'
+                                    : t.runs.length
+                                      ? '继续提问，或说说要改什么…'
+                                      : '输入需求，粘贴图片，或直接点名模型…'
                   }
                   onChange={(e) => updateDraft(e.target.value)}
                   onKeyDown={(e) => {
@@ -2030,7 +2073,7 @@ function App() {
               <div className="foot row">
                 {direct ? (
                   <>
-                    <span>本轮只读</span>
+                    <span>{direct.kind === 'pair' ? '执行可写 · 复核只读' : '本轮只读'}</span>
                     {direct.kind === 'review' && (
                       <span className="ellipsis" title={d.diffNote}>
                         {direct.revision !== options?.revision
@@ -2679,6 +2722,10 @@ function App() {
                           {t.title}
                           」。
                         </p>
+                        {reviewNotice && <p className="gold">{reviewNotice}</p>}
+                        {pairResult && !reviewNotice && r?.dispatch?.index === 1 && (
+                          <p>请核对复核意见。提交会包含上方分支的全部改动。</p>
+                        )}
                         {unmerged && (
                           <p className="gold">
                             仍有步骤的改动未合入，提交不包含那些文件。要继续重试，请先取消。

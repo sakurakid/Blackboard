@@ -1,5 +1,5 @@
-import { reviewPrompt } from './direct'
-import { canWrite, restrictEdits } from './intent'
+import { directJobs, reviewPrompt } from './direct'
+import { canWrite, restrictEdits, stepIsReadOnly } from './intent'
 import { redact } from './redact'
 import type { Direct, Model, Project, Provider, Task } from './shared'
 
@@ -45,14 +45,16 @@ export function turnScope(
   retryWriting?: boolean,
 ) {
   const allowed =
-    !direct &&
+    (!direct || direct.kind === 'pair') &&
     (retryWriting === undefined
       ? canWrite(message, t.access)
       : retryWriting && t.access !== 'read' && !restrictEdits(message))
   const managed = !!(project?.git && project.base)
+  const editable =
+    allowed && !(direct?.kind === 'pair' && stepIsReadOnly(directJobs(direct)[0], message))
   return {
-    checkout: allowed && !t.branch && managed,
-    writing: allowed && !!t.branch,
+    checkout: editable && !t.branch && managed,
+    writing: editable && !!t.branch,
     readable: !!t.branch || (managed && t.dir === project?.path),
   }
 }

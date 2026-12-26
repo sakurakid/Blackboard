@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Check, Plus, X } from 'lucide-react'
+import { ArrowLeftRight, Check, Plus, X } from 'lucide-react'
 import type { recipientState } from '../direct'
 import { names, type Model, type Direct, type Provider } from '../shared'
 
@@ -77,6 +77,93 @@ export function PartnerBar({
             </button>
           </div>
         )
+      )}
+    </div>
+  )
+}
+
+export function PairBar({
+  target,
+  pairs,
+  issue,
+  busy,
+  choose,
+  cancel,
+}: {
+  target: Direct
+  pairs: Provider[][]
+  issue: string
+  busy: boolean
+  choose: (next: Provider[]) => void
+  cancel: () => void
+}) {
+  const [actor, reviewer] = target.providers
+  const swap = pairs.find(([a, b]) => a === reviewer && b === actor)
+  function selector(index: number, title: string) {
+    const current = target.providers[index]
+    const options = pairs.filter((pair) => pair[1 - index] === target.providers[1 - index])
+    return (
+      <select
+        aria-label={title}
+        title={title}
+        disabled={busy}
+        value={current}
+        onChange={(event) => {
+          const next = options.find((pair) => pair[index] === event.target.value)
+          if (next) choose(next)
+          else if (swap && event.target.value === swap[index]) choose(swap)
+        }}
+      >
+        {!options.some((pair) => pair[index] === current) && (
+          <option value={current} disabled>
+            {names[current]}
+          </option>
+        )}
+        {options.map((pair) => (
+          <option key={pair[index]} value={pair[index]}>
+            {names[pair[index]]}
+          </option>
+        ))}
+        {swap && <option value={swap[index]}>{names[swap[index]]}（互换）</option>}
+      </select>
+    )
+  }
+  return (
+    <div className="direct-recipients pair-recipients">
+      <div className="row">
+        <label>
+          <span>执行</span>
+          {selector(0, '执行人')}
+        </label>
+        <button
+          type="button"
+          className="swap-pair"
+          title="互换执行人和复核人"
+          aria-label="互换执行人和复核人"
+          disabled={!swap || busy}
+          onClick={() => swap && choose(swap)}
+        >
+          <ArrowLeftRight />
+        </button>
+        <label>
+          <span>复核</span>
+          {selector(1, '复核人')}
+        </label>
+        <button
+          type="button"
+          className="cancel-recipients"
+          title="取消分工，保留草稿"
+          aria-label="取消分工"
+          disabled={busy}
+          onClick={cancel}
+        >
+          <X />
+        </button>
+      </div>
+      {issue && (
+        <div role="status" className="recipient-warning">
+          {issue}
+        </div>
       )}
     </div>
   )

@@ -1,10 +1,10 @@
-import type { Change, Detail, Model, Provider, Run, Task } from './shared'
+import type { Change, Model, Provider, Run, Task } from './shared'
 import { turnModel } from './turn-options'
 
 // A different account, effort level or CLI route is not an independent author.
 // Only recognise an explicit family from the chosen ID, never infer a model's
 // identity from prose in its answer. Local relay aliases may still be opaque.
-function identity(provider: Provider, id?: string): Provider {
+export function identity(provider: Provider, id?: string): Provider {
   if (/^claude-/i.test(id || '')) return 'claude'
   if (/^gemini-/i.test(id || '')) return 'google'
   if (/^(?:gpt|codex)-/i.test(id || '')) return 'codex'
@@ -34,13 +34,29 @@ export function preserveWriters(task: Task, replaced: Run[]) {
   if (prior.length) task.earlierWrites = prior
 }
 
+export function pairOptions(
+  task: Task,
+  available: Provider[],
+  catalog: (p: Provider) => Model[],
+) {
+  const family = (p: Provider) => identity(p, turnModel(task, p, catalog(p)).modelId)
+  const actors = available
+    .slice()
+    .sort((a, b) => Number(b === task.provider) - Number(a === task.provider))
+  return actors.flatMap((actor) =>
+    available
+      .filter((p) => actor !== p && family(actor) !== family(p))
+      .map((reviewer) => [actor, reviewer]),
+  )
+}
+
 export function reviewOptions(
   task: Task,
-  detail: Pick<Detail, 'changes' | 'committed'> | undefined,
+  detail: { changes: Pick<Change, 'path'>[]; committed?: Change[] } | undefined,
   available: readonly Provider[],
   catalog: (p: Provider) => Model[],
 ) {
-  const changes: Change[] = detail?.changes.length ? detail.changes : detail?.committed || []
+  const changes = detail?.changes.length ? detail.changes : detail?.committed || []
   const paths = new Set(changes.map((c) => pathKey(c.path)))
   const written = new Set<string>()
   const authors = new Set<Provider>()

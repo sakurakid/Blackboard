@@ -77,6 +77,7 @@ export function NextContext({
   )
   const unavailable = pending || stale || info.invalid
   const { direct } = t
+  const pairing = direct?.kind === 'pair'
   const basis = db.detail?.reviewBasis
   const status = pending
     ? '正在更新接收者…'
@@ -87,7 +88,9 @@ export function NextContext({
         : db.detail?.warning
           ? '资料暂时不可用'
           : info.invalid
-            ? '请先核对接收者'
+            ? pairing && (!draft.trim() || !info.write)
+              ? '请先明确需要修改的内容'
+              : '请先核对接收者'
             : ''
   return (
     <div className="usage-panel context-panel">
@@ -96,6 +99,7 @@ export function NextContext({
         <span className="context-mode">
           {direct
             ? {
+                pair: '执行和复核',
                 compare: '分别回答',
                 review: info.reviewUnknown ? '只读审阅' : '独立审阅',
                 synthesis: '综合意见',
@@ -111,7 +115,7 @@ export function NextContext({
       </div>
       <div className="context-receivers">
         <div className="context-list">
-          {info.rows.map((r) => (
+          {info.rows.map((r, index) => (
             <div key={r.provider} data-provider={r.provider} className="context-recipient">
               <Logo p={r.provider} />
               <span className="context-via">{r.name}</span>
@@ -121,7 +125,8 @@ export function NextContext({
               </span>
               <span
                 className={
-                  'context-access' + (unavailable ? ' pending' : info.write ? ' write' : '')
+                  'context-access' +
+                  (unavailable ? ' pending' : info.write && !index ? ' write' : '')
                 }
                 title={r.issue || undefined}
               >
@@ -131,9 +136,13 @@ export function NextContext({
                     : r.issue
                   : unavailable
                     ? '待确认'
-                    : info.write
-                      ? '可写'
-                      : '只读'}
+                    : pairing
+                      ? index
+                        ? '复核 · 只读'
+                        : '执行 · 可写'
+                      : info.write
+                        ? '可写'
+                        : '只读'}
               </span>
             </div>
           ))}
@@ -158,6 +167,11 @@ export function NextContext({
             : '任务标题 · 暂无历史对话'}
           {info.images > 0 && ' · ' + info.images + ' 张图片'}
         </div>
+        {pairing && (
+          <div className="context-hint">
+            下方是执行人收到的资料。复核人可读本轮要求、黑板、引用、图片、新改动和测试状态，不附历史回复。
+          </div>
+        )}
         {basis && (
           <div className="context-hint">
             未附历史回复。
@@ -172,14 +186,14 @@ export function NextContext({
           <div className="context-hint">项目说明 · {db.detail.rules.join('、')}</div>
         )}
         <div className="context-options">
-          {!!count &&
-            (db.detail?.diffNote ? (
+          {(!!count || pairing) &&
+            (db.detail?.diffNote && !pairing ? (
               <small>{db.detail?.diffNote}</small>
             ) : (
               <label>
                 <input
                   type="checkbox"
-                  checked={t.includeDiff ?? !!t.branch}
+                  checked={t.includeDiff ?? (pairing || !!t.branch)}
                   onChange={(e) =>
                     act({
                       action: 'includeDiff',
@@ -188,10 +202,11 @@ export function NextContext({
                     })
                   }
                 />
-                附带差异 · {count} 个文件
+                {pairing ? '附带文件差异' : '附带差异 · ' + count + ' 个文件'}
               </label>
             ))}
-          {t.test?.output && info.testState !== '已过期' && info.testState !== '测试中' && (
+          {(pairing ||
+            (t.test?.output && info.testState !== '已过期' && info.testState !== '测试中')) && (
             <label>
               <input
                 type="checkbox"

@@ -1,7 +1,7 @@
 import { compareLabel } from '../direct'
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { FileText, ImagePlus, Plus, FileSearch, MessagesSquare } from 'lucide-react'
+import { FileText, ImagePlus, Plus, FileSearch, MessagesSquare, UserCheck } from 'lucide-react'
 import { names, type Provider } from '../shared'
 import { Floating, type Act } from './pickers'
 import './attachments.css'
@@ -57,6 +57,7 @@ export function useImages(
   disabledForText = false,
   shortcuts?: {
     discussion?: boolean
+    assign?: () => void
     review?: Provider
     reviewWait?: string
     compare?: Provider[]
@@ -197,9 +198,23 @@ export function useImages(
               </button>
               {shortcuts &&
                 !disabledForText &&
-                (shortcuts.review || shortcuts.compare || shortcuts.reviewWait) && (
+                (shortcuts.assign ||
+                  shortcuts.review ||
+                  shortcuts.compare ||
+                  shortcuts.reviewWait) && (
                   <>
-                    <small>本轮只读 · 确认后发送</small>
+                    <small>本轮协作 · 确认后发送</small>
+                    {shortcuts.assign && (
+                      <button
+                        onClick={() => {
+                          close()
+                          shortcuts.assign?.()
+                        }}
+                      >
+                        <UserCheck />
+                        指定执行和复核
+                      </button>
+                    )}
                     {shortcuts.review && (
                       <button onClick={() => prepare(shortcuts.review)}>
                         <FileSearch />请 {names[shortcuts.review]} 审阅改动

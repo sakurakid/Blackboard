@@ -1076,6 +1076,10 @@ main header > .header-changes {
   white-space: nowrap;
   color: var(--gold);
 }
+.turn-note.review-wait {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .direct-recipients select {
   min-height: 28px;
   width: auto;
@@ -1102,6 +1106,43 @@ main header > .header-changes {
   padding: 6px;
   color: var(--dim);
   margin-left: auto;
+}
+
+.pair-recipients > .row {
+  gap: 8px;
+}
+.pair-recipients label {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  white-space: nowrap;
+}
+.pair-recipients select {
+  width: 100px;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.pair-recipients label:first-child select {
+  color: var(--blue);
+  border-color: #354b6a;
+  background: var(--blue-tint);
+}
+.pair-recipients .swap-pair {
+  padding: 6px;
+  color: var(--dim);
+}
+.pair-recipients .swap-pair:hover:not(:disabled) {
+  color: var(--accent);
+}
+@container (max-width: 364px) {
+  .pair-recipients > .row,
+  .pair-recipients label {
+    gap: 4px;
+  }
+  .pair-recipients select {
+    padding-inline: 3px;
+  }
 }
 .recipients-list {
   gap: 6px;

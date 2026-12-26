@@ -108,7 +108,7 @@ export type Step = {
 }
 export type Recovery = { from: string; files: string[] }
 export type Direct = {
-  kind: 'compare' | 'review' | 'synthesis' | 'partner'
+  kind: 'compare' | 'review' | 'synthesis' | 'partner' | 'pair'
   model?: Model
   providers: Provider[]
   revision?: string
@@ -129,6 +129,8 @@ export type Dispatch = {
   }
 }
 export type Run = {
+  reviewGap?: string
+  reviewedVersion?: string
   conflicts?: string[]
   textConflict?: boolean
   mergedFiles?: string[]
@@ -304,6 +306,7 @@ export type Snapshot = State & {
   refreshingProviders?: Provider[]
   saveIssue?: string
   confirmPartner?: true
+  changedPair?: true
   runRevision?: string
   reuseRuns?: true
 }
@@ -354,8 +357,8 @@ export function lastError(t: Task) {
   return latest.find((r) => r.state === '失败') || latest.find((r) => r.state === '已中断')
 }
 export function taskFlags(state: string) {
-  const failed = state === '失败' || state === '测试失败'
-  const blocked = failed || state === '待核对' || state === '待写入' || state === '已中断'
+  const failed = state === '失败' || state === '测试失败' || state === '复核未完成'
+  const blocked = failed || state === '待复核' || state === '待核对' || state === '待写入' || state === '已中断'
   const running = state === '执行中' || state === '测试中'
   return { failed, blocked, running }
 }
@@ -379,6 +382,10 @@ export function status(t: Task) {
   if (!t.commit && t.test?.state === '仅命令成功') return '待核对'
   if (!t.commit && t.test?.state === '已中断') return '已中断'
   if (!t.commit && t.test?.state === '失败') return '测试失败'
+  if (!t.commit && r?.dispatch?.direct?.kind === 'pair') {
+    if (r.dispatch.index === 1 && r.state !== '已完成') return '复核未完成'
+    if (r.dispatch.index === 0 && r.state === '已完成') return '待复核'
+  }
   if (r && r.state !== '已完成') return r.state
   if (t.commit && t.integration?.source === t.commit && t.integration.state === '已合并')
     return '已合并'

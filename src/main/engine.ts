@@ -5,7 +5,8 @@ import { partnerProblem } from '../partner'
 import { checkDirect, prepareTurn } from './turn'
 import { firstTitle, turnScope } from '../turn-options'
 import { pathKey } from '../reviewers'
-import { reviewRequests, thread, threadView } from './thread'
+import { pairRevision } from './pair'
+import { projectEvidence, reviewRequests, thread, threadView } from './thread'
 import { History } from './history'
 import { PendingSaves, saveReason, type LogTarget } from './pending'
 import { pinAnswer, repairDraft, ruleFiles } from './task-context'
@@ -176,6 +177,14 @@ export class Engine {
       Reflect.deleteProperty(t, 'mode')
       if (t.test?.state === '测试中') {
         t.test.state = '已中断'
+        const last = t.runs.at(-1)
+        if (
+          last?.dispatch?.direct?.kind === 'pair' &&
+          last.dispatch.index === 0 &&
+          last.state === '已完成' &&
+          !last.reviewGap
+        )
+          last.reviewGap = '测试期间连接中断，未发送复核'
         t.test.output = '测试期间连接中断，结果未确认。请核对现场后再运行测试。'
       }
       for (const r of t.runs.filter((x) => x.state === '执行中')) {
@@ -184,7 +193,11 @@ export class Engine {
         r.planning = false
         r.state = '已中断'
         r.error = '上次异常退出，核对现场后再试'
-        if (!t.draft && !t.attachments?.length) {
+        if (
+          !t.draft &&
+          !t.attachments?.length &&
+          !(r.dispatch?.direct?.kind === 'pair' && r.dispatch.index === 1)
+        ) {
           t.draft = r.dispatch?.message || r.prompt
           t.attachments = r.attachments?.slice()
           t.single = !!r.solo
@@ -547,23 +560,6 @@ export class Engine {
         }
         delete d.hasThread
       }
-      const report =
-        test && state !== '测试中'
-          ? '项目测试 ' +
-            test.command +
-            ' · ' +
-            state +
-            (t.includeOutput && test.output && state !== '已过期'
-              ? '\n测试输出（最近 4000 字）\n' + test.output.slice(-4000)
-              : '')
-          : ''
-      const proof =
-        !reviewing || state === '通过' || state === '失败'
-          ? ''
-          : state === '仅命令成功' || state === '人工确认'
-            ? '没有识别到测试用例通过，按未验证处理。'
-            : '本次改动没有有效的测试结果，按未验证处理。'
-
       d.context = redact(
         [
           '任务目标\n' + t.title,
@@ -579,8 +575,7 @@ export class Engine {
           ...input,
           material.length ? '变更路径\n' + material.map((x) => x.path).join('\n') : '',
           diff,
-          report,
-          proof,
+          projectEvidence(test, !!t.includeOutput, reviewing, state),
         ]
           .filter(Boolean)
           .join('\n\n'),
@@ -686,6 +681,12 @@ export class Engine {
       this.partnerApprovals.get(t.direct) !== this.partnerScope(t.direct)
     )
       snapshot.confirmPartner = true
+    if (
+      !unavailable &&
+      t?.direct?.kind === 'pair' &&
+      t.direct.revision !== pairRevision(this, t, t.direct.providers)
+    )
+      snapshot.changedPair = true
     snapshot.refreshingProviders = this.accounts?.refreshingProviders
     snapshot.refreshing = !!snapshot.refreshingProviders?.length
     snapshot.tools = { ...this.db.tools }
@@ -838,6 +839,7 @@ export class Engine {
     if (retry && (direct?.kind === 'partner' || t.direct?.kind === 'partner'))
       throw Error('请重新确认反重力型号后发送')
     if (direct && t.closed) throw Error('请先恢复任务工作目录')
+    if (direct?.kind === 'pair' && !retry) checkDirect(this, t, direct, d)
     if (
       direct?.kind === 'review' &&
       (!direct.revision || direct.revision !== reviewRevision(t, d))
@@ -857,14 +859,17 @@ export class Engine {
         if (!d.context.includes('引用文件 ' + key + '\n' + text))
           throw Error('引用文件有变化，请刷新后重新发送')
     }
-    if (!retry && turnScope(t, p, t.draft, direct).checkout) {
+    const scope = !retry && turnScope(t, p, t.draft, direct)
+    if (scope && direct?.kind === 'pair' && !(scope.writing || scope.checkout))
+      throw Error('当前要求为只读，请取消分工或核对写入权限')
+    if (scope && scope.checkout) {
       // Never grant write access to the original project, even for an ambiguous request.
       this.attachBranch(p, t, t.base || p.base, 'task/' + t.id.slice(0, 12))
       const after = sources(t)
       for (const [key, text] of before)
         if (after.get(key) !== text)
           throw Error('独立分支中的引用文件与原目录不同，请核对后再发送')
-    } else if (!direct && t.branch && (t.closed || t.commit)) {
+    } else if ((!direct || direct.kind === 'pair') && t.branch && (t.closed || t.commit)) {
       resume(p, t)
     }
     // Keep the already prepared checkout. Only the arrays and dispatch records
@@ -998,7 +1003,13 @@ export class Engine {
       throw Error('未开始' + label + '，' + reason + '。请稍后重试。', { cause: error })
     }
   }
-  startTests(t: Task, version?: string, borrow = false, publishTurn?: () => boolean) {
+  startTests(
+    t: Task,
+    version?: string,
+    borrow = false,
+    publishTurn?: () => boolean,
+    followUp?: (test: TestResult, detail: Detail) => boolean,
+  ) {
     this.checkStorage('test')
     guard(t)
     const d = this.detail(t)
@@ -1023,6 +1034,7 @@ export class Engine {
       const after = this.detail(t)
       if (after.warning || after.version !== version) result.state = '已过期'
       activity(t, '项目测试 · ' + result.command + ' · ' + result.state)
+      if (followUp?.(result, after)) return
       this.publishResult(
         t,
         result.state === '已停止'
@@ -1385,10 +1397,26 @@ export class Engine {
             if (t.direct?.kind === 'partner') throw Error('请先取消反重力本轮提问')
             if (
               !recipients ||
-              (v !== 'compare' && v !== 'review' && v !== 'synthesis') ||
+              (v !== 'compare' && v !== 'review' && v !== 'synthesis' && v !== 'pair') ||
               t.closed
             )
               throw Error('请重新选择协作方式')
+            if (v === 'pair') {
+              if (
+                (t.direct && t.direct.kind !== 'pair') ||
+                expectedDirect !== directKey(t.direct)
+              )
+                throw Error('分工已变化，请重新选择')
+              const target: Direct = {
+                kind: 'pair',
+                providers: recipients,
+                revision: pairRevision(this, t, recipients),
+              }
+              checkDirect(this, t, target, undefined)
+              t.direct = target
+              break
+            }
+            if (t.direct?.kind === 'pair') throw Error('请先取消指定分工')
             if (t.access === 'write') throw Error('请先取消本轮可写')
             const detail = v === 'compare' ? undefined : this.detail(t)
             if (v === 'review' && (!version || version !== reviewRevision(t, detail)))

@@ -27,10 +27,12 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
       ? reviewOptions(t, d, direct.providers, (p) => db.tools[p].catalog || [])
       : undefined
   const changed =
-    direct?.kind === 'synthesis'
-      ? !matchesComparison(direct, d?.comparison)
-      : direct?.kind === 'review' &&
-        (!direct.revision || reviewRevision(t, d) !== direct.revision)
+    direct?.kind === 'pair'
+      ? !!db.changedPair
+      : direct?.kind === 'synthesis'
+        ? !matchesComparison(direct, d?.comparison)
+        : direct?.kind === 'review' &&
+          (!direct.revision || reviewRevision(t, d) !== direct.revision)
   const scope = turnScope(t, project, turnMessage(draft, direct), direct)
   const checkout = scope.checkout && turnScope(t, project, draft, direct).checkout
   const write = scope.writing || checkout
@@ -62,6 +64,7 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
     return { provider: p, name, label, id, flags, issue, account: tool.account }
   })
   const invalid =
+    (direct?.kind === 'pair' && (!draft.trim() || !write)) ||
     !!d?.warning ||
     !d ||
     !rows.length ||

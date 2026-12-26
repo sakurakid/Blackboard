@@ -14,6 +14,9 @@
   }
 }
 .usage-panel.context-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 24px);
   width: min(396px, calc(100vw - 24px));
   padding: 10px 14px 6px;
   overflow-wrap: anywhere;
@@ -126,6 +129,7 @@
   outline-offset: -2px;
 }
 .context-raw .document {
+  min-height: 70px;
   max-height: min(32vh, 264px);
   color: var(--soft);
   background: var(--panel);
@@ -133,4 +137,28 @@
   margin: 8px 0;
   line-height: 1.65;
   font-size: 12px;
+}
+
+/* A tall preview scrolls its document first. Keep the summary and the
+   permission switches in sight when the window has room for both. */
+.context-raw[open],
+.context-raw[open]::details-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+@media (max-height: 640px) {
+  .usage-panel.context-panel {
+    padding-block: 6px 3px;
+  }
+  .context-receivers {
+    padding-block: 2px 6px;
+  }
+  .context-sources {
+    padding-block: 6px;
+  }
+  .context-raw summary {
+    min-height: 30px;
+    margin-block: 2px;
+  }
 }

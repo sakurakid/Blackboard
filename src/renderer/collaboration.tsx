@@ -1,4 +1,4 @@
-import { reviewOptions } from '../reviewers'
+import { pairOptions, reviewOptions } from '../reviewers'
 import { matchesComparison, recipientState, reviewRevision } from '../direct'
 import React, { useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -47,8 +47,14 @@ export function shortcuts(db: Snapshot, task: Task) {
   const attribution = writing
     ? writing + ' 参与写入' + (review?.unknown ? ' · 部分来源未知' : '')
     : '改动来源未记录'
+  const project = db.projects.find((project) => project.id === task.pid)
+  const pairs =
+    project?.git && project.base && !task.closed && !task.single && task.access !== 'read'
+      ? pairOptions(task, choices, (p) => db.tools[p].catalog || [])
+      : []
   const allowed = !task.closed && !task.single && task.access !== 'write'
   return {
+    pairs,
     reviewers: others,
     attribution,
     noReviewer: allowed && !!review && !others.length && !task.direct,
@@ -58,10 +64,14 @@ export function shortcuts(db: Snapshot, task: Task) {
     ),
     synthesizers,
     synthesizer: synthesizers.includes(task.provider) ? task.provider : synthesizers[0],
-    staleSource: reviewing
-      ? !revision || task.direct?.revision !== revision
-      : task.direct?.kind === 'synthesis' &&
-        (!matchesComparison(task.direct, source) || !!db.detail?.warning),
+    staleSource:
+      task.direct?.kind === 'pair'
+        ? !!db.changedPair ||
+          !pairs.some((row) => row.every((p, i) => p === task.direct!.providers[i]))
+        : reviewing
+          ? !revision || task.direct?.revision !== revision
+          : task.direct?.kind === 'synthesis' &&
+            (!matchesComparison(task.direct, source) || !!db.detail?.warning),
     recipients: task.direct && recipientState(task.direct, reviewing ? others : choices),
     review: allowed && revision ? others[0] : undefined,
     compare: allowed && choices.length >= 2 ? choices : undefined,
@@ -171,6 +181,8 @@ export function Resume({
     (r) => r.dispatch?.id === dispatch.id && (r.state === '失败' || r.state === '已中断'),
   )
   if (!failed.length) return null
+  const onlyReview =
+    dispatch.direct?.kind === 'pair' && failed.every((r) => r.dispatch?.index === 1)
   const conflict = failed.some((r) => r.conflicts?.length)
   const options = dispatch.direct
     ? []
@@ -199,17 +211,19 @@ export function Resume({
   return (
     <div className="retry-actions row">
       <button
-        className="retry-step"
+        className={onlyReview ? 'retry-step retry-review' : 'retry-step'}
         disabled={busy}
         onClick={() => retry()}
         title={
-          conflict
-            ? '保留已完成的改动，按顺序继续处理冲突文件'
-            : '沿用已完成的结果，使用各模型当前账号重试'
+          onlyReview
+            ? '保留执行结果，只请指定复核人重新核对同一版本'
+            : conflict
+              ? '保留已完成的改动，按顺序继续处理冲突文件'
+              : '沿用已完成的结果，使用各模型当前账号重试'
         }
       >
         <RefreshCw />
-        {conflict ? '按顺序重试' : '重试未完成的步骤'}
+        {onlyReview ? '只重试复核' : conflict ? '按顺序重试' : '重试未完成的步骤'}
       </button>
       {!!options.length && (
         <button

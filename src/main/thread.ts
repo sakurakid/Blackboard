@@ -1,7 +1,15 @@
 import { sender } from '../partner'
 import { hash } from './workspace'
 import { pathKey } from '../reviewers'
-import { names, providers, turnRoot, type Detail, type Run, type Task } from '../shared'
+import {
+  names,
+  providers,
+  turnRoot,
+  type Detail,
+  type Run,
+  type Task,
+  type TestResult,
+} from '../shared'
 
 export function thread(t: Pick<Task, 'runs'>, legacy = false) {
   return t.runs
@@ -11,6 +19,32 @@ export function thread(t: Pick<Task, 'runs'>, legacy = false) {
         `## ${sender(r)} · ${legacy ? r.model + ' · ' + r.account + ' · ' : ''}${r.time}\n\n${r.dispatch?.index === 0 ? r.dispatch.message : r.prompt}\n\n${r.isolated ? '此步的改动未合入任务工作树。\n' : ''}${r.answer}`,
     )
     .join('\n\n')
+}
+
+export function projectEvidence(
+  test: TestResult | undefined,
+  includeOutput: boolean,
+  reviewing: boolean,
+  state = test?.state,
+) {
+  const report =
+    test && state !== '测试中'
+      ? '项目测试 ' +
+        test.command +
+        ' · ' +
+        state +
+        (includeOutput && test.output && state !== '已过期'
+          ? '\n测试输出（最近 4000 字）\n' + test.output.slice(-4000)
+          : '')
+      : ''
+  const proof =
+    !reviewing || state === '通过' || state === '失败'
+      ? ''
+      : state === '仅命令成功' || state === '人工确认'
+        ? '没有识别到测试用例通过，按未验证处理。'
+        : '本次改动没有有效的测试结果，按未验证处理。'
+
+  return [report, proof].filter(Boolean).join('\n\n')
 }
 
 const limit = 16000
