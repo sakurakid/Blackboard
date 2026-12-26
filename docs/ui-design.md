@@ -8,6 +8,8 @@
 
 深黑侧栏和稍亮的对话区拉开层次，淡紫标出主操作，蓝色标出键盘焦点和辅助操作。分区与文字层级借鉴 [Linear 的设计调整](https://linear.app/now/behind-the-latest-design-refresh)，色彩用途参考 [Radix 的颜色分级](https://www.radix-ui.com/colors/docs/palette-composition/understanding-the-scale)。
 
+未发送的[项目对话](previews/windows/project.png)默认在中央开始。项目名在输入框上方，分支选择、权限和工作目录在下方。需要区分同名目录时显示最短的区分路径，悬停可核对完整目录。参考 [Orca 首次工作流程](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/first-session.mdx)和 [Conductor 的任务工作区](https://www.conductor.build/docs)。编辑草稿时让起步提示退出，普通输入保留原占位。小窗粘贴图片或附加多份资料时收紧缩略图和编辑区。进入已经有任务说明或结果的项目，直接显示内容。
+
 [Windows 输入框](previews/windows/draft.png) · [项目工作台](previews/windows/desk.png) · [三家分别回答](previews/windows/answers.png)
 
 ## 左栏与并行任务

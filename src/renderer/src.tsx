@@ -11,7 +11,7 @@ import { taskIndicator } from './task-indicator'
 import { tabs, usePanels } from './panels'
 import { useReadingPosition } from './reading-position'
 import { applyPreview, RefreshQueue, restoreRuns, savedRuns, type SavedRuns } from './refresh'
-import { Mark, Starters, Welcome } from './start'
+import { Mark, ProjectGreeting, Starters, Welcome } from './start'
 import { Diff, FileLabel, ChangeList, OlderNotes } from './review'
 import { ReviewNotes } from './review-notes'
 import { canWrite, restrictEdits } from '../intent'
@@ -1144,8 +1144,24 @@ function App() {
     )
   }
   const home = !t && !db.projects.length && !db.tasks.length
-  const starting =
-    discussing && t?.untitled && !t.runs.length && !t.board && !t.closed && !t.proposal
+  // A draft, a pasted image and a change of recipient keep the same editor.
+  // Results, notes and warnings take priority over the starting view.
+  const starting = !!(
+    t &&
+    d &&
+    (!discussing || t.untitled) &&
+    !t.runs.length &&
+    !t.board &&
+    !t.closed &&
+    !t.proposal &&
+    !t.commit &&
+    !t.integration &&
+    !t.test &&
+    !files.length &&
+    !d.warning &&
+    !d.customLog
+  )
+  const projectStart = starting && !discussing
   const brand = (
     <>
       <Mark />
@@ -1154,23 +1170,29 @@ function App() {
       </b>
     </>
   )
-  const starters = t && p && !hasMessage && !t.closed && (
-    <Starters
-      discussion={discussing || !p.git}
-      compare={
-        !direct && options?.compare
-          ? {
-              label: compareLabel(options.compare.length),
-              run: () => chooseDirect(),
-            }
-          : undefined
-      }
-      fill={(text) => {
-        updateDraft(text)
-        input.current?.focus()
-      }}
-    />
-  )
+  const starters = t &&
+    p &&
+    !draft &&
+    !t.attachments?.length &&
+    !references(t).length &&
+    !t.closed &&
+    !direct && (
+      <Starters
+        discussion={discussing || !p.git || !p.base}
+        compare={
+          options?.compare
+            ? {
+                label: compareLabel(options.compare.length),
+                run: () => chooseDirect(),
+              }
+            : undefined
+        }
+        fill={(text) => {
+          updateDraft(text)
+          input.current?.focus()
+        }}
+      />
+    )
   return (
     <div className={'app ' + (mac ? 'mac' : '')}>
       {t && !modal && !pop && !busy && (
@@ -1582,7 +1604,15 @@ function App() {
                     记录文件和对话内容有差异。已保留原文件，下次发送前请核对资料预览。
                   </p>
                 )}
-                {starting && (
+                {projectStart && (
+                  <ProjectGreeting
+                    name={projectName || p.name}
+                    path={p.path}
+                    base={short(t.base || p.base)}
+                    isolated={!!t.branch}
+                  />
+                )}
+                {starting && discussing && (
                   <div className="greeting">
                     <Mark />
                     <h1>想聊点什么？</h1>
@@ -1707,12 +1737,17 @@ function App() {
                       }}
                     />
                   )}
-                {!executing && !lastError(t) && !t.commit && !files.length && testButton && (
-                  <div className="row actions">
-                    {testButton}
-                    {fixTests}
-                  </div>
-                )}
+                {!projectStart &&
+                  !executing &&
+                  !lastError(t) &&
+                  !t.commit &&
+                  !files.length &&
+                  testButton && (
+                    <div className="row actions">
+                      {testButton}
+                      {fixTests}
+                    </div>
+                  )}
               </div>
             </div>
             <div className="compose">
@@ -1953,7 +1988,7 @@ function App() {
                         </option>
                       </select>
                     ) : (
-                      <span>只读</span>
+                      <span>{discussing || t.branch ? '只读' : '只读目录'}</span>
                     )}
                   </>
                 )}
@@ -1969,9 +2004,11 @@ function App() {
                   </>
                 ) : (
                   <>
-                    <span className="ellipsis" title={p.path}>
-                      {projectName}
-                    </span>
+                    {!projectStart && (
+                      <span className="ellipsis" title={p.path}>
+                        {projectName}
+                      </span>
+                    )}
                     {canChoose ? (
                       <button
                         className="grow branch-link"
@@ -1987,14 +2024,17 @@ function App() {
                         <span className="ellipsis">选择工作分支</span>
                         <ChevronDown />
                       </button>
-                    ) : (
+                    ) : t.branch ? (
                       <>
                         <GitBranch />
                         <span className="grow ellipsis" title={t.branch}>
-                          {t.branch || '当前目录 · 只读'}
+                          {t.branch}
                         </span>
                       </>
+                    ) : (
+                      <span className="grow" />
                     )}
+                    {projectStart && testButton}
                     {pageInFooter && openPage}
                     <button disabled={t.closed} onClick={() => action('reveal')} title={t.dir}>
                       <FolderOpen />

@@ -168,7 +168,7 @@ console.log(JSON.stringify({type:'turn.completed'}))
     const selected = await select.inputValue()
     await create.getByText('创建任务', { exact: true }).click()
     await create.waitFor({ state: 'detached' })
-    await p.locator('.foot').getByText('团队乙/客户端/frontend').waitFor()
+    await p.locator('.project-greeting h1').getByText('团队乙/客户端/frontend').waitFor()
     assert.deepEqual(await p.locator('.project-identity small').allTextContents(), [
       '团队甲/客户端',
       '团队乙/客户端',
@@ -182,7 +182,7 @@ console.log(JSON.stringify({type:'turn.completed'}))
     )
     await jump('团队甲\\客户端 修改界面')
     assert.equal(await box.inputValue(), '保留修改界面')
-    await p.locator('.foot').getByText('团队甲/客户端/frontend').waitFor()
+    await p.locator('.project-greeting h1').getByText('团队甲/客户端/frontend').waitFor()
     await jump('团队乙/客户端/FrontEnd 界面')
     assert.equal(await box.inputValue(), '团队乙的草稿')
     const current = await snapshot()
@@ -199,9 +199,9 @@ console.log(JSON.stringify({type:'turn.completed'}))
     await shot('same-narrow')
     assert(
       await p
-        .locator('.foot')
+        .locator('.project-greeting h1')
         .getByText('团队乙/客户端/frontend')
-        .evaluate((el) => el.clientWidth >= 50),
+        .evaluate((el) => el.clientWidth >= 50 && el.scrollWidth <= el.clientWidth + 1),
     )
     assert(
       await p

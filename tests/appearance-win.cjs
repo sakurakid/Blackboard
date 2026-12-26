@@ -13,9 +13,17 @@ const cli = [
   '#!/usr/bin/env node',
   'const fs = require("node:fs")',
   'if (process.argv.includes("--version")) { console.log("fixture"); process.exit() }',
-  'if (!process.argv.includes("read-only") || !fs.readFileSync(0,"utf8").includes(' +
-    JSON.stringify(sample) +
-    ')) process.exit(1)',
+  'if (!process.argv.includes("read-only")) process.exit(1)',
+  'const input=fs.readFileSync(0,"utf8")',
+  'if(input.includes("检查各版本的使用差异")){',
+  '  if (process.argv.filter(x => x === "--image").length !== 3) process.exit(1)',
+  '  for(let i=0;i<8;i++) if (input.includes("只读资料 "+i) !== (i<7)) process.exit(1)',
+  '  fs.writeFileSync(require("node:path").join(__dirname,"reviewed"),"once",{flag:"wx"})',
+  '  console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:"仅收到七份资料和三张图片。"}}))',
+  '  console.log(JSON.stringify({type:"turn.completed"}))',
+  '  process.exit(0)',
+  '}',
+  'if (!input.includes(' + JSON.stringify(sample) + ')) process.exit(1)',
   'fs.writeFileSync(require("node:path").join(__dirname, "sent"), "once", {flag: "wx"})',
   'console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:' +
     JSON.stringify(answer) +
@@ -263,6 +271,7 @@ async function run() {
     await resize(1380, 880)
     assert.equal(await p.locator('aside').count(), 0)
     assert.equal(await side.count(), 1)
+    await require('./project-start-win.cjs').verifyReadOnly(p, app, dir, shot, resize)
     assert.deepEqual(errors, [])
   } finally {
     await app.close()

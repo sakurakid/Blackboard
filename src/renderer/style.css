@@ -1037,14 +1037,24 @@ details form {
   gap: 6px;
 }
 .references {
-  max-height: 86px;
+  max-height: 77px;
   overflow: auto;
   padding: 9px 12px 0;
 }
+.box :is(.references, .attachments) + textarea {
+  margin-top: 8px;
+  padding-top: 6px;
+}
 .references .chip {
+  min-height: 31px;
+  background: var(--blue-tint);
+  color: var(--soft);
   margin: 0;
   max-width: min(100%, 320px);
   padding: 6px 8px;
+}
+.references .chip svg:first-child {
+  color: var(--blue);
 }
 .references svg,
 .test-link svg {

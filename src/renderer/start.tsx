@@ -1,5 +1,6 @@
 import {
   ArrowUpRight,
+  FolderGit2,
   FolderOpen,
   MessagesSquare,
   ScanSearch,
@@ -55,6 +56,44 @@ export function Welcome({
           体验本地示例 <ArrowUpRight />
         </button>
       </div>
+    </div>
+  )
+}
+
+export function ProjectGreeting({
+  name,
+  path,
+  base,
+  isolated,
+}: {
+  name: string
+  path: string
+  base: string
+  isolated: boolean
+}) {
+  return (
+    <div className="project-greeting">
+      <h1 title={path}>
+        {base || isolated ? <FolderGit2 /> : <FolderOpen />}
+        <span className="ellipsis">{name}</span>
+      </h1>
+      <p title={base || undefined}>
+        {isolated ? (
+          base ? (
+            <>
+              独立工作树 · 基于 <b>{base}</b>
+            </>
+          ) : (
+            '独立工作树'
+          )
+        ) : base ? (
+          <>
+            需要修改时，从 <b>{base}</b> 新建工作分支
+          </>
+        ) : (
+          '可引用文件或粘贴截图提问'
+        )}
+      </p>
     </div>
   )
 }

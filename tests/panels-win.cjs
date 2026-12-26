@@ -21,7 +21,7 @@ async function verifyPanels(p, check, resize, state) {
   assert.equal(await count.count(), 0)
   const gain = (await p.locator('main').evaluate((el) => el.clientWidth)) - priorWidth
   assert(gain >= 300)
-  await check('project-blank', '.task.active', '.model', '.access-select')
+  await require('./project-start-win.cjs').verifyProjectStart(p, check, resize, state)
   await box.fill('等同事一起看')
   await toggle.click()
   await side.locator('header button').filter({ hasText: '黑板' }).click()

@@ -665,8 +665,7 @@ main header > .header-changes {
   height: 14px;
 }
 
-/* Only an empty standalone discussion gets a centred editor. Keep its input
-   mounted, including during IME composition and the first successful send. */
+/* Keep one editor mounted during composition and the first accepted send. */
 .starting .stream {
   flex: 0 1 auto;
   margin-top: auto;
@@ -686,6 +685,41 @@ main header > .header-changes {
 }
 .greeting h1 {
   font-size: clamp(23px, 2vw, 28px);
+}
+.project-greeting {
+  margin: 4px auto 15px;
+  max-width: 700px;
+  text-align: center;
+}
+.project-greeting h1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  line-height: 1.37;
+  font-size: clamp(23px, 2vw, 28px);
+}
+.project-greeting h1 svg {
+  color: var(--accent);
+  width: 1.08em;
+  height: 1.08em;
+  stroke-width: 1.7;
+}
+.project-greeting p {
+  color: var(--dim);
+  font-size: 13px;
+  margin: 7px 0 0;
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+}
+.project-greeting p b {
+  max-width: 50%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--blue);
+  font-weight: 500;
 }
 .starting .compose {
   flex: none;
@@ -743,6 +777,18 @@ main header > .header-changes {
   }
   .greeting {
     margin-top: 0;
+  }
+  /* On a short screen use the prompt row for attachments. Leave the
+     reserved space intact for ordinary typing and IME composition. */
+  .starting .compose:has(.attachments, .references) .quick-prompts:empty {
+    display: none;
+  }
+  .starting .compose:has(.attachments, .references) textarea {
+    max-height: clamp(75px, calc(100vh - 455px), 24vh);
+  }
+  .starting .attachments .thumbnail img {
+    height: 44px;
+    width: 54px;
   }
 }
 
