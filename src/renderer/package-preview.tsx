@@ -11,6 +11,49 @@ function sizeText(bytes: number) {
   )
 }
 
+const checksumNotes = {
+  unreadable: '无法读取普通文件，请检查链接和文件权限',
+  format: '需为单行校验值、两个空格和完整文件名，大小不超过 4 KiB',
+  changed: '核对期间校验文件有变化，请刷新',
+  missing: '未找到同名校验文件',
+}
+
+function Checksum({ file }: { file: PackageInfo }) {
+  const result = file.checksum
+  if (!file.sha256 || !result) return null
+  const status =
+    result.state === 'read'
+      ? result.expected === file.sha256
+        ? { label: '与同目录 .sha256 一致', color: 'blue' }
+        : { label: '与同目录 .sha256 不一致', color: 'red' }
+      : result.state === 'missing'
+        ? { label: '未找到同名 .sha256', color: 'muted' }
+        : { label: '无法核对同名 .sha256', color: 'gold' }
+  const title =
+    file.relative +
+    '.sha256' +
+    (result.state === 'read' ? '' : '\n' + checksumNotes[result.state])
+  return (
+    <>
+      <dt>校验文件</dt>
+      <dd title={title}>
+        <span className={status.color} role="status">
+          {status.label}
+        </span>
+      </dd>
+    </>
+  )
+}
+
+function warning(file: PackageInfo) {
+  if (!file.size) return '空文件，请检查打包结果'
+  const old = file.checksum?.state === 'read' && file.checksum.older
+  if (old === 'run')
+    return file.predates ? '文件和校验文件均早于本轮开始' : '校验文件早于本轮开始'
+  if (old === 'package') return '校验文件比当前包更早，请核对版本'
+  return file.predates ? '修改时间早于本轮开始' : ''
+}
+
 type Operation = 'refresh' | 'hash' | 'copy' | 'reveal'
 
 export function PackagePreview({
@@ -62,23 +105,33 @@ export function PackagePreview({
       const result = await window.desk.output(
         id,
         value,
-        operation === 'hash' ? { action: 'hash', token, version } : 'info',
+        operation === 'hash'
+          ? { action: 'hash', token, version }
+          : file?.sha256
+            ? { action: 'checksum', token, version }
+            : 'info',
       )
       if (job.current?.token !== token) return
       if (result.kind !== 'package') throw Error('无法核对这个文件')
       if (file && result.version !== version) {
         update(result)
         fail(file.sha256 ? '文件已变化，请重新计算校验值' : '文件已变化，已更新信息')
-      } else if (operation === 'reveal') {
-        await window.desk.output(id, value, 'reveal')
-      } else if (operation === 'copy' && file?.sha256) {
-        try {
-          await navigator.clipboard.writeText(file.sha256)
-          if (job.current?.token === token) setCopied(true)
-        } catch {
-          fail('无法复制，请选中校验值后手动复制')
+      } else {
+        // A refresh or copy rechecks the small companion file, without hashing
+        // the entire package again. The displayed digest is always our own.
+        if (file?.sha256 && operation !== 'hash') update({ ...result, sha256: file.sha256 })
+        else update(result)
+        if (operation === 'reveal') {
+          await window.desk.output(id, value, 'reveal')
+        } else if (operation === 'copy' && file?.sha256) {
+          try {
+            await navigator.clipboard.writeText(file.sha256)
+            if (job.current?.token === token) setCopied(true)
+          } catch {
+            fail('无法复制，请选中校验值后手动复制')
+          }
         }
-      } else if (!file || operation === 'hash') update(result)
+      }
     } catch (e) {
       if (job.current?.token !== token) return
       update(undefined)
@@ -93,6 +146,7 @@ export function PackagePreview({
       }
     }
   }
+  const note = file && warning(file)
   return (
     <div className="package-details">
       <div className="row package-path">
@@ -131,12 +185,9 @@ export function PackagePreview({
                 </dd>
               </>
             )}
+            <Checksum file={file} />
           </dl>
-          {(!file.size || file.predates) && (
-            <p className="gold">
-              {file.size ? '修改时间早于本轮开始' : '空文件，请检查打包结果'}
-            </p>
-          )}
+          {note && <p className="gold">{note}</p>}
         </>
       )}
       {error && (
@@ -169,11 +220,12 @@ export function PackagePreview({
         ) : (
           <button
             type="button"
+            title="计算本地文件校验值，并与同目录的同名 .sha256 文件比对"
             disabled={!!pending || !file.size}
             onClick={() => void request('hash')}
           >
             <FileCheck2 />
-            计算 SHA-256
+            核对 SHA-256
           </button>
         )}
       </div>

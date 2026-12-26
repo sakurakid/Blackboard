@@ -344,6 +344,9 @@ export type Snapshot = Omit<State, 'tasks'> & {
   reuseRuns?: true
 }
 export const packageFile = /\.(?:zip|7z|rar|tar\.gz|tgz|msi|msix|exe|apk|dmg)$/i
+export type PackageChecksum =
+  | { state: 'read'; expected: string; older?: 'run' | 'package' }
+  | { state: 'missing' | 'unreadable' | 'format' | 'changed' }
 export type PackageInfo = {
   kind: 'package'
   name: string
@@ -353,8 +356,9 @@ export type PackageInfo = {
   version: string
   predates?: boolean
   sha256?: string
+  checksum?: PackageChecksum
 }
-export type PackageRead = { action: 'hash' | 'cancel'; token: string; version: string }
+export type PackageRead = { action: 'hash' | 'cancel' | 'checksum'; token: string; version: string }
 export type OutputIntent = 'open' | 'reveal' | 'info' | PackageRead
 export type OutputResult =
   | PackageInfo

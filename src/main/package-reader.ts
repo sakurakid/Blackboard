@@ -1,11 +1,18 @@
-import type { Stats } from 'node:fs'
+import { lstatSync, type Stats } from 'node:fs'
 import { open } from 'node:fs/promises'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import type { PackageInfo, PackageRead } from '../shared'
-import { hash } from './workspace'
+import type { PackageChecksum, PackageInfo, PackageRead } from '../shared'
+import { hash, isPlainPath, readBytes, validatePath } from './workspace'
 
-export type PackageTarget = { kind: 'package'; file: string; dir: string; info: PackageInfo }
+export type PackageTarget = {
+  kind: 'package'
+  file: string
+  dir: string
+  info: PackageInfo
+  startedAt?: number
+  checksumVersion?: string
+}
 const changed = '文件已变化，请刷新后再核对'
 
 // Cheap identity only. The file contents are read exclusively on request.
@@ -34,6 +41,7 @@ export function packageTarget(
     kind: 'package',
     file,
     dir,
+    startedAt,
     info: {
       kind: 'package',
       name: path.basename(file),
@@ -46,8 +54,56 @@ export function packageTarget(
   }
 }
 
+// The name is derived solely from the checked package. Never follow a path
+// supplied in the checksum file or send its raw contents to the renderer.
+function checksumFile(target: PackageTarget): PackageChecksum {
+  const name = target.file + '.sha256'
+  const limit = 4096
+  try {
+    validatePath(target.info.relative + '.sha256')
+    const stat = lstatSync(name, { throwIfNoEntry: false })
+    if (!stat) return { state: 'missing' }
+    if (!stat.isFile() || stat.nlink !== 1 || !isPlainPath(name)) return { state: 'unreadable' }
+    if (stat.size > limit) return { state: 'format' }
+    const bytes = readBytes(name, stat, limit)
+    const text = bytes.toString('utf8')
+    const line = text.replace(/\r?\n$/, '')
+    const digest = line.slice(0, 64)
+    if (
+      !Buffer.from(text).equals(bytes) ||
+      !/^[a-f0-9]{64}$/i.test(digest) ||
+      line.slice(64) !== '  ' + target.info.name
+    )
+      return { state: 'format' }
+    target.checksumVersion = version(name, stat)
+    return {
+      state: 'read',
+      expected: digest.toLowerCase(),
+      older:
+        target.startedAt && stat.mtimeMs < target.startedAt
+          ? 'run'
+          : stat.mtimeMs < target.info.modified
+            ? 'package'
+            : undefined,
+    }
+  } catch {
+    return { state: 'unreadable' }
+  }
+}
+
 export function verifyFile(target: PackageTarget, stat: Stats) {
   if (version(target.file, stat) !== target.info.version) throw Error(changed)
+  // A replacement between the worker read and the final UI check invalidates
+  // the comparison, not the digest we computed for the unchanged package.
+  if (target.checksumVersion) {
+    const name = target.file + '.sha256'
+    try {
+      if (version(name, lstatSync(name)) === target.checksumVersion && isPlainPath(name)) return
+    } catch {
+      // The package is still available even if the small sidecar disappeared.
+    }
+    target.info.checksum = { state: 'changed' }
+  }
 }
 
 // At most one read per window. A descriptor pins the opened file but its
@@ -76,6 +132,11 @@ export class PackageReader {
       }
       return cancelled
     }
+    if (intent.action === 'checksum') {
+      const target = locate()
+      if (target.info.version === intent.version) target.info.checksum = checksumFile(target)
+      return target
+    }
     if (intent.action !== 'hash') throw Error('无效的文件核对请求')
     if (current) throw Error('请先结束上一次计算')
     const target = locate()
@@ -103,6 +164,7 @@ export class PackageReader {
         const latest = locate()
         if (latest.info.version !== intent.version) throw Error(changed)
         latest.info.sha256 = digest.digest('hex')
+        latest.info.checksum = checksumFile(latest)
         return latest
       } finally {
         await handle.close()

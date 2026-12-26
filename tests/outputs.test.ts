@@ -328,6 +328,107 @@ test('按需分块计算真实大小和内容，核对空包、同名替换、�
   assert.throws(locate, /清理/)
 })
 
+test('按需核对同目录同名校验文件，保留本轮与文件先后关系，刷新不重复读包体', async (ctx) => {
+  const { get, write, t, shell, opens } = fixture(ctx)
+  const name = '小黑板 Office 1.0.zip'
+  const file = write('发布 目录/' + name, 'contents')
+  const side = file + '.sha256'
+  const digest = createHash('sha256').update('contents').digest('hex')
+  const line = digest.toUpperCase() + '  ' + name
+  t.runs[1].startedAt = 1010000000000
+  fs.utimesSync(file, 1020000000, 1020000000)
+  const locate = () => {
+    const target = get(file)
+    assert(target.kind === 'package')
+    return target
+  }
+  const reader = new PackageReader()
+  const version = locate().info.version
+  const read = async (action: 'hash' | 'checksum' = 'checksum') => {
+    const result = await reader.run('main', { action, token: 'check', version }, locate)
+    assert(result.kind === 'package')
+    return result
+  }
+  const inspect = async () => (await read()).info.checksum
+  assert.deepEqual((await read('hash')).info.checksum, { state: 'missing' })
+  fs.writeFileSync(side, line + '\r\n')
+  assert.equal(locate().info.checksum, undefined)
+  const current = await read('hash')
+  assert.equal(current.info.sha256, digest)
+  assert.deepEqual(current.info.checksum, { state: 'read', expected: digest, older: undefined })
+  fs.renameSync(side, side + '.bak')
+  fs.writeFileSync(side, '0'.repeat(64) + '  ' + name + '\r\n')
+  const view = await presentOutput(current, shell)
+  assert(view.kind === 'package')
+  assert.deepEqual(view.checksum, { state: 'changed' })
+  assert.equal(view.sha256, digest)
+  const updated = (await read()).info
+  assert.equal(updated.sha256, undefined)
+  assert.deepEqual(updated.checksum, {
+    state: 'read',
+    expected: '0'.repeat(64),
+    older: undefined,
+  })
+  fs.writeFileSync(side, line + '\n')
+  fs.utimesSync(side, 1000000000, 1000000000)
+  assert.deepEqual(await inspect(), { state: 'read', expected: digest, older: 'run' })
+  fs.writeFileSync(side, line)
+  fs.utimesSync(side, 1015000000, 1015000000)
+  assert.deepEqual(await inspect(), { state: 'read', expected: digest, older: 'package' })
+  fs.appendFileSync(file, 'changed')
+  assert.equal(await inspect(), undefined)
+  assert.deepEqual(opens, [])
+})
+
+test('同名校验文件不采纳其他名字、路径、多行、异常编码及链接', async (ctx) => {
+  const { get, write } = fixture(ctx)
+  const file = write('dist/demo.zip', 'file')
+  const side = file + '.sha256'
+  const digest = 'a'.repeat(64)
+  const line = digest + '  demo.zip'
+  const reader = new PackageReader()
+  const locate = () => {
+    const target = get(file)
+    assert(target.kind === 'package')
+    return target
+  }
+  const intent = { action: 'checksum', token: 'one', version: locate().info.version } as const
+  const inspect = async () => {
+    const target = await reader.run('main', intent, locate)
+    assert(target.kind === 'package')
+    return target.info.checksum
+  }
+  for (const data of [
+    digest,
+    line.slice(1),
+    'z' + line.slice(1),
+    line + ' ',
+    line + '\r',
+    line + '\n\n',
+    line + '\n' + line,
+    digest + '  ../demo.zip',
+    digest + '  C:\\dist\\demo.zip',
+    digest + '  Demo.zip',
+    digest + ' demo.zip',
+    digest + '   demo.zip',
+    Buffer.concat([Buffer.from(line), Buffer.from([0xff])]),
+    Buffer.alloc(4097),
+  ]) {
+    fs.writeFileSync(side, data)
+    assert.deepEqual(await inspect(), { state: 'format' })
+  }
+  fs.unlinkSync(side)
+  const outside = write('../external.sha256', line)
+  fs.symlinkSync(outside, side)
+  assert.deepEqual(await inspect(), { state: 'unreadable' })
+  fs.unlinkSync(side)
+  fs.linkSync(outside, side)
+  assert.deepEqual(await inspect(), { state: 'unreadable' })
+  fs.unlinkSync(side)
+  fs.mkdirSync(side)
+  assert.deepEqual(await inspect(), { state: 'unreadable' })
+})
+
 test('读取期间可取消，重复点击被合并或拒绝，旧窗口不能取消后一次请求', async (ctx) => {
   const { get, write } = fixture(ctx)
   const file = write('dist/portable.zip', Buffer.alloc(2100000, 123))
