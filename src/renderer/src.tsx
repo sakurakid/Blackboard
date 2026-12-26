@@ -1698,6 +1698,30 @@ function App() {
       </b>
     </>
   )
+  const followUp = t &&
+    d &&
+    p &&
+    !running &&
+    !quote &&
+    !direct &&
+    !t.closed &&
+    !t.proposal &&
+    !d.warning &&
+    !lastError(t) && (
+      <FollowUp
+        task={t}
+        canDevelop={!!(p.git && p.base)}
+        draft={draft}
+        busy={busy || !!db.saveIssue || pictures.uploading}
+        comparison={d.comparison}
+        synthesizer={options?.synthesizer}
+        synthesize={(p) => setRecipients('synthesis', [p])}
+        fill={(text) => {
+          updateDraft(text)
+          input.current?.focus({ preventScroll: true })
+        }}
+      />
+    )
   const starters = t &&
     p &&
     !draft &&
@@ -2190,6 +2214,7 @@ function App() {
                 >
                   <Turns
                     task={t}
+                    summary={d.comparison && followUp}
                     snapshot={snapshot}
                     show={show}
                     pin={running || t.closed ? undefined : pin}
@@ -2281,27 +2306,7 @@ function App() {
                       : undefined
                   }
                 />
-                {!running &&
-                  !quote &&
-                  !direct &&
-                  !t.closed &&
-                  !t.proposal &&
-                  !d.warning &&
-                  !lastError(t) && (
-                    <FollowUp
-                      task={t}
-                      canDevelop={!!(p.git && p.base)}
-                      draft={draft}
-                      busy={busy}
-                      comparison={d.comparison}
-                      synthesizer={options?.synthesizer}
-                      synthesize={(p) => setRecipients('synthesis', [p])}
-                      fill={(text) => {
-                        updateDraft(text)
-                        input.current?.focus({ preventScroll: true })
-                      }}
-                    />
-                  )}
+                {!d.comparison && followUp}
                 {!projectStart &&
                   !executing &&
                   !lastError(t) &&
@@ -2414,6 +2419,7 @@ function App() {
                       alternatives={
                         direct.kind === 'synthesis' ? options.synthesizers : options.reviewers
                       }
+                      comparison={d.comparison}
                       attribution={options.attribution}
                       authorSelected={options.authorSelected}
                       stale={options.staleSource}

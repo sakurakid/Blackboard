@@ -1577,6 +1577,7 @@ export class Engine {
               if (t.direct?.held) restoreQuestion(t, this.detail(t))
               if (
                 t.direct?.kind === 'synthesis' &&
+                !t.direct.customSynthesis &&
                 (t.draft === synthesisPrompt(false) || t.draft === synthesisPrompt(true))
               )
                 t.draft = ''
@@ -1669,17 +1670,22 @@ export class Engine {
                 (t.direct && (t.direct.kind !== 'synthesis' || t.direct.revision !== version))
               )
                 throw Error('综合来源已变化，请重新选择')
-              if (!t.direct && (t.draft || t.attachments?.length || t.proposal))
-                throw Error('已保留现有草稿，请先处理后再综合')
+              if (!t.direct && (t.attachments?.length || t.proposal))
+                throw Error('请先处理图片或待应用的改动，再综合意见')
             }
-            const target = {
+            const target: Direct = {
               kind: v,
               providers: recipients,
               revision: v === 'compare' ? undefined : version,
-            } as const
+            }
             checkDirect(this, t, target, detail)
-            if (v === 'synthesis' && source && !t.direct)
-              t.draft = synthesisPrompt(source.excerpt)
+            if (v === 'synthesis' && source) {
+              // A pasted prompt can be identical to the suggestion. Cancellation must
+              // only discard text we supplied, even across a recipient switch.
+              if (t.direct?.customSynthesis || (!t.direct && t.draft.trim()))
+                target.customSynthesis = true
+              else if (!t.direct) t.draft = synthesisPrompt(source.excerpt)
+            }
             t.direct = target
             break
           }
@@ -1694,6 +1700,8 @@ export class Engine {
             t.single = v === 'yes'
             break
           case 'draft':
+            if (t.direct?.kind === 'synthesis' && !t.direct.customSynthesis && v !== t.draft)
+              t.direct = { ...t.direct, customSynthesis: true }
             t.draft = v
             return this.queueDraft(desktop, t)
           case 'ref':

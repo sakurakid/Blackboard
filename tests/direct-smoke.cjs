@@ -136,8 +136,12 @@ async function exercise(count, pair = false) {
   for (const k of ['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR']) env[k] = root
   delete env.ANTHROPIC_BASE_URL
   if (count === 3) env.DESK_TEST_ACCOUNTS = '1'
+  const scale = process.argv.find((arg) => /^--(125|150|175|200)$/.test(arg))
   const app = await _electron.launch({
-    args: env.DESK_APP ? [] : ['.'],
+    args: [
+      ...(scale ? ['--force-device-scale-factor=' + Number(scale.slice(2)) / 100] : []),
+      ...(env.DESK_APP ? [] : ['.']),
+    ],
     executablePath: env.DESK_APP,
     env,
     timeout: 25000,
@@ -266,7 +270,7 @@ async function exercise(count, pair = false) {
     await shot('answers-' + count)
     const jumps = p.getByRole('navigation', { name: '本轮回答导航' })
     assert.equal(await jumps.count(), 0)
-    const suggestion = p.getByRole('button', { name: '综合各家意见', exact: true })
+    const suggestion = p.getByRole('button', { name: '综合意见', exact: true })
     const groupIcon = (root) => root.getByRole('img', { name: '分别回答' })
     const item = p.locator('#task-' + t.id)
     await groupIcon(p.locator('.tab')).waitFor()
@@ -298,11 +302,11 @@ async function exercise(count, pair = false) {
     }
     if (count === 2) {
       await box.fill('  ')
-      assert(await suggestion.isDisabled())
-      await box.fill('')
+      assert(await suggestion.isEnabled())
       await suggestion.focus()
       await p.keyboard.press('Enter')
       const prompt = await checkDraft(false)
+      await p.locator('.summary-source').filter({ hasText: '来自 Codex · Claude' }).waitFor()
       await p.getByTitle('新建讨论', { exact: true }).click()
       await p.locator('.tab').getByText('新对话').waitFor()
       assert.equal(await suggestion.count(), 0)
@@ -323,6 +327,24 @@ async function exercise(count, pair = false) {
       await suggestion.waitFor()
       assert.equal(await box.inputValue(), '')
       await groupIcon(p.locator('.tab')).waitFor()
+      // Exactly the same text pasted by a user survives a switch and a reload.
+      await box.fill(prompt)
+      await suggestion.click()
+      await synthesis.selectOption('claude')
+      await p.waitForFunction(
+        () =>
+          document.querySelector('[aria-label="综合模型"]')?.value === 'claude' &&
+          !document.querySelector('.cancel-recipients').disabled,
+      )
+      assert.deepEqual((await state()).tasks.find((x) => x.id === t.id).direct.providers, [
+        'claude',
+      ])
+      await p.reload()
+      await synthesis.waitFor()
+      assert.equal(await synthesis.inputValue(), 'claude')
+      await p.getByRole('button', { name: '取消综合' }).click()
+      await suggestion.waitFor()
+      assert.equal(await box.inputValue(), prompt)
       await follow.ask({ app, p, box, root, shot, state, earlyEnter })
       // In a real worktree, one failed answer must leave only the retry.
       // Once complete the follow-up stays read-only and requires its own Enter.
@@ -410,7 +432,7 @@ async function exercise(count, pair = false) {
       await panel.locator('.inspect-body .answer').getByText('正在核对预约冲突').waitFor()
       await panel.close()
       await p.bringToFront()
-      await box.fill('先留这份草稿')
+      await box.fill('只讨论支付超时后的处理，列出三家的分歧。')
       await marker.evaluate((el) => el.scrollIntoView({ block: 'center' }))
       const y = (target) => target.evaluate((el) => el.getBoundingClientRect().top)
       await p.waitForFunction(
@@ -426,7 +448,7 @@ async function exercise(count, pair = false) {
       )
       assert(Math.abs((await y(marker)) - before) <= 2, '出现导航后阅读位置发生变化')
       assert(await box.evaluate((el) => el === document.activeElement), '不能从输入框夺走焦点')
-      assert.equal(await box.inputValue(), '先留这份草稿')
+      assert.equal(await box.inputValue(), '只讨论支付超时后的处理，列出三家的分歧。')
       assert(await jumps.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
       for (const provider of ['Claude', 'Codex', 'Google']) {
         const button = jumps.getByRole('button', { name: provider })
@@ -440,11 +462,36 @@ async function exercise(count, pair = false) {
         assert(offset >= 36 && offset <= 80, '跳转后不能挡住回复 ' + offset)
       }
       await shot('long-compare')
+      assert(await suggestion.isEnabled())
+      await jumps.getByRole('button', { name: '综合意见' }).waitFor()
+      assert.match(await suggestion.getAttribute('title'), /带上草稿/)
+      const sections = p.locator('article').last().locator('.message')
+      const offsets = () =>
+        sections.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().top))
+      const positions = await offsets()
+      assert.equal(positions.length, 3)
+      await earlyEnter(suggestion)
+      await synthesis.waitFor()
+      await readyAgain.waitFor()
+      await p.locator('.summary-source').getByText('已摘录').waitFor()
+      assert.equal(await box.inputValue(), '只讨论支付超时后的处理，列出三家的分歧。')
+      assert.equal((await state()).tasks[0].runs.length, 6)
+      const shifts = (await offsets()).map((top, i) => Math.abs(top - positions[i]))
+      assert(
+        shifts.length === 3 && shifts.every((d) => d <= 2),
+        '准备综合不改变阅读位置 ' + shifts,
+      )
+      assert(
+        await p
+          .locator('.summary-source .ellipsis')
+          .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      )
+      console.log('Summary geometry', await p.evaluate(() => window.devicePixelRatio), shifts)
+      await shot('synthesis-draft')
+      await p.getByRole('button', { name: '取消综合' }).click()
+      await suggestion.waitFor()
       await jumps.getByText('原问题').click()
       assert.match(await p.locator('.question:focus').textContent(), /对照长答/)
-      assert(await suggestion.isDisabled())
-      await p.getByText('已保留现有草稿').waitFor()
-      await p.getByText('长内容已摘录').waitFor()
       const { detail } = await state()
       assert(detail.log.length > 20000)
       await p.getByTitle('查看下轮上下文').click()
@@ -474,7 +521,7 @@ async function exercise(count, pair = false) {
       assert.doesNotMatch(recent, /独立回答用户原始请求/)
       await p.keyboard.press('Escape')
       await preview.waitFor({ state: 'hidden' })
-      assert.equal(await box.inputValue(), '先留这份草稿')
+      assert.equal(await box.inputValue(), '只讨论支付超时后的处理，列出三家的分歧。')
       await box.fill('')
       await suggestion.click()
       const prompt = await checkDraft(true)
@@ -485,10 +532,20 @@ async function exercise(count, pair = false) {
           .locator('.direct-recipients')
           .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
       )
-      await box.fill(prompt + '继续讨论，请综合刚才的三份结论。')
+      await p.getByRole('button', { name: '取消综合' }).click()
+      await suggestion.waitFor()
+      assert.equal(await box.inputValue(), '')
+      const focus = '继续讨论，请综合刚才的三份结论。只保留能验证的依据。'
+      await box.fill(focus)
+      await suggestion.click()
+      await synthesis.waitFor()
+      assert.equal(await box.inputValue(), focus)
+      assert(!fs.existsSync(path.join(root, 'followup.call')))
       await box.press('Enter')
       await p.locator('article').nth(2).locator('.message .prose p').first().waitFor()
-      assert(fs.readFileSync(path.join(root, 'followup.call'), 'utf8').includes(detail.context))
+      const delivered = fs.readFileSync(path.join(root, 'followup.call'), 'utf8')
+      assert(delivered.includes(detail.context) && delivered.includes(focus))
+      assert(delivered.includes('按本轮用户要求综合') && !delivered.includes(prompt))
       assert.equal(await jumps.count(), 1)
       assert.equal(await suggestion.count(), 0)
       assert.equal(await groupIcon(p.locator('.tab')).count(), 0)

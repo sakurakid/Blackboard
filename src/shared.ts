@@ -111,6 +111,7 @@ export type AnswerSource = { id: string; provider: Provider; revision: string }
 export type Direct = {
   reviewerKey?: string
   defaultReview?: true
+  customSynthesis?: true
   held?: { message: boolean; images: string[] }
   source?: AnswerSource
   kind: 'compare' | 'review' | 'synthesis' | 'partner' | 'pair' | 'follow'

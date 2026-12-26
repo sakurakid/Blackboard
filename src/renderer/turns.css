@@ -90,6 +90,8 @@ article.turn:first-of-type {
   color: var(--blue);
 }
 .msg-tools .follow-answer {
+  /* Match the icon buttons when selecting a reply hides this action. */
+  line-height: 16px;
   color: var(--soft);
 }
 /* Keep the secondary targets in place and reachable by Tab. */

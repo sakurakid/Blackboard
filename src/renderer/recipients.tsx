@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { ArrowLeftRight, ArrowRight, Quote, Check, Plus, X } from 'lucide-react'
 import type { recipientState } from '../direct'
-import { names, type Model, type Direct, type Provider } from '../shared'
+import { names, type Detail, type Model, type Direct, type Provider } from '../shared'
 
 const list = (providers: Provider[]) => providers.map((p) => names[p]).join(' · ')
 
@@ -271,6 +271,7 @@ export function RecipientBar({
   target,
   alternatives,
   attribution,
+  comparison,
   authorSelected,
   state,
   stale,
@@ -281,6 +282,7 @@ export function RecipientBar({
   target: Direct
   alternatives: Provider[]
   attribution: string
+  comparison?: Detail['comparison']
   authorSelected: boolean
   state: ReturnType<typeof recipientState>
   stale: boolean
@@ -292,6 +294,7 @@ export function RecipientBar({
   const { missing, toggles, replacement } = state
   const review = target.kind === 'review'
   const summary = target.kind === 'synthesis'
+  const source = summary && comparison && !stale && '来自 ' + list(comparison.providers)
   const switchOne =
     !stale &&
     (review || summary) &&
@@ -348,6 +351,14 @@ export function RecipientBar({
           </div>
         ) : (
           <span className={review ? 'review-name' : undefined}>{list(target.providers)}</span>
+        )}
+        {source && (
+          <small className="summary-source row">
+            <span className="ellipsis" title={source}>
+              {source}
+            </span>
+            {comparison?.excerpt && <span>已摘录</span>}
+          </small>
         )}
         {review && !stale && !missing.length && (
           <small className="review-source ellipsis" title={attribution}>

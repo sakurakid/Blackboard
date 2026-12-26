@@ -148,27 +148,28 @@ export function FollowUp({
     )
   }
   if (task.single || task.access === 'write') return null
+  const blocked = task.attachments?.length
+    ? '请先移除草稿中的图片'
+    : !synthesizer
+      ? '原参与者暂不可用'
+      : ''
+  const label =
+    synthesizer && !blocked
+      ? '交给 ' + names[synthesizer] + (draft.trim() ? ' · 带上草稿' : '')
+      : blocked
   return (
     <div className="compare-follow row">
       <button
         type="button"
         aria-describedby="synthesis-recipient"
-        disabled={busy || occupied || !synthesizer}
-        title={
-          occupied
-            ? '保留现有草稿，清空后可重新填入'
-            : '准备只读草稿，可更换参与者，确认后再发送'
-        }
+        disabled={busy || !!blocked}
+        title={blocked || label + '，准备只读追问，确认后再发送'}
         onClick={() => synthesizer && synthesize(synthesizer)}
       >
-        综合各家意见 <ArrowDown />
+        综合意见 <ArrowDown />
       </button>
-      <small id="synthesis-recipient">
-        {occupied
-          ? '已保留现有草稿'
-          : synthesizer
-            ? '交给 ' + names[synthesizer]
-            : '原参与者暂不可用'}
+      <small id="synthesis-recipient" className="ellipsis" title={label}>
+        {label}
       </small>
       {comparison.excerpt && <small>长内容已摘录</small>}
     </div>

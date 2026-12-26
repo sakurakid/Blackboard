@@ -367,11 +367,13 @@ function Answer({
     </section>
   )
 }
-function ComparisonLinks({ finished }: { finished: Run[] }) {
-  // Only completed direct answers qualify. Never grow or shrink the toolbar
-  // on individual streaming updates.
-  if (finished.length < 2 || !finished.some(needsNavigation)) return null
+// Composer edits can change the next action without re-rendering long answers.
+const SummaryAction = React.createContext<React.ReactNode>(null)
+function SummarySlot() {
+  return React.useContext(SummaryAction)
+}
 
+function ComparisonLinks({ finished }: { finished: Run[] }) {
   function jump(button: HTMLButtonElement, id?: string) {
     const turn = button.closest('article')
     const target = id
@@ -401,6 +403,7 @@ function ComparisonLinks({ finished }: { finished: Run[] }) {
           {sender(r)}
         </button>
       ))}
+      <SummarySlot />
     </nav>
   )
 }
@@ -411,6 +414,8 @@ function Turn({ runs, show }: { runs: Run[]; show: (id: string) => void }) {
   const active = runs.some((r) => r.state === '执行中')
   const failure = runs.find((r) => r.state === '失败') || runs.find((r) => r.state === '已中断')
   const finished = runs.filter((r) => r.state === '已完成')
+  const comparison = !active && dispatch?.direct?.kind === 'compare'
+  const links = comparison && finished.length >= 2 && finished.some(needsNavigation)
   const native = runs.some((r) => r.native)
   const isolated = runs.find((r) => r.isolated && r.files?.length)
   const grouped =
@@ -446,9 +451,7 @@ function Turn({ runs, show }: { runs: Run[]; show: (id: string) => void }) {
       }
     >
       <Question run={first} />
-      {!active && dispatch?.direct?.kind === 'compare' && (
-        <ComparisonLinks finished={finished} />
-      )}
+      {links && <ComparisonLinks finished={finished} />}
       {collapsed.length > 0 && (
         <details className="work-summary">
           <summary className="row">
@@ -508,6 +511,7 @@ function Turn({ runs, show }: { runs: Run[]; show: (id: string) => void }) {
           {dispatch && runs.length < dispatch.steps.length ? '剩余步骤未执行。' : ''}
         </small>
       )}
+      {comparison && !links && <SummarySlot />}
     </article>
   )
 }
@@ -537,6 +541,7 @@ export function Turns({
   snapshot,
   show,
   receipt,
+  summary,
   pin,
   answers,
   choose,
@@ -546,6 +551,7 @@ export function Turns({
   snapshot?: string
   show: (id: string) => void
   receipt: React.ReactNode
+  summary?: React.ReactNode
   pin?: Pin
   answers?: AnswerSource[]
   choose?: ChooseAnswer
@@ -588,7 +594,9 @@ export function Turns({
           {(!anchor || anchor === 'initial') && receipt}
           {groups.map((g) => (
             <React.Fragment key={g[0].dispatch?.planner?.id || g[0].dispatch?.id || g[0].id}>
-              <MemoTurn runs={g} show={show} />
+              <SummaryAction.Provider value={g === groups.at(-1) ? summary : null}>
+                <MemoTurn runs={g} show={show} />
+              </SummaryAction.Provider>
               {task.restored && (g[0].dispatch?.id || g[0].id) === task.restored.group && (
                 <small className="restored" title={task.restored.files.join('\n')}>
                   已撤回本轮 {task.restored.files.length} 个文件的改动

@@ -150,7 +150,7 @@ module.exports = async function pair({
   console.log(
     'Explicit pair preserved over reload, missing CLI and retry. Calls Codex 0, Google 1, Claude 2.',
   )
-  const suggestion = p.getByRole('button', { name: '综合各家意见', exact: true })
+  const suggestion = p.getByRole('button', { name: '综合意见', exact: true })
   await p.getByText('交给 Google', { exact: true }).waitFor()
   // User input in the same JS turn as the request must outlive the worker reply.
   await suggestion.evaluate((button) => {

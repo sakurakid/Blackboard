@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import fs from 'node:fs'
-import { directKey, recipientState, reviewRevision } from '../src/direct'
+import { directKey, recipientState, reviewRevision, synthesisPrompt } from '../src/direct'
 import { Engine } from '../src/main/engine'
 import { hash, git } from '../src/main/workspace'
 import { providers, status, type Provider } from '../src/shared'
@@ -1332,7 +1332,8 @@ test('综合只交给上一组的一家，不改默认设置，失败补答仍�
   assert.throws(() => prepare(['codex']), /接收者/)
   assert.throws(() => prepare(['google'], 'stale'), /来源/)
   act('draft', '未完成的原稿')
-  assert.throws(() => prepare(['google']), /现有草稿/)
+  prepare(['google'])
+  act('direct')
   assert.equal(t.draft, '未完成的原稿')
   act('draft')
   prepare(['google'])
@@ -1376,6 +1377,68 @@ test('综合只交给上一组的一家，不改默认设置，失败补答仍�
     for (const phrase of ['甲建议事务回滚', '乙建议保留旧数据', '两种策略有何区别？', edited])
       assert(stdin(call).includes(phrase))
   }
+})
+
+test('综合沿用自写要求，换人和重启后取消仍保留，带图草稿不自动转交', async (ctx) => {
+  const { t, e, root, act, send, done, calls, stdin } = scenario(ctx, {
+    codex: [{ answer: '先生成校验值' }],
+    google: [{ answer: '先确认回退方案' }, { answer: '有两个风险' }],
+  })
+  const id = t.id
+  e.handle({ action: 'direct', id, value: 'compare', recipients: ['codex', 'google'] })
+  send('两种交付方式如何选？')
+  await done()
+  const version = e.detail(t).comparison!.revision
+  const choose = (provider: Provider) =>
+    e.handle({ action: 'direct', id, value: 'synthesis', recipients: [provider], version })
+  const template = synthesisPrompt(false)
+  act('draft', template)
+  choose('codex')
+  choose('google')
+  const opened = new Engine(root)
+  opened.handle({ action: 'direct', id })
+  const restored = opened.db.tasks.find((x) => x.id === id)!
+  assert.equal(restored.draft, template)
+  assert(!restored.direct)
+  act('direct')
+  assert.equal(t.draft, template)
+  act('draft')
+  choose('codex')
+  act('draft', '只谈风险')
+  act('draft', template)
+  act('direct')
+  assert.equal(t.draft, template)
+
+  const focus = '  只谈发布风险。\n列出还需我确认的事。  '
+  act('draft', focus)
+  const image =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  act('attach', image)
+  assert.throws(() => choose('google'), /图片/)
+  assert(!t.direct)
+  assert.equal(t.draft, focus)
+  assert.equal(t.attachments?.length, 1)
+  act('detach', t.attachments![0].src)
+  choose('codex')
+  choose('google')
+  assert.equal(t.draft, focus)
+  assert.deepEqual(calls(), ['codex-0.txt', 'google-0.txt'])
+  send(focus)
+  await done()
+  assert.deepEqual(calls(), ['codex-0.txt', 'google-0.txt', 'google-1.txt'])
+  const delivered = stdin('google-1')
+  for (const part of [
+    focus.trim(),
+    '两种交付方式如何选？',
+    '先生成校验值',
+    '先确认回退方案',
+    '按本轮用户要求综合',
+  ])
+    assert(delivered.includes(part), part)
+  assert(!delivered.includes(template))
+  assert(!t.runs.at(-1)?.native && !t.runs.at(-1)?.dispatch?.planner)
+  assert.equal(t.provider, 'codex')
+  assert.equal(t.runs.at(-1)?.state, '已完成')
 })
 
 test('综合草稿拒绝已更改的日志、过期组和组外接收者，取消时保留用户编辑', async (ctx) => {
