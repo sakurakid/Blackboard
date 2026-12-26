@@ -1,0 +1,1888 @@
+import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } from './branches'
+import { Diff } from './review'
+import { OutputLink } from './outputs'
+import { Board, Resume, Rename, shortcuts } from './collaboration'
+import { Turns, PreviewImage, commitAnchor } from './turns'
+import { RunWindow } from './run-window'
+import { useImages } from './attachments'
+import { Progress } from './activity'
+import React, { useEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  Archive,
+  ArchiveRestore,
+  Undo2,
+  UsersRound,
+  Wrench,
+  UserRound,
+  FlaskConical,
+  ArrowUp,
+  ArrowRight,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  Clock3,
+  Copy,
+  FileCode2,
+  Globe,
+  Eye,
+  FileDiff,
+  FolderOpen,
+  FolderPlus,
+  GitBranch,
+  GitMerge,
+  Layers,
+  Loader,
+  Maximize2,
+  MoreHorizontal,
+  PanelLeft,
+  PanelRight,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings2,
+  Square,
+  SquarePen,
+  X,
+} from 'lucide-react'
+import {
+  lastError,
+  merging,
+  displayModel,
+  edits,
+  references,
+  names,
+  status,
+  type Snapshot,
+  type Task,
+} from '../shared'
+import {
+  Floating,
+  ContextPreview,
+  Limits,
+  Logo,
+  Picker,
+  Usage,
+  providers,
+  current,
+  accountName,
+  type Act,
+} from './pickers'
+import './style.css'
+import './conversation.css'
+import './turns.css'
+import './review.css'
+function testCounts(output = '') {
+  const junit = output.match(/^OK \(([1-9]\d*) tests?\)\s*$/m)?.[1]
+  if (junit) return junit + '/' + junit
+  const total = output.match(/^(?:ℹ|#) tests (\d+)$/m)?.[1]
+  const passed = output.match(/^(?:ℹ|#) pass (\d+)$/m)?.[1]
+  return total && passed ? passed + '/' + total : ''
+}
+const mac = navigator.platform.includes('Mac')
+function FileLabel({ path }: { path: string }) {
+  const split = path.lastIndexOf('/')
+  return (
+    <span className="grow file-label" title={path}>
+      <span className="ellipsis">{path.slice(split + 1)}</span>
+      {split > 0 && <small className="ellipsis">{path.slice(0, split)}</small>}
+    </span>
+  )
+}
+function Modal({
+  title,
+  children,
+  close,
+  wide = false,
+}: {
+  title: string
+  children: React.ReactNode
+  close: () => void
+  wide?: boolean
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    ref.current?.showModal()
+  }, [])
+  return (
+    <dialog ref={ref} className={wide ? 'wide' : ''} onCancel={close}>
+      <header className="row">
+        <h3 className="grow">{title}</h3>
+        <button onClick={close}>
+          <X />
+        </button>
+      </header>
+      <div className="dialog-body">{children}</div>
+    </dialog>
+  )
+}
+function Create({
+  initial,
+  db,
+  act,
+  finish,
+}: {
+  initial: string
+  db: Snapshot
+  act: Act
+  finish: () => void
+}) {
+  const [id, setId] = useState(initial || db.projects[0]?.id),
+    p = db.projects.find((p) => p.id === id)!
+  const [title, setTitle] = useState('')
+  return (
+    <BranchForm key={id} project={p} title={title} act={act} finish={finish}>
+      <label>
+        项目
+        <select title={p.path} value={id} onChange={(e) => setId(e.target.value)}>
+          {db.projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        任务名称 <small>留空时使用第一条消息</small>
+        <input
+          autoFocus
+          maxLength={120}
+          placeholder="例如，修复并发请求重复切号"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+      </label>
+      {p.empty && (
+        <div className="row init">
+          <small className="grow">空目录可初始化本地 Git 仓库并创建空提交。</small>
+          <button type="button" onClick={() => act({ action: 'initialize', id })}>
+            初始化并开始
+          </button>
+        </div>
+      )}
+    </BranchForm>
+  )
+}
+function Preferences({ db, act }: { db: Snapshot; act: Act }) {
+  const [probing, setProbing] = useState<string[]>([])
+  return (
+    <>
+      <p>默认沿用本机 CLI 登录与中转配置。额外添加的账号使用独立目录，需分别登录。</p>
+      {providers.map((p) => {
+        const tool = db.tools[p],
+          dir = db.profilesRoot + (mac ? '/' : '\\') + p + (mac ? '/' : '\\') + tool.account
+        const variable = p === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'
+        const executable = tool.path || (p === 'google' ? 'agy' : p)
+        const shell = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'"
+        const profile = current(db, p)
+        const command = profile.native
+          ? (mac ? shell(executable) : "& '" + executable.replaceAll("'", "''") + "'") +
+            (p === 'claude' ? ' auth login' : ' login')
+          : mac
+            ? variable +
+              '=' +
+              shell(dir) +
+              ' ' +
+              shell(executable) +
+              ' ' +
+              (p === 'codex' ? 'login' : 'auth login')
+            : '$env:' +
+              variable +
+              "='" +
+              dir.replaceAll("'", "''") +
+              "'; & '" +
+              executable.replaceAll("'", "''") +
+              "' " +
+              (p === 'codex' ? 'login' : 'auth login')
+        return (
+          <section key={p} className="preferences">
+            <div className="row">
+              <Logo p={p} />
+              <b className="grow">
+                {names[p]} · {accountName(profile)}
+              </b>
+              <small>{tool.version || '未检测到 CLI'}</small>
+            </div>
+            <div className="row">
+              <code className="grow ellipsis" title={tool.path}>
+                {tool.path || '尚未设置'}
+              </code>
+              <button onClick={() => act({ action: 'binary', provider: p })}>指定路径</button>
+              <button
+                title="恢复自动探测"
+                disabled={probing.includes(p)}
+                onClick={async () => {
+                  setProbing((prev) => [...prev, p])
+                  try {
+                    await act({ action: 'probe', provider: p })
+                  } finally {
+                    setProbing((prev) => prev.filter((x) => x !== p))
+                  }
+                }}
+              >
+                <RefreshCw className={probing.includes(p) ? 'spin' : ''} />
+              </button>
+            </div>
+            {tool.paths.length > 1 && (
+              <details>
+                <summary>检测到 {tool.paths.length} 条路径</summary>
+                {tool.paths.map((s) => (
+                  <p key={s}>{s}</p>
+                ))}
+              </details>
+            )}
+            {!profile.info?.relay && (
+              <details>
+                <summary>登录命令</summary>
+                <pre className="document">{command}</pre>
+                <button onClick={() => navigator.clipboard.writeText(command)}>
+                  <Copy />
+                  复制命令
+                </button>
+              </details>
+            )}
+            {!profile.native && <Limits key={tool.account} p={p} db={db} act={act} />}
+          </section>
+        )
+      })}
+      <p>
+        左下角可切换 Codex 和 Claude 账号。Google 通过本机 Antigravity CLI 执行任务并读取 Gemini
+        型号与额度。切换 Google 账号请使用 agy login。
+      </p>
+    </>
+  )
+}
+function App() {
+  const commitVersion = useRef('')
+  const [db, setDB] = useState<Snapshot>(),
+    [error, setError] = useState(''),
+    [modal, show] = useState(''),
+    [pop, setPop] = useState<{ el: HTMLElement; kind: string }>(),
+    [pid, setPid] = useState(''),
+    [q, setQ] = useState(''),
+    [filter, setFilter] = useState('全部'),
+    [undoRequest, setUndoRequest] = useState<{ task: string; id: string; file?: string }>(),
+    [idx, setIdx] = useState(0),
+    [sourceView, setSourceView] = useState(false),
+    [editIndex, setEditIndex] = useState(0),
+    [tab, setTab] = useState('改动'),
+    [draft, setDraft] = useState(''),
+    [board, setBoard] = useState(''),
+    [notes, setNotes] = useState(true),
+    [left, setLeft] = useState(true),
+    [right, setRight] = useState(innerWidth >= 1100),
+    [collapsed, collapse] = useState<string[]>([]),
+    [busy, setBusy] = useState(false)
+  const search = useRef<HTMLInputElement>(null),
+    input = useRef<HTMLTextAreaElement>(null),
+    stream = useRef<HTMLDivElement>(null)
+  const currentId = useRef(''),
+    pending = useRef(false)
+  const act: Act = async (c) => {
+    const lock = !['get', 'syncAccounts', 'fetch', 'probe'].includes(c.action)
+    if (lock && pending.current) return
+    if (c.action === 'fetch' || c.action === 'probe') setError('')
+    if (lock) {
+      pending.current = true
+      setBusy(true)
+    }
+    try {
+      const snapshot = await window.desk.invoke(c)
+      if (!snapshot) return
+      if (lock) setError('')
+      setDB(snapshot)
+      if (
+        currentId.current !== snapshot.current ||
+        ['send', 'sample', 'retry'].includes(c.action)
+      ) {
+        currentId.current = snapshot.current
+        if (['quick', 'new', 'sample', 'send', 'retry'].includes(c.action)) setFilter('全部')
+        setDraft((old) =>
+          (c.action === 'send' || c.action === 'retry') && old !== draft
+            ? old
+            : snapshot.tasks.find((t) => t.id === snapshot.current)?.draft || '',
+        )
+        const chosen = snapshot.tasks.find((x) => x.id === snapshot.current)
+        if (c.action !== 'send')
+          setTab(
+            chosen?.commit || (chosen?.runs.at(-1)?.native && chosen.changeCount)
+              ? '改动'
+              : chosen?.runs.at(-1)?.dispatch
+                ? '进展'
+                : '改动',
+          )
+        setIdx(0)
+        setSourceView(false)
+
+        if (c.action === 'new' || c.action === 'quick')
+          requestAnimationFrame(() => input.current?.focus())
+      } else if (
+        c.action === 'get' &&
+        snapshot.tasks.some((t) => t.id === snapshot.current && lastError(t))
+      ) {
+        setDraft((old) => old || snapshot.tasks.find((t) => t.id === snapshot.current)?.draft || '')
+      }
+      return snapshot
+    } catch (e) {
+      setError((e as Error).message.replace(/^.*?Error: /, '').slice(0, 540))
+    } finally {
+      if (lock) {
+        pending.current = false
+        setBusy(false)
+      }
+    }
+  }
+  const refresh = () => act({ action: 'get' })
+  useEffect(() => {
+    void refresh()
+    const unsub = window.desk.subscribe((lost) => {
+      if (lost) setError('工作进程已退出。请重新加载窗口并核对上一次操作。')
+      else void refresh()
+    })
+    const update = () => {
+      setLeft(true)
+      setRight(innerWidth >= 1100)
+      setPop(undefined)
+    }
+    const tick = setInterval(() => setDB((x) => (x ? { ...x } : x)), 30000)
+    window.addEventListener('resize', update)
+    return () => {
+      unsub()
+      clearInterval(tick)
+      window.removeEventListener('resize', update)
+    }
+  }, [])
+  const t = db?.tasks.find((x) => x.id === db.current),
+    d = db?.detail,
+    p = db?.projects.find((x) => x.id === t?.pid)
+  const contextSize = React.useMemo(() => {
+    const size = new TextEncoder().encode(d?.context ?? '').length
+    return size < 1024 ? size + ' B' : (size / 1024).toFixed(size < 10240 ? 1 : 0) + ' KB'
+  }, [d?.context])
+  useEffect(() => {
+    if (!t?.unread || modal) return
+    const { id, unread } = t
+    let reading = false
+    const read = () => {
+      if (reading || !document.hasFocus() || document.hidden) return
+      reading = true
+      void window.desk
+        .invoke({ action: 'read', id, version: unread })
+        .then(() => {
+          setDB(
+            (old) =>
+              old && {
+                ...old,
+                tasks: old.tasks.map((row) =>
+                  row.id === id && row.unread === unread ? { ...row, unread: undefined } : row,
+                ),
+              },
+          )
+        })
+        .catch(() => {
+          reading = false
+        })
+    }
+    read()
+    window.addEventListener('focus', read)
+    return () => window.removeEventListener('focus', read)
+  }, [t?.id, t?.unread, modal])
+  const recipient = t?.provider
+  const signedOut = recipient && db && current(db, recipient).info?.signedOut
+  const hasMessage = !!draft.trim() || !!t?.attachments?.length
+  const r = t?.runs.at(-1),
+    testing = t?.test?.state === '测试中',
+    executing = !!t?.runs.some((x) => x.state === '执行中'),
+    integrating = !!t && merging(t),
+    running = executing || testing || integrating,
+    stopLabel = integrating ? '停止合并' : testing ? '停止测试' : '停止执行'
+  const filesChanged = !!d?.changes.length
+  const contextRun = modal ? t?.runs.find((x) => x.id === modal) : undefined
+  useEffect(() => {
+    if (executing && (r?.dispatch || r?.native)) setTab((old) => (old === '黑板' ? old : '进展'))
+    else if (!executing && (r?.native || r?.dispatch) && filesChanged)
+      setTab((old) => (old === '黑板' ? old : '改动'))
+  }, [r?.dispatch?.id, r?.native, executing, filesChanged])
+  const pictures = useImages(
+    t?.id,
+    act,
+    setError,
+    running,
+    t && db
+      ? {
+          ...shortcuts(db, t),
+          fill: (instruction) => {
+            const next = draft.startsWith(instruction) ? draft : instruction + '\n' + draft
+            if (next.length > 40000) return setError('草稿过长，请先缩短内容')
+            updateDraft(next)
+            requestAnimationFrame(() => {
+              input.current?.focus()
+              input.current?.setSelectionRange(next.length, next.length)
+            })
+          },
+        }
+      : undefined,
+  )
+  const proposed = edits(t?.proposal)
+  const selected = proposed[editIndex] || proposed[0]
+  const unmerged = !!(
+    r?.dispatch &&
+    t?.runs.some(
+      (item) => item.dispatch?.id === r.dispatch!.id && item.isolated && item.files?.length,
+    )
+  )
+  const passed = t?.test?.state === '通过'
+  const result = mergeInfo(t)
+  const integrated = result?.state === '已合并' ? result : undefined
+  const counts = testCounts(t?.test?.output)
+  const needsDeps = t?.test?.state === '失败' && !!t.test.missingDependency
+  const testCommand = d?.testPlan?.command || t?.test?.command
+  const junit = testCommand?.startsWith('JUnit 4 ')
+  const testLabel = needsDeps
+    ? '未运行 · 缺少依赖'
+    : !t?.test
+      ? junit
+        ? '运行 JVM 单测'
+        : '运行测试'
+      : testing
+        ? '测试中'
+        : t.test.state === '已过期'
+          ? '需重测'
+          : (junit ? 'JVM 单测' : '测试') + t.test.state + (counts ? ' · ' + counts : '')
+  const needsTest = (d?.testPlan || t?.test) && !passed
+  const testButton = (t?.test || d?.testPlan) && !t?.proposal && !executing && (
+    <button
+      className={
+        'test-link ' + (passed ? (unmerged ? '' : 'green') : t?.test?.state === '失败' ? 'red' : '')
+      }
+      title={unmerged ? '只验证当前工作树，未包含尚未汇入的改动' : testCommand}
+      onClick={() => show('test')}
+    >
+      {testing ? <Loader className="spin" /> : <FlaskConical />}
+      {result && '提交前 · '}
+      {unmerged && passed ? '上次测试' + (counts ? ' · ' + counts : '') : testLabel}
+    </button>
+  )
+  const fixTests = !needsDeps &&
+    !running &&
+    !t?.commit &&
+    !t?.proposal &&
+    t?.test?.state === '失败' &&
+    d && (
+      <button
+        className="fix-tests"
+        disabled={busy}
+        title="把修复要求和失败日志填入草稿，确认后自行发送"
+        onClick={async () => {
+          const next = await action('fixTests', draft, d.version)
+          if (!next) return
+          const prepared = next.tasks.find((x) => x.id === t.id)?.draft
+          if (prepared === undefined) return
+          setDraft((value) => (value === draft ? prepared : value))
+          if (modal === 'test') close()
+          requestAnimationFrame(() => {
+            input.current?.focus()
+            input.current?.setSelectionRange(draft.length, draft.length)
+            if (input.current) input.current.scrollTop = 0
+          })
+        }}
+      >
+        <Wrench />
+        带日志修复
+      </button>
+    )
+  const history = !!t?.commit && !filesChanged && !!d?.committed
+  const comparable = !!(history && integrated?.before && integrated.commit && d?.integrated)
+  const mergedView = comparable && !sourceView
+  const files = (mergedView ? d?.integrated : history ? d?.committed : d?.changes) || [],
+    f = files[idx] || files[0]
+  const revision = mergedView ? integrated?.commit : t?.commit
+  const previous = mergedView ? integrated?.before : t?.head
+  useEffect(() => {
+    setSourceView(false)
+    setIdx(0)
+  }, [integrated?.commit, t?.id])
+
+  const pages = files.filter((x) => x.kind !== 'D' && /\.html?$/i.test(x.path))
+  const site =
+    pages.find((x) => /(^|\/)index\.html?$/i.test(x.path))?.path ||
+    (pages.length === 1 ? pages[0].path : d?.page)
+  // Keep a single shortcut visible even after later messages move the receipt offscreen.
+  const pageInFooter = t?.commit
+    ? commitAnchor(t) !== t.runs.at(-1)?.id || !t.runs.length
+    : !files.length
+  const openPage =
+    site && t && !mergedView && !t.closed && !running ? (
+      <OutputLink id={t.id} value={site} title={'用系统默认应用打开 ' + site} className="page-link">
+        <Globe /> 打开网页
+      </OutputLink>
+    ) : null
+  const label = (item: Task) => (item === t && d?.warning ? '待核对' : status(item))
+
+  const close = () => {
+    show('')
+    setError('')
+  }
+  // A delayed selection must not dismiss the next menu.
+  const hide = () => setPop((current) => (current === pop ? undefined : current))
+  const picker = (kind: string) => (e: React.MouseEvent<HTMLButtonElement>) =>
+    setPop(pop?.el === e.currentTarget ? undefined : { el: e.currentTarget, kind })
+  const action = (a: string, value?: string, version?: string) =>
+    act({ action: a, id: t?.id, value, version })
+  const choose = async (id: string) => {
+    hide()
+    if (filter === '待处理' && db?.tasks.find((row) => row.id === id)?.unread) setFilter('全部')
+    await act({ action: 'select', id })
+    if (innerWidth < 1100) setRight(false)
+  }
+  const add = async () => {
+    const result = await act({ action: 'folder' })
+    if (result?.projects.length) {
+      setPid(result.projects.at(-1)!.id)
+      show('new')
+    }
+  }
+  const create = (id?: string) => {
+    if (!db?.projects.length) return void add()
+    setPid(id || p?.id || db.projects[0].id)
+    show('new')
+  }
+  function panel(name: string) {
+    setRight(true)
+    setTab(name)
+    if (innerWidth < 1100) setLeft(false)
+  }
+  async function sendMessage() {
+    if (!t || !d || !hasMessage || running || busy || pictures.uploading || t.proposal || signedOut)
+      return
+    follow.current = true
+    if (await action('send', draft, d.contextKey)) input.current?.focus()
+  }
+  function updateDraft(value: string) {
+    setDraft(value)
+    void window.desk.invoke({ action: 'draft', id: t?.id, value }).catch((e) => setError(e.message))
+  }
+  async function pin(id: string) {
+    const updated = await action('pinAnswer', id)
+    if (!updated || updated.current !== t?.id) return false
+    setNotes(true)
+    panel('黑板')
+    requestAnimationFrame(() => {
+      const body = document.querySelector('.board-panel')?.parentElement
+      if (body) body.scrollTop = body.scrollHeight
+    })
+    return true
+  }
+  // Keep the latest reply visible as images load or the composer grows.
+  // Scrolling up to read an older message suspends following the conversation.
+  const follow = useRef(true)
+  React.useLayoutEffect(() => {
+    const el = stream.current
+    if (!el) return
+    follow.current = true
+    let pinnedAt = -1
+    const pin = () => {
+      if (!follow.current) return
+      el.style.overflowAnchor = 'none'
+      el.scrollTop = el.scrollHeight
+      pinnedAt = el.scrollTop
+    }
+    const track = () => {
+      // A second reply can grow before the scroll event from pin() arrives.
+      // Only a change of position means the reader has scrolled away.
+      if (follow.current && el.scrollTop === pinnedAt) return
+      follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 32
+      el.style.overflowAnchor = follow.current ? 'none' : ''
+    }
+    pin()
+    const observer = new ResizeObserver(pin)
+    observer.observe(el)
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
+    el.addEventListener('scroll', track)
+    return () => {
+      el.removeEventListener('scroll', track)
+      observer.disconnect()
+    }
+  }, [t?.id])
+  React.useLayoutEffect(() => {
+    const node = document.querySelector('.tree .task.active')
+    if (!node) return
+    const reveal = () => node.scrollIntoView({ block: 'nearest' })
+    reveal()
+    window.addEventListener('resize', reveal)
+    return () => window.removeEventListener('resize', reveal)
+  }, [t?.id, left])
+  const resultClick = React.useEffectEvent((id: string) => {
+    if (pending.current || modal) return
+    setQ('')
+    setFilter('全部')
+    collapse([])
+    setLeft(true)
+    void choose(id)
+  })
+  useEffect(() => window.desk.onResultClick(resultClick), [])
+  const shortcut = React.useEffectEvent((e: KeyboardEvent) => {
+    if (
+      e.defaultPrevented ||
+      document.querySelector('.float') ||
+      e.isComposing ||
+      modal ||
+      pop ||
+      document.querySelector('dialog[open]')
+    )
+      return
+    const cmd = e.metaKey || e.ctrlKey
+    if (cmd && e.key === 'Enter' && e.keyCode !== 229) {
+      e.preventDefault()
+      void sendMessage()
+    }
+    if (cmd && e.key === 'k') {
+      e.preventDefault()
+
+      setLeft(true)
+      if (innerWidth < 1100) setRight(false)
+      requestAnimationFrame(() => search.current?.focus())
+    }
+    if (cmd && e.key === 'n') {
+      e.preventDefault()
+      if (t && !e.shiftKey) void action('quick')
+      else create()
+    }
+    if (cmd && e.key === 'b') {
+      e.preventDefault()
+
+      setLeft(!left)
+      if (innerWidth < 1100) setRight(false)
+    }
+    if (cmd && e.key === ',') {
+      e.preventDefault()
+      show('prefs')
+    }
+    if (
+      !['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName) &&
+      tab === '改动' &&
+      files.length &&
+      ['ArrowDown', 'ArrowUp'].includes(e.key)
+    ) {
+      e.preventDefault()
+      setIdx((idx + files.length + (e.key === 'ArrowDown' ? 1 : -1)) % files.length)
+    }
+  })
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => shortcut(e)
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+  const warning = error && (
+    <div className="error row">
+      <span className="grow">{error}</span>
+      <button onClick={() => setError('')}>
+        <X />
+      </button>
+    </div>
+  )
+  if (!db)
+    return (
+      <div className="center">
+        {error ? (
+          <>
+            {warning}
+            <button onClick={() => refresh()}>重试</button>
+          </>
+        ) : (
+          <>
+            <Loader className="spin" />
+            正在检查本地工具…
+          </>
+        )}
+      </div>
+    )
+  const live = (item: Task) =>
+    ['执行中', '测试中', '待写入', '失败', '测试失败', '已中断', '待核对'].includes(label(item))
+  const inFlight = (item: Task) => ['执行中', '测试中'].includes(label(item))
+  const attention = (item: Task) => !inFlight(item) && (item.unread || live(item))
+  const visibleTasks = db.tasks.filter((item) => !item.archived)
+  const archived = db.tasks.length - visibleTasks.length
+  const pendingCount = visibleTasks.filter(attention).length
+  const activeCount = visibleTasks.filter(inFlight).length
+  const shown =
+    filter === '已归档'
+      ? db.tasks.filter((x) => x.archived)
+      : filter === '进行中'
+        ? visibleTasks.filter(inFlight)
+        : filter === '待处理'
+          ? visibleTasks.filter(attention)
+          : visibleTasks
+  const marks = (item: Task) =>
+    live(item) ? (
+      ['执行中', '测试中'].includes(label(item)) ? (
+        <Loader className="spin" />
+      ) : (
+        <CircleAlert className="gold" />
+      )
+    ) : null
+  const imageFile =
+    f && /\.(?:png|jpe?g|webp|gif)$/i.test(f.path) && f.kind !== 'D' && f.kind !== '?'
+  function showRevision(source: boolean) {
+    setSourceView(source && comparable)
+    setIdx(0)
+    panel('改动')
+  }
+  const canMerge = !!(t?.commit && t.branch && !integrated)
+  const mergeWarning =
+    d?.warning || (t?.proposal || filesChanged ? '工作目录有新改动，请先处理后再合并。' : '')
+  const canChoose = !!(t && !t.branch && p?.base && !t.closed && !t.proposal)
+  const openBranch = (el: HTMLElement, kind: 'convert' | 'merge') => {
+    if (!p || running || busy) return
+    setPop({ el, kind })
+    void act({ action: 'refresh', id: p.id })
+  }
+  const canUndo = !!t?.undo && !running && !t.commit && !t.proposal && !t.closed && !d?.warning
+  function askUndo(e: React.MouseEvent<HTMLButtonElement>, file?: string) {
+    if (!t?.undo) return
+    setUndoRequest({ task: t.id, id: t.undo.id, file })
+    setPop({ el: e.currentTarget, kind: 'undo' })
+  }
+  const review = f && (
+    <Diff
+      key={t?.id + ':' + mergedView + ':' + f.key}
+      diff={f.diff}
+      omitted={f.omitted}
+      file={f.path}
+      append={
+        t && !mergedView && !running && !t.closed && !t.proposal && f.kind !== '?' && !d?.warning
+          ? (instruction) => {
+              const next = draft + (draft && !draft.endsWith('\n') ? '\n' : '') + instruction
+              if (next.length > 40000) return false
+              updateDraft(next)
+              return true
+            }
+          : undefined
+      }
+    />
+  )
+  const changes = (
+    <>
+      <div className="row filetitle">
+        <FileCode2 />
+        <FileLabel path={f?.path || ''} />
+        {t && !mergedView && !t.closed && f && f.kind !== 'D' && (
+          <OutputLink id={t.id} value={f.path} title={'打开或预览 ' + f.path} className="file-open">
+            <Eye />
+          </OutputLink>
+        )}
+        <button
+          title="复制路径"
+          onClick={() =>
+            navigator.clipboard.writeText(history ? f.path : t!.dir + (mac ? '/' : '\\') + f.path)
+          }
+        >
+          <Copy />
+        </button>
+        {t && !mergedView && !t.closed && f && f.kind !== 'D' && (
+          <OutputLink
+            id={t.id}
+            value={f.path}
+            intent="reveal"
+            title="在文件夹中显示此文件"
+            className="file-open"
+          >
+            <FolderOpen />
+          </OutputLink>
+        )}
+        {canUndo && f && t?.undo?.files.includes(f.path) && (
+          <button title="撤回此文件本轮改动" onClick={(e) => askUndo(e, f.path)}>
+            <Undo2 />
+          </button>
+        )}
+        <button title="宽屏查看" onClick={() => show('diff')}>
+          <Maximize2 />
+        </button>
+      </div>
+      {imageFile && t && !mergedView && !t.closed ? (
+        <div className="center quiet">
+          <OutputLink id={t.id} value={f.path} className="page-link">
+            <Eye /> 预览图片
+          </OutputLink>
+          {f.diff.includes('图片 ·') && <small>{f.diff}</small>}
+        </div>
+      ) : (
+        review
+      )}
+    </>
+  )
+  const stats = files.some((x) => x.omitted) ? (
+    <small>含大文件</small>
+  ) : (
+    <span className="stats">
+      <span className="green">+{files.reduce((n, x) => n + x.plus, 0)}</span>{' '}
+      <span className="red">−{files.reduce((n, x) => n + x.minus, 0)}</span>
+    </span>
+  )
+  function controls() {
+    if (!t || !d || t.closed || t.commit || executing || t.proposal || !files.length) return null
+    return (
+      <div className="result">
+        <div className="row delivery">
+          <button className="grow" onClick={() => panel('改动')} title="查看全部改动">
+            <FileDiff />
+            {files.length} 个文件 {stats}
+          </button>
+          {openPage}
+          {testButton}
+          {fixTests}
+          {t.branch && !testButton && <small>未识别项目测试</small>}
+          {t.branch && !needsTest && !running && (
+            <button
+              className="primary"
+              disabled={busy || files.some((x) => x.kind === '?')}
+              onClick={() => {
+                commitVersion.current = d.version
+                show('deliver')
+              }}
+            >
+              {unmerged ? '仅提交工作树改动' : '提交到分支'}
+              <ArrowRight />
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className={'app ' + (mac ? 'mac' : '')}>
+      {left && (
+        <aside>
+          <header className="row">
+            <b className="grow">Blackboard</b>
+            <button title="收起任务栏" onClick={() => setLeft(false)}>
+              <PanelLeft />
+            </button>
+          </header>
+          <div className="find row">
+            <label className="row grow">
+              <Search />
+              <input
+                ref={search}
+                value={q}
+                placeholder="搜索任务"
+                onChange={(e) => setQ(e.target.value)}
+              />
+              <kbd>{mac ? '⌘' : 'Ctrl'} K</kbd>
+            </label>
+            <button title="新建任务" onClick={() => create()}>
+              <SquarePen />
+            </button>
+          </div>
+          {!!(pendingCount || activeCount || filter !== '全部') && (
+            <div className="filters">
+              <div className="seg row">
+                {['全部', '待处理', '进行中'].map((name) => (
+                  <button
+                    key={name}
+                    aria-pressed={filter === name}
+                    className={filter === name ? 'active' : ''}
+                    onClick={() => setFilter(name)}
+                  >
+                    {name}
+                    {name === '待处理' && pendingCount
+                      ? ' ' + pendingCount
+                      : name === '进行中' && activeCount
+                        ? ' ' + activeCount
+                        : ''}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="tree grow">
+            {!shown.length && filter !== '全部' && (
+              <button className="empty-list" onClick={() => setFilter('全部')}>
+                暂无{filter}任务 · 查看全部
+              </button>
+            )}
+            {db.projects.map((project, i) => {
+              const hidden = collapsed.includes(project.id)
+              const items = shown.filter(
+                (item) =>
+                  item.pid === project.id &&
+                  [item.title, item.branch, project.name]
+                    .join(' ')
+                    .toLowerCase()
+                    .includes(q.toLowerCase()),
+              )
+              if (!items.length && (q || filter !== '全部')) return null
+              return (
+                <section key={project.id}>
+                  <div className="row project">
+                    <button
+                      title={project.path}
+                      className="grow"
+                      onClick={() =>
+                        collapse(
+                          hidden
+                            ? collapsed.filter((x) => x !== project.id)
+                            : [...collapsed, project.id],
+                        )
+                      }
+                    >
+                      {hidden ? <ChevronRight /> : <ChevronDown />}
+                      <i className={'color' + (i % 3)}>{project.name.slice(0, 2).toUpperCase()}</i>
+                      <b className="ellipsis">{project.name}</b>
+                    </button>
+                    <button
+                      title={'在 ' + project.name + ' 中新建任务'}
+                      onClick={() => create(project.id)}
+                    >
+                      <Plus />
+                    </button>
+                  </div>
+                  {(!hidden || q || filter !== '全部') &&
+                    items.map((item) => (
+                      <button
+                        className={'task ' + (item === t ? 'active' : '')}
+                        key={item.id}
+                        onClick={() => choose(item.id)}
+                      >
+                        <span className="row">
+                          <span className="grow ellipsis">{item.title}</span>
+                          {item.unread ? (
+                            <span className="unread-dot" title="有新结果" aria-label="有新结果" />
+                          ) : (
+                            marks(item)
+                          )}
+                        </span>
+                        <small className="row">
+                          <Logo
+                            p={
+                              item.summary?.provider ||
+                              item.runs.at(-1)?.dispatch?.planner?.provider ||
+                              item.runs.at(-1)?.provider ||
+                              item.provider
+                            }
+                          />
+                          <span className="grow ellipsis">{item.branch || '当前目录'}</span>
+                          {live(item) ? label(item) : null}
+                        </small>
+                      </button>
+                    ))}
+                </section>
+              )
+            })}
+            {!!archived && (
+              <button
+                className={'archive-toggle row ' + (filter === '已归档' ? 'active' : '')}
+                onClick={() => setFilter(filter === '已归档' ? '全部' : '已归档')}
+              >
+                <Archive />
+                已归档 {archived}
+              </button>
+            )}
+            <button className="open-project" onClick={add}>
+              <FolderPlus />
+              打开项目
+            </button>
+          </div>
+          <div className="usage row">
+            <button title="设置" onClick={() => show('prefs')}>
+              <Settings2 />
+            </button>
+            <button title="账号与剩余额度" className="grow" onClick={picker('usage')}>
+              <Usage db={db} />
+            </button>
+          </div>
+        </aside>
+      )}
+      <main>
+        <header className="row">
+          {!left && (
+            <button
+              title="展开任务栏"
+              onClick={() => {
+                setLeft(true)
+
+                if (innerWidth < 1100) setRight(false)
+              }}
+            >
+              <PanelLeft />
+            </button>
+          )}
+          <div className="tab row">
+            {t ? (
+              <Logo p={r?.dispatch?.planner?.provider || r?.provider || t.provider} />
+            ) : (
+              <Layers />
+            )}
+            <span className="ellipsis">{t?.title || 'Blackboard'}</span>
+          </div>
+          <button
+            title={t ? '在当前项目新建对话' : '新建任务'}
+            onClick={() => (t ? action('quick') : create())}
+          >
+            <Plus />
+          </button>
+          <span className="grow" />
+          {t && (
+            <>
+              {t.archived && (
+                <button
+                  title="归档任务仍保留工作目录，点此恢复"
+                  onClick={async () => {
+                    if (await action('archive', 'no')) setFilter('全部')
+                  }}
+                >
+                  <ArchiveRestore />
+                  恢复任务
+                </button>
+              )}
+              {live(t) && !running && (
+                <small className="row">
+                  {marks(t)}
+                  {label(t)}
+                </small>
+              )}
+              <button title="任务详情" onClick={picker('more')}>
+                <MoreHorizontal />
+              </button>
+            </>
+          )}
+          {(!right || !t) && (
+            <button title="改动与黑板" disabled={!t} onClick={() => panel(tab)}>
+              <PanelRight />
+            </button>
+          )}
+        </header>
+        {!modal && warning}
+        {!t || !p || !d ? (
+          <div className="center grow">
+            <div className="mark">
+              <Layers size={32} />
+            </div>
+            <h1>从一个任务开始</h1>
+            <p>打开本地项目，给一个模型提问，也可以点名分工。</p>
+            <div className="row">
+              <button className="primary" disabled={busy} onClick={add}>
+                <FolderOpen />
+                打开项目
+              </button>
+              <button disabled={busy} onClick={() => action('sample')}>
+                体验本地示例 <ArrowRight />
+              </button>
+            </div>
+            <small>示例会创建独立的 Git 仓库，无需登录</small>
+          </div>
+        ) : (
+          <>
+            <div className="stream grow" ref={stream}>
+              <div className="reading">
+                {d.warning && <p className="gold">{d.warning}</p>}
+                {!t.runs.length && (
+                  <div className="intro">
+                    <div className="row">
+                      <span className="mark">
+                        <GitBranch />
+                      </span>
+                      <div>
+                        <b>{t.title}</b>
+                        <small className="row">
+                          {p.name} ·{' '}
+                          {t.branch ? '独立工作树' : p.base ? '开发时新建工作分支' : '只读目录'}
+                        </small>
+                      </div>
+                    </div>
+                    <p>
+                      {t.board ||
+                        (t.branch || p.base
+                          ? '提问、评审或直接说要改什么。可以粘贴截图，也可以点名让多个模型一起做。'
+                          : '使用 + 引用文件，或粘贴图片提问。当前目录没有可用的 Git 分支。')}
+                    </p>
+                    {p.name.endsWith('· 示例') && (
+                      <small>本地示例 · 改动由示例生成，尚未调用模型</small>
+                    )}
+                  </div>
+                )}
+                <Turns
+                  task={t}
+                  show={show}
+                  pin={running || t.closed ? undefined : pin}
+                  receipt={
+                    t.commit ? (
+                      <div className="row receipt">
+                        <button onClick={() => showRevision(true)} title={'本地提交 · ' + t.commit}>
+                          <CircleCheck className="green" />
+                          本地提交 · {t.commit.slice(0, 8)}
+                        </button>
+                        {!pageInFooter && openPage}
+                        {testButton}
+                      </div>
+                    ) : null
+                  }
+                />
+                {!running && r?.dispatch?.planner && lastError(t) && (
+                  <Resume
+                    key={r.dispatch.id}
+                    task={t}
+                    db={db}
+                    draft={draft}
+                    act={act}
+                    busy={busy}
+                  />
+                )}
+                {t.proposal && (
+                  <div className="result">
+                    <div className="row delivery">
+                      <button
+                        className="grow"
+                        onClick={() => {
+                          setEditIndex(0)
+                          show('apply')
+                        }}
+                      >
+                        <FileDiff />
+                        {proposed.length} 个文件 · 查看差异
+                        <ChevronRight />
+                      </button>
+                      <button onClick={() => action('discard')}>放弃</button>
+                      <button
+                        className="primary"
+                        disabled={busy}
+                        onClick={() => action('apply', '', d.proposalKey)}
+                      >
+                        全部写入
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {controls()}
+                <MergeStatus
+                  task={t}
+                  inspect={comparable ? () => showRevision(false) : undefined}
+                  retry={
+                    canMerge && !running && !mergeWarning
+                      ? (e) => openBranch(e.currentTarget, 'merge')
+                      : undefined
+                  }
+                />
+                {!executing && !lastError(t) && !t.commit && !files.length && testButton && (
+                  <div className="row actions">
+                    {testButton}
+                    {fixTests}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="compose">
+              {signedOut && (
+                <div className="row login-note">
+                  <span className="grow">{names[recipient!]} 未登录</span>
+                  {recipient === t.provider && t.provider !== 'google' && (
+                    <button onClick={picker('accounts')}>选择账号</button>
+                  )}
+                  <button onClick={() => show('prefs')}>登录说明</button>
+                  <button
+                    title="刷新登录状态"
+                    disabled={db.refreshing}
+                    onClick={() => act({ action: 'syncAccounts', value: 'force' })}
+                  >
+                    <RefreshCw className={db.refreshing ? 'spin' : ''} />
+                  </button>
+                </div>
+              )}
+              <div
+                className={'box ' + (pictures.dragging ? 'dragging' : '')}
+                {...pictures.handlers}
+              >
+                {pictures.dragging && <div className="dropzone">松开添加图片</div>}
+                {(!!t.attachments?.length || pictures.uploading) && (
+                  <div className="attachments">
+                    {t.attachments?.map((img, i) => (
+                      <div key={img.src}>
+                        <PreviewImage {...img} name={'图片 ' + (i + 1)} />
+                        <button title="移除图片" onClick={() => action('detach', img.src)}>
+                          <X />
+                        </button>
+                      </div>
+                    ))}
+                    {pictures.uploading && <Loader className="spin" />}
+                  </div>
+                )}
+                {!!references(t).length && (
+                  <div className="references">
+                    {references(t).map((file) => (
+                      <button
+                        key={file}
+                        className="chip"
+                        onClick={() => action('removeRef', file)}
+                        title={'移除 ' + file}
+                      >
+                        <FileCode2 />
+                        <span className="ellipsis">{file}</span>
+                        <X />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <textarea
+                  key={t.id}
+                  ref={input}
+                  value={draft}
+                  maxLength={40000}
+                  placeholder={
+                    running
+                      ? '先写下一条，完成后可发送…'
+                      : t.proposal
+                        ? '写入或放弃建议后可发送…'
+                        : t.runs.length
+                          ? '继续提问，或说说要改什么…'
+                          : '输入需求，粘贴图片，或直接点名模型…'
+                  }
+                  onChange={(e) => updateDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'Enter' &&
+                      !e.shiftKey &&
+                      !e.altKey &&
+                      !e.nativeEvent.isComposing &&
+                      e.keyCode !== 229
+                    ) {
+                      e.stopPropagation()
+                      e.preventDefault()
+                      void sendMessage()
+                    }
+                  }}
+                />
+                <div className="row tools">
+                  {pictures.button}
+                  <span className="grow" />
+                  <button
+                    disabled={running}
+                    className="model"
+                    title="切换模型"
+                    onClick={picker('model')}
+                  >
+                    <Logo p={t.provider} />
+                    <span className="ellipsis">
+                      {t.model === '默认模型'
+                        ? names[t.provider] + ' 默认模型'
+                        : displayModel({ label: t.model, id: t.modelId || '' })}
+                    </span>
+
+                    <ChevronDown />
+                  </button>
+                  <button
+                    className="context-size"
+                    title="查看下轮上下文"
+                    onClick={picker('context')}
+                  >
+                    <Layers />
+                    <span>{contextSize}</span>
+                  </button>
+                  <button
+                    className={'send' + (running ? ' stopping' : '')}
+                    title={running ? stopLabel : '发送'}
+                    aria-label={running ? stopLabel : '发送'}
+                    disabled={
+                      busy ||
+                      (!running && (pictures.uploading || !!t.proposal || signedOut || !hasMessage))
+                    }
+                    onClick={() => (running ? action('stop') : sendMessage())}
+                  >
+                    {running ? (
+                      <>
+                        <Square fill="currentColor" />
+                        <span className="sr-text">{stopLabel}</span>
+                      </>
+                    ) : (
+                      <ArrowUp />
+                    )}
+                  </button>
+                </div>
+              </div>
+              <div className="foot row">
+                <button
+                  className="agency"
+                  disabled={running}
+                  title={
+                    t.single
+                      ? '仅使用当前模型，点击恢复自动协作'
+                      : '参与模型可收到本轮消息、图片与任务资料。修改时还可读写项目、运行测试。点击仅使用当前模型'
+                  }
+                  onClick={() => action('single', t.single ? 'no' : 'yes')}
+                >
+                  {t.single ? <UserRound /> : <UsersRound />}
+                  {t.single ? '仅当前模型' : '自动协作'}
+                </button>
+                <span className="ellipsis">{p.name}</span>
+                {canChoose ? (
+                  <button
+                    className="grow branch-link"
+                    title="选择工作分支"
+                    disabled={running || busy}
+                    onClick={(e) =>
+                      pop?.kind === 'convert' ? hide() : openBranch(e.currentTarget, 'convert')
+                    }
+                  >
+                    <GitBranch />
+                    <span className="ellipsis">选择工作分支</span>
+                    <ChevronDown />
+                  </button>
+                ) : (
+                  <>
+                    <GitBranch />
+                    <span className="grow ellipsis" title={t.branch}>
+                      {t.branch || '当前目录 · 只读'}
+                    </span>
+                  </>
+                )}
+                {pageInFooter && openPage}
+                <button disabled={t.closed} onClick={() => action('reveal')} title={t.dir}>
+                  <FolderOpen />
+                  工作目录
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </main>
+      {right && t && d && (
+        <section className="side">
+          <header className="row">
+            {['改动', '黑板', '进展'].map((n, i) => (
+              <button key={n} className={n === tab ? 'active' : ''} onClick={() => setTab(n)}>
+                {[<FileDiff />, <BookOpen />, <Clock3 />][i]}
+                {n} {i === 0 ? files.length : ''}
+              </button>
+            ))}
+            <span className="grow" />
+            <button
+              title="收起右栏"
+              onClick={() => {
+                setRight(false)
+                if (innerWidth < 1100) setLeft(true)
+              }}
+            >
+              <PanelRight />
+            </button>
+          </header>
+          <div className="sidebody">
+            {tab === '改动' ? (
+              <>
+                <div className="row path">
+                  {mergedView ? <GitMerge /> : <GitBranch />}
+                  <span className="grow ellipsis" title={mergedView ? integrated?.target : t.dir}>
+                    {mergedView
+                      ? integrated?.target + ' ← ' + t.branch
+                      : (t.branch || '当前目录') + (t.branch ? ' ← ' + short(t.base) : '')}
+                  </span>
+                  {stats}
+                  <button
+                    onClick={() => {
+                      setError('')
+                      void refresh()
+                    }}
+                    title="刷新改动"
+                  >
+                    <RefreshCw />
+                  </button>
+                </div>
+                <div className="row caption">
+                  <span className="grow ellipsis" title={history ? revision : undefined}>
+                    {history
+                      ? (mergedView ? '已合并 · ' : integrated ? '任务提交 · ' : '已提交 · ') +
+                        revision?.slice(0, 8) +
+                        ' · ' +
+                        files.length +
+                        ' 个文件 · 只读'
+                      : t.commit
+                        ? '提交后新增的工作树改动 · 未提交'
+                        : t.branch
+                          ? '工作树改动 · ' + files.length + ' 个文件'
+                          : '目录现有改动 · 只读'}
+                  </span>
+                  {comparable && (
+                    <button className="compare-revision" onClick={() => showRevision(mergedView)}>
+                      {mergedView ? '看提交' : '看合并'}
+                    </button>
+                  )}
+                  {canUndo && (
+                    <button
+                      className="undo-turn row"
+                      title="只撤回最近一次实际写入的改动"
+                      onClick={(e) => askUndo(e)}
+                    >
+                      <Undo2 />
+                      撤回本轮
+                    </button>
+                  )}
+                </div>
+                {d.warning && <p className="gold">{d.warning}</p>}
+                {files.map((x, i) => (
+                  <button
+                    className={'file ' + (f === x ? 'active' : '')}
+                    key={x.path}
+                    onClick={() => setIdx(i)}
+                  >
+                    <FileCode2 className="blue" />
+                    <FileLabel path={x.path} />
+                    {x.omitted ? (
+                      <small>大文件</small>
+                    ) : /\.(?:png|jpe?g|webp|gif)$/i.test(x.path) ? (
+                      <small>图片</small>
+                    ) : (
+                      <>
+                        <span className="stats green">+{x.plus}</span>
+                        <span className="stats red">−{x.minus}</span>
+                      </>
+                    )}
+                    {history || t.seen.includes(x.key) ? (
+                      <Check className="green" />
+                    ) : (
+                      <small className={x.kind === 'A' ? 'green' : 'gold'}>
+                        {{ A: '新增', M: '修改', D: '删除', '?': '待核对' }[x.kind]}
+                      </small>
+                    )}
+                  </button>
+                ))}
+                {!f ? (
+                  <div className="center quiet">
+                    <FileDiff size={26} />
+                    {mergedView
+                      ? '合并前后内容一致'
+                      : t.closed
+                        ? '工作目录已清理'
+                        : d.warning
+                          ? '无法读取改动'
+                          : '暂无改动'}
+                  </div>
+                ) : (
+                  <>
+                    <div className="row viewer">
+                      <span className="grow">
+                        {history
+                          ? previous?.slice(0, 8) + ' → ' + revision?.slice(0, 8)
+                          : t.branch && !t.commit
+                            ? '相对 ' + t.head.slice(0, 8)
+                            : '相对 HEAD'}
+                      </span>
+                      <button
+                        onClick={() => setIdx((files.indexOf(f) - 1 + files.length) % files.length)}
+                      >
+                        <ChevronRight style={{ transform: 'rotate(180deg)' }} />
+                      </button>
+                      {files.indexOf(f) + 1}/{files.length}
+                      <button onClick={() => setIdx((files.indexOf(f) + 1) % files.length)}>
+                        <ChevronRight />
+                      </button>
+                    </div>
+                    {changes}
+                  </>
+                )}
+                {!mergedView && !!t.original.length && (
+                  <details className="pad">
+                    <summary>原目录已有改动 {t.original.length}</summary>
+                    <pre className="document">{t.original.join('\n')}</pre>
+                  </details>
+                )}
+              </>
+            ) : tab === '黑板' ? (
+              <Board
+                task={t}
+                log={d.log}
+                notes={notes}
+                select={setNotes}
+                edit={
+                  !t.closed && !running
+                    ? () => {
+                        setBoard(t.board)
+                        show('board')
+                      }
+                    : undefined
+                }
+              />
+            ) : (
+              <Progress
+                t={t}
+                jump={(id) => {
+                  if (innerWidth < 1100) setRight(false)
+                  const node = document.getElementById('run-' + id)
+                  const details = node?.closest('details')
+                  if (details) details.open = true
+                  node?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                  node?.animate([{ background: '#7eb5fa20' }, { background: 'transparent' }], {
+                    duration: 1400,
+                  })
+                }}
+                files={() => setTab('改动')}
+                test={() => show('test')}
+              />
+            )}
+          </div>
+        </section>
+      )}
+      {pop && (
+        <Floating key={pop.kind} anchor={pop.el} close={hide}>
+          {pop.kind === 'convert' ? (
+            canChoose &&
+            t &&
+            p && <BranchForm key={t.id} task={t} project={p} act={act} finish={hide} />
+          ) : pop.kind === 'merge' ? (
+            t &&
+            p && (
+              <MergePrompt
+                task={t}
+                project={p}
+                act={act}
+                close={hide}
+                warning={mergeWarning}
+                blocked={!canMerge || running || busy}
+              />
+            )
+          ) : pop.kind === 'undo' && undoRequest && t ? (
+            <div className="undo-box">
+              <b>{undoRequest.file ? '撤回此文件的本轮改动？' : '撤回最近一次写入？'}</b>
+              <ul>
+                {(undoRequest.file ? [undoRequest.file] : (t.undo?.files ?? [])).map((file) => (
+                  <li key={file}>{file}</li>
+                ))}
+              </ul>
+              <p>保留之前的改动和对话。本轮新建的文件会移除。</p>
+              <div className="row">
+                <span className="grow" />
+                <button onClick={hide}>取消</button>
+                <button
+                  className="primary"
+                  disabled={
+                    !canUndo || busy || t.id !== undoRequest.task || t.undo?.id !== undoRequest.id
+                  }
+                  onClick={async () => {
+                    hide()
+                    const result = await action('undo', undoRequest.file, undoRequest.id)
+                    if (result) setIdx(0)
+                  }}
+                >
+                  确认撤回
+                </button>
+              </div>
+            </div>
+          ) : pop.kind === 'rename' && t ? (
+            <Rename task={t} act={act} close={hide} />
+          ) : pop.kind === 'more' && t ? (
+            <div className="list">
+              <small>
+                {p?.name} · {label(t)}
+              </small>
+              <p>{t.dir}</p>
+              {canMerge && (
+                <button
+                  className="merge-trigger"
+                  title={'合并到本地分支 ' + localName(t.base)}
+                  disabled={busy || running}
+                  onClick={() => openBranch(pop.el, 'merge')}
+                >
+                  <GitMerge />
+                  <span className="ellipsis">合并到 {localName(t.base)}</span>
+                </button>
+              )}
+              {canChoose && (
+                <button disabled={busy || running} onClick={() => openBranch(pop.el, 'convert')}>
+                  <GitBranch /> 选择工作分支
+                </button>
+              )}
+              <button disabled={running} onClick={() => setPop({ ...pop, kind: 'rename' })}>
+                <SquarePen />
+                重命名任务
+              </button>
+              <button
+                disabled={t.closed}
+                onClick={() => {
+                  action('reveal')
+                  hide()
+                }}
+              >
+                <FolderOpen />
+                显示工作目录
+              </button>
+              <button
+                onClick={() => {
+                  hide()
+                  show('prefs')
+                }}
+              >
+                <Settings2 />
+                设置
+              </button>
+              <button
+                disabled={running}
+                title="只从常用列表收起，保留分支、工作目录和对话"
+                onClick={async () => {
+                  hide()
+                  if (await action('archive', t.archived ? 'no' : 'yes')) setFilter('全部')
+                }}
+              >
+                {t.archived ? <ArchiveRestore /> : <Archive />}
+                {t.archived ? '取消归档' : '归档任务'}
+              </button>
+              {!t.closed && !running && (
+                <button
+                  onClick={() => {
+                    hide()
+                    show('close')
+                  }}
+                >
+                  {t.branch ? '保留分支并清理' : '结束任务'}
+                </button>
+              )}
+            </div>
+          ) : (
+            <Picker
+              db={db}
+              act={act}
+              context={d?.context || ''}
+              kind={pop.kind}
+              close={hide}
+              settings={() => {
+                hide()
+                show('prefs')
+              }}
+            />
+          )}
+        </Floating>
+      )}
+      {modal && (
+        <Modal
+          wide={modal === 'diff' || modal === 'apply'}
+          title={
+            (
+              {
+                new: '新建任务',
+                prefs: '模型与账号',
+                board: '编辑任务约束',
+                deliver: '提交到本地分支',
+                apply: '核对文件建议',
+                diff: f?.path,
+                test: result ? '提交前的项目测试' : '项目测试',
+                commit: '提交到本地分支',
+                close: '结束任务',
+              } as Record<string, string>
+            )[modal] || '发送时的上下文'
+          }
+          close={close}
+        >
+          {warning}
+          {modal === 'new' ? (
+            <Create
+              initial={pid}
+              db={db}
+              act={act}
+              finish={() => {
+                close()
+                setQ('')
+                collapse([])
+              }}
+            />
+          ) : modal === 'prefs' ? (
+            <Preferences db={db} act={act} />
+          ) : (
+            t &&
+            d && (
+              <>
+                {modal === 'board' ? (
+                  <>
+                    <textarea
+                      value={board}
+                      maxLength={40000}
+                      rows={10}
+                      onChange={(e) => setBoard(e.target.value)}
+                    />
+                    <div className="end">
+                      <button
+                        className="primary"
+                        onClick={async () => {
+                          if (await action('board', board)) close()
+                        }}
+                      >
+                        保存
+                      </button>
+                    </div>
+                  </>
+                ) : modal === 'test' ? (
+                  <div className="test-detail">
+                    <div className="row">
+                      <FlaskConical />
+                      <code className="grow">{junit ? 'JUnit 4 · 相关测试类' : testCommand}</code>
+                      {t.test && (
+                        <small className={passed ? 'green' : t.test.state === '失败' ? 'red' : ''}>
+                          {testLabel}
+                          {t.test.duration != null &&
+                            ' · ' + (t.test.duration / 1000).toFixed(1) + ' s'}
+                        </small>
+                      )}
+                    </div>
+                    {unmerged && (
+                      <p className="gold">测试只覆盖当前工作树，未包含尚未汇入的改动。</p>
+                    )}
+                    {d.testPlan?.script && <pre>{d.testPlan.script}</pre>}
+                    {junit && !d.testPlan && (
+                      <pre>{testCommand?.slice(8).split(' ').join('\n')}</pre>
+                    )}
+                    {t.test?.localDependencies && <p>本次测试使用项目依赖的临时副本。</p>}
+                    {d.canBorrow && !running && (
+                      <div className="borrow-test">
+                        <span>
+                          包清单与锁文件一致，可临时复制原项目的依赖。测试后自动清理副本。
+                        </span>
+                        <button
+                          className="fix-tests"
+                          disabled={busy}
+                          onClick={async () => {
+                            if (await action('test', 'dependencies', d.version)) close()
+                          }}
+                        >
+                          用本地依赖测试 <ArrowRight />
+                        </button>
+                      </div>
+                    )}
+                    {t.test?.state === '已过期' && (
+                      <p className="gold">文件有变化，以下为上次结果。</p>
+                    )}
+                    {t.test && (
+                      <pre className="document">
+                        {t.test.output || (testing ? '测试中…' : '无输出')}
+                        {t.test.exitCode != null ? '\n退出码 ' + t.test.exitCode : ''}
+                      </pre>
+                    )}
+                    {!t.commit && !t.test && <p>将执行工作树中的项目代码，请先核对命令和改动。</p>}
+                    <div className="end">
+                      <button onClick={close}>关闭</button>
+                      {fixTests}
+                      {d.testPlan && !t.commit && !running && !(needsDeps && d.canBorrow) && (
+                        <button
+                          className="primary"
+                          disabled={busy}
+                          onClick={async () => {
+                            if (await action('test', '', d.version)) close()
+                          }}
+                        >
+                          {t.test ? '重新测试' : '开始测试'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : modal === 'diff' ? (
+                  review
+                ) : ['deliver', 'apply', 'close'].includes(modal) ? (
+                  <>
+                    {modal === 'apply' ? (
+                      <>
+                        <div className="edit-tabs row">
+                          {proposed.map((edit, i) => (
+                            <button
+                              key={edit.path}
+                              onClick={() => setEditIndex(i)}
+                              className={edit === selected ? 'active' : ''}
+                            >
+                              <FileCode2 />
+                              {edit.create && <small className="green">新增</small>}
+                              {edit.path}
+                            </button>
+                          ))}
+                        </div>
+                        <Diff key={selected?.path} diff={selected?.diff || ''} />
+                        <small>
+                          确认后将 {proposed.length} 个文件一起写入 {t.branch}
+                        </small>
+                      </>
+                    ) : modal === 'deliver' ? (
+                      <>
+                        <p>
+                          将本次全部 {files.length} 个文件提交到 {t.branch}。提交说明为「{t.title}
+                          」。
+                        </p>
+                        {unmerged && (
+                          <p className="gold">
+                            仍有步骤的改动未合入，提交不包含那些文件。要继续重试，请先取消。
+                          </p>
+                        )}
+                        <div className="commit-files">
+                          {files.map((x) => (
+                            <div key={x.path} className="row">
+                              <FileLabel path={x.path} />
+                              {x.omitted ? (
+                                <small>大文件</small>
+                              ) : /\.(?:png|jpe?g|webp|gif)$/i.test(x.path) ? (
+                                <small>图片</small>
+                              ) : (
+                                <>
+                                  <small className="green">+{x.plus}</small>
+                                  <small className="red">−{x.minus}</small>
+                                </>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                        <p className={passed ? 'green' : 'gold'}>
+                          {passed
+                            ? testLabel + '。提交前将自动检查空白。'
+                            : '未识别项目测试，提交前仅检查 Git 空白问题。'}
+                          不会自动合入或推送。
+                        </p>
+                      </>
+                    ) : (
+                      <p>
+                        {t.branch
+                          ? '只移除干净的任务工作树，保留本地分支 ' +
+                            t.branch +
+                            '。存在未提交文件时停止。'
+                          : '结束当前只读任务，原目录和对话记录将保留。'}
+                      </p>
+                    )}
+                    <div className="end">
+                      <button onClick={close}>取消</button>
+                      <button
+                        className="primary"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (
+                            await action(
+                              modal,
+                              '',
+                              modal === 'apply'
+                                ? d.proposalKey
+                                : modal === 'deliver'
+                                  ? commitVersion.current
+                                  : d.version,
+                            )
+                          )
+                            close()
+                        }}
+                      >
+                        {{ deliver: '确认提交', apply: '确认写入', close: '确认结束' }[modal]}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <small>{contextRun?.model}</small>
+                    {contextRun?.native && (
+                      <p className="muted">
+                        这里只显示发送时附带的资料。可在子窗口查看本机操作和本步改动。
+                      </p>
+                    )}
+                    <pre className="document">{contextRun?.context}</pre>
+                  </>
+                )}
+              </>
+            )
+          )}
+        </Modal>
+      )}
+    </div>
+  )
+}
+createRoot(document.getElementById('root')!).render(
+  location.hash.startsWith('#run=') ? <RunWindow /> : <App />,
+)

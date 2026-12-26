@@ -1,0 +1,109 @@
+// A real local package exercises npm resolution without installing from the network.
+const { _electron } = require('playwright-core')
+const fs = require('node:fs'),
+  path = require('node:path'),
+  assert = require('node:assert/strict')
+const { execFileSync } = require('node:child_process')
+;(async () => {
+  const base = path.resolve('.local-data/checks')
+  fs.mkdirSync(base, { recursive: true })
+  const evidence = fs.mkdtempSync(path.join(base, 'dependency-ui-'))
+  const repo = path.join(evidence, 'compare-text')
+  fs.mkdirSync(repo)
+  const git = (...args) =>
+    execFileSync(
+      'git',
+      [
+        '-C',
+        repo,
+        '-c',
+        'core.hooksPath=/dev/null',
+        '-c',
+        'user.name=Local QA',
+        '-c',
+        'user.email=test@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { stdio: 'pipe' },
+    )
+  git('init', '-b', 'main')
+  const version = JSON.parse(fs.readFileSync('node_modules/diff/package.json')).version
+  const pkg = {
+    name: 'compare-text',
+    version: '1.0.0',
+    scripts: { test: 'node --test' },
+    dependencies: { diff: version },
+  }
+  fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify(pkg))
+  fs.writeFileSync(
+    path.join(repo, 'package-lock.json'),
+    JSON.stringify({ lockfileVersion: 3, packages: { '': pkg, 'node_modules/diff': { version } } }),
+  )
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n.env*\n')
+  fs.writeFileSync(
+    path.join(repo, 'compare.test.js'),
+    "const diff=require('diff');require('node:test')('compare',()=>require('node:assert').equal(diff.diffChars('a','ab')[1].value,'b'))\n",
+  )
+  git('add', '.')
+  git('commit', '-m', 'initial')
+  fs.cpSync('node_modules/diff', path.join(repo, 'node_modules/diff'), { recursive: true })
+  fs.writeFileSync(path.join(repo, '.env.local'), 'EXAMPLE=fake')
+  let stateFile
+  const app = await _electron.launch({
+    args: process.env.DESK_APP ? [] : ['.'],
+    executablePath: process.env.DESK_APP,
+    env: { ...process.env, DESK_TEST: '1' },
+  })
+  try {
+    const page = await app.firstWindow()
+    page.setDefaultTimeout(12000)
+    const dialog = page.locator('dialog[open]')
+    const state = () => page.evaluate(() => window.desk.invoke({ action: 'get' }))
+    await app.evaluate(({ dialog }, repo) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [repo] })
+    }, repo)
+    await page.locator('.open-project').click()
+    await dialog.locator('input').first().fill('验证文本差异对比')
+    await dialog.getByText('创建任务', { exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+    const task = (await state()).tasks[0]
+    stateFile = path.resolve(task.dir, '../../../state.json')
+    const run = page.locator('.test-link').first()
+    await run.click()
+    await dialog.locator('.primary').click()
+    await dialog.waitFor({ state: 'detached' })
+    await page
+      .getByText(/测试失败|未运行 · 缺少依赖/)
+      .first()
+      .waitFor()
+    const failed = (await state()).tasks[0].test
+    assert.match(failed.output, /缺少 diff|Cannot find module/)
+    await run.click()
+    await dialog.getByText('用本地依赖测试').waitFor()
+    await page.screenshot({ path: path.join(evidence, 'dependency.png'), scale: 'css' })
+    await dialog.getByText('用本地依赖测试').click()
+    await dialog.waitFor({ state: 'detached' })
+    await page
+      .getByText(/测试通过/)
+      .first()
+      .waitFor()
+    assert.equal((await state()).tasks[0].test.state, '通过')
+    assert(!fs.existsSync(path.join(task.dir, 'node_modules')))
+    assert(!fs.existsSync(path.join(task.dir, '.env.local')))
+    assert.equal(git('status', '--porcelain').length, 0)
+    await page.locator('.compose textarea').fill('退出时仍然保留这份草稿')
+  } catch (e) {
+    console.error(repo)
+    await app.windows()[0].screenshot({ path: path.join(evidence, 'failure.png'), scale: 'css' })
+    throw e
+  } finally {
+    await app.close()
+  }
+  assert.equal(JSON.parse(fs.readFileSync(stateFile)).tasks[0].draft, '退出时仍然保留这份草稿')
+  console.log('Isolated npm dependency test and draft flush on quit passed', repo)
+})().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})

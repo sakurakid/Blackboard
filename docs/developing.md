@@ -1,0 +1,57 @@
+# Blackboard 开发指南
+
+小黑板把一次开发任务放在独立的 Git 工作树中。模型可以分工写代码，用户能核对差异、运行项目测试并决定是否提交。应用保存任务和对话，各厂商的 CLI 负责模型调用。运行本地示例和自动化测试无需模型账号。
+
+## 从一次发送读懂项目
+
+| 阶段 | 从哪里看 | 关键行为 |
+| --- | --- | --- |
+| 编辑与发送 | [主界面](../src/renderer/src.tsx) · [消息类型](../src/shared.ts) | 选择项目、任务、模型和附件，预览下一轮上下文 |
+| 跨进程调用 | [预加载桥接](../src/preload/index.ts) · [主进程](../src/main/index.ts) | 界面通过限定的 IPC 方法发请求，主进程管理窗口、系统对话框和打开文件 |
+| 任务状态 | [工作进程](../src/main/worker.ts) · [引擎](../src/main/engine.ts) · [历史](../src/main/history.ts) | 在独立进程维护任务、草稿、运行记录及重启恢复 |
+| 模型协作 | [回合](../src/main/turn.ts) · [分工](../src/main/planning.ts) · [CLI 适配器](../src/main/providers.ts) | 冻结本轮上下文和权限，按依赖执行最多 8 步，记录真实回复和操作 |
+| 变更与撤回 | [工作树](../src/main/workspace.ts) · [并行写入](../src/main/native-work.ts) · [合并](../src/main/merge.ts) · [快照](../src/main/checkpoints.ts) | 以磁盘差异为准，汇入独立步骤，校验撤回前后的文件内容 |
+| 验证与交付 | [项目测试](../src/main/project-tests.ts) · [分支合并](../src/main/branch-merge.ts) | 测试结果绑定具体版本，确认后提交到本地任务分支，合回基准需要单独操作 |
+
+例如要改“点开回复里的文件”，先看 [链接识别](../src/renderer/output-links.ts)，再看 [本地路径检查](../src/main/outputs.ts)。前者识别 Markdown、盘符和行号，后者在打开前核对任务、工作树和文件类型。可单独复测这两个模块。
+
+```sh
+node --import tsx --test tests/output-links.test.ts tests/outputs.test.ts
+```
+
+## Windows 上迭代
+
+准备 Node.js 24、npm 和 Git for Windows。在项目根目录运行 `npm ci`。开发时用 `npm run dev`，修改依赖或切换到锁文件不同的分支后重新安装。
+
+```powershell
+npm test
+npm run win
+npm run smoke:win
+```
+
+- `npm test` 在临时仓库中运行测试。测试进程单独使用 [测试 Git 配置](../tests/gitconfig)，避免机器上的换行、身份和签名设置影响结果。正常运行时仍沿用目标项目的 Git 配置。
+- `npm run win` 先执行 TypeScript 检查，再编译主进程、工作进程、预加载脚本和界面，最后生成 `dist/windows/Blackboard.exe` 和所需资源。重新打包前关闭应用，保留 `dist/windows` 内的构建清单。
+- `npm run smoke:win` 直接启动刚打包的应用，使用隔离数据和本地测试脚本。失败时可在 PowerShell 里设置 `$env:DESK_APP = (Resolve-Path 'dist/windows/Blackboard.exe').Path`，再用 `node tests/workflow-smoke.cjs` 等命令单独重跑。
+
+### 0.1.0 的 Windows x64 验证
+
+本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试共 158 项，155 项通过，0 项失败。两个需主动开启的 CLI 回环测试和一个仅在非 Windows 系统运行的 CLI 用例跳过。
+
+| 打包版测试 | 实际核对内容 |
+| --- | --- |
+| [桌面操作](../tests/smoke.cjs) | 启动、本地示例、切换型号、草稿恢复、黑板和新建任务 |
+| [多文件开发](../tests/workflow-smoke.cjs) | 引用文件、修改、测试、提交、清理及继续追问 |
+| [步骤窗口](../tests/inspector-smoke.cjs) | 步骤失败和重试后，详情窗口跟随新结果 |
+| [输出预览](../tests/outputs-smoke.cjs) | 文本、图片和网页链接，拦截系统打开动作并核对目标 |
+| [多模型协作](../tests/collaboration-smoke.cjs) | 并行失败、改派、只读审阅、带日志修复、记到黑板 |
+| [本地依赖](../tests/dependencies-smoke.cjs) | 工作树临时使用本地 npm 依赖、清理临时副本和退出保存 |
+
+六组打包版测试均通过。它们不验证真实模型的登录、额度、回答质量或线上权限。macOS 需在对应平台运行 `npm run mac` 验证。
+
+## 本地数据与提交范围
+
+保留默认工程布局时，正常数据位于 `.local-data/desktop`，自动化测试使用同级的 `checks` 和 `smoke-*` 目录。单独移动 Windows 程序目录后，数据根目录也会变化。备份或迁移前先退出应用，保留原始数据和相关 Git 仓库。
+
+请仅打开可信项目。工作树用于隔离文件变更，项目测试仍会在本机执行。提交代码前检查 `git status` 和 `git diff --cached`，避免带入登录信息、对话、日志及打包产物。
+
+更多细节见[架构说明](architecture-design.md)、[任务验收标准](task-lifecycle-spec.md)和[界面设计](ui-design.md)。这些文档将早期方案单独折叠，排查当前行为时优先看正文和对应测试。

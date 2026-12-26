@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import Markdown from 'react-markdown'
+import gfm from 'remark-gfm'
+import { lineOf, outputLinks, outputTarget, relativeOutput } from '../src/renderer/output-links'
+
+const render = (text: string) =>
+  renderToStaticMarkup(
+    createElement(
+      Markdown,
+      {
+        skipHtml: true,
+        urlTransform: outputTarget,
+        remarkPlugins: [gfm],
+        rehypePlugins: [outputLinks],
+        components: {
+          a: ({ href, children }) =>
+            href ? createElement('a', { href }, children) : createElement('span', null, children),
+          img: ({ alt }) => createElement('span', null, alt),
+        },
+      },
+      text,
+    ),
+  )
+const targets = (text: string) => [...render(text).matchAll(/href="([^"]+)"/g)].map((m) => m[1])
+
+test('文档内相对链接基于文档目录，层级不能超出任务目录', () => {
+  const doc = 'docs/part A/start.md'
+  assert.equal(relativeOutput('./sub/f.ts#L9', doc), 'docs/part%20A/sub/f.ts#L9')
+  assert.equal(relativeOutput('../../src/示例.ts:2', doc), 'src/示例.ts:2')
+  assert.equal(relativeOutput('../guide.md', doc), 'docs/guide.md')
+  assert.throws(() => relativeOutput('../../../src/a.ts', doc), /只能打开/)
+  for (const link of ['http://localhost:4111', '/tmp/app/index.html', 'file:///tmp/demo.png'])
+    assert.equal(relativeOutput(link, doc), link)
+})
+
+test('链接与中文标点相邻时可分别打开，保留端口、查询和行号', () => {
+  assert.deepEqual(
+    targets(
+      'https://example.invalid/demo，localhost:4173。打开index.html 和 127.0.0.1:1234/foo?q=1#bar。',
+    ),
+    [
+      'https://example.invalid/demo',
+      'http://localhost:4173',
+      'index.html',
+      'http://127.0.0.1:1234/foo?q=1#bar',
+    ],
+  )
+  assert.deepEqual(
+    targets(
+      '参考 src/说明.ts:2:3、[位置](src/entry.ts#L20-L22)，\x60/Users/user/App Folder/main.py\x60。',
+    ),
+    ['src/说明.ts:2:3', 'src/entry.ts#L20-L22', '/Users/user/App Folder/main.py'],
+  )
+  assert.equal(lineOf('src/entry.ts:2:3'), 2)
+  assert.equal(lineOf('file:///src/a.ts#L20-L22'), 20)
+})
+
+test('Windows 盘符路径支持 Markdown、行号和空格，不拼接文档目录', () => {
+  assert.deepEqual(
+    targets(
+      'C:\\src\\index.ts:5、[入口](D:/demo/index.html) [文档](D:\\docs\\readme.md) \x60C:\\项目 A\\说明.md#L2\x60',
+    ),
+    ['C:/src/index.ts:5', 'D:/demo/index.html', 'D:/docs/readme.md', 'C:/项目 A/说明.md#L2'],
+  )
+  assert.equal(relativeOutput('D:/src/app.js', 'docs/help.md'), 'D:/src/app.js')
+  for (const target of [
+    'C:relative.txt',
+    'x://host/test.md',
+    '\\\\host\\file.txt',
+    'https:\\host\\a.md',
+  ])
+    assert.equal(outputTarget(target), '')
+})
+
+test('支持 Markdown 中含空格的本地文件和图片，禁止自动加载远程资源', () => {
+  const reply =
+    '[示例](报告 目录/示例.md) [入口](file:///tmp/start.html) ![预览](demo.png) ![远程](https://example.org/pic.png) [![小图](nested.png)](index.html)'
+  assert.deepEqual(targets(reply), [
+    '报告 目录/示例.md',
+    'file:///tmp/start.html',
+    'demo.png',
+    'https://example.org/pic.png',
+    'index.html',
+  ])
+  assert.doesNotMatch(render(reply), /<(?:img|link|script)\b/)
+})
+
+test('不处理可执行协议、整段命令、嵌套代码或代码块', () => {
+  assert.equal(outputTarget('javascript:app.ts#L3'), '')
+  assert.equal(outputTarget('app.ts:3:4'), 'app.ts:3:4')
+  assert.deepEqual(
+    targets(
+      '[执行](javascript:alert) [数据](data:text/html,123) [跳转](vscode://file/tmp/file.ts) [非法](javascript:23) \x60node --test test/demo.js\x60\n\n\x60\x60\x60txt\nindex.html https://example.org\n\x60\x60\x60',
+    ),
+    [],
+  )
+  assert.deepEqual(targets('[\x60index.html\x60](https://example.org) \x60src/app.tsx\x60'), [
+    'https://example.org',
+    'src/app.tsx',
+  ])
+})

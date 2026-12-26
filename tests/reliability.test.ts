@@ -1,0 +1,311 @@
+import test, { type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { redact } from '../src/main/providers'
+import { Engine } from '../src/main/engine'
+import { commandOutput, executables } from '../src/main/commands'
+import { questionOnly } from '../src/main/task-context'
+import { type Run } from '../src/shared'
+import { git } from '../src/main/workspace'
+const { clean, oldBuilds, fingerprint, managed } = require('../scripts/cleanup.cjs')
+
+function temp(ctx: TestContext) {
+  const dir = path.resolve('.local-data/checks')
+  fs.mkdirSync(dir, { recursive: true })
+  const root = fs.mkdtempSync(path.join(dir, 'reliability-'))
+  ctx.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  return root
+}
+function setup(ctx: TestContext) {
+  const root = temp(ctx)
+  const e = new Engine(root)
+  e.handle({ action: 'sample' })
+  const t = e.db.tasks[0]
+  const doTask = (action: string, value = '', version?: string) =>
+    e.handle({ id: t.id, action, value, version })
+  return { root, e, t, doTask }
+}
+test('桌面连续输入一次保存、退出立即落盘，其他操作见到最新草稿', async (ctx) => {
+  const { e, t, root } = setup(ctx)
+  const before = fs.readFileSync(e.file, 'utf8')
+  const write = (value: string) => e.request({ action: 'draft', id: t.id, value })
+  for (let i = 0; i < 80; i++) await write('草稿 ' + i)
+  assert.equal(fs.readFileSync(e.file, 'utf8'), before)
+  assert.equal(t.draft, '草稿 79')
+  await delay(400)
+  assert.equal(JSON.parse(fs.readFileSync(e.file, 'utf8')).tasks[0].draft, '草稿 79')
+  await write('还没到 300ms 就退出')
+  e.flushDrafts()
+  assert.equal(new Engine(root).db.tasks[0].draft, t.draft)
+})
+test('任务重命名，黑板结论在日志截断后保留、不会重复或覆盖外部修订，仅提示规则文件', (ctx) => {
+  const { root, e, t, doTask } = setup(ctx)
+  doTask('rename', '持久的接口约定')
+  const r = {
+    id: randomUUID(),
+    state: '已完成',
+    answer: '接口固定为 POST /orders，token=secret123456',
+    provider: 'claude',
+    time: '2026-12-25',
+    prompt: '结论',
+  } as Run
+  t.runs.push(r, { ...r, id: randomUUID(), answer: '后'.repeat(17000) })
+  e.sync(t)
+  fs.writeFileSync(path.join(t.dir, 'AGENTS.md'), 'secret-rule')
+  fs.writeFileSync(path.join(t.dir, 'CLAUDE.md'), 'private-directive')
+  const before = e.detail(t)
+  assert(!before.context.includes('POST /orders'))
+  assert.deepEqual(before.rules, ['AGENTS.md', 'CLAUDE.md'])
+  assert(!/secret-rule|private-directive/.test(before.context))
+  doTask('pinAnswer', r.id)
+  const restored = new Engine(root)
+  const task = restored.db.tasks[0]
+  assert.equal(task.title, '持久的接口约定')
+  const context = restored.detail(task).context
+  assert.match(context, /POST \/orders/)
+  assert(!context.includes('secret123456'))
+  assert.throws(() => doTask('pinAnswer', r.id), /已在黑板/)
+  const file = path.join(e.board(t), 'issue.md')
+  fs.writeFileSync(file, '外部编辑')
+  assert.throws(() => doTask('pinAnswer', r.id), /外部改动/)
+  assert.equal(fs.readFileSync(file, 'utf8'), '外部编辑')
+})
+test('带错误修复只生成草稿，保留原文、脱敏日志且不能引用过期结果', (ctx) => {
+  const { e, t, doTask } = setup(ctx)
+  fs.writeFileSync(path.join(t.dir, 'case.test.js'), '// test')
+  const d = e.detail(t)
+  t.test = {
+    command: 'node --test',
+    version: d.version,
+    state: '失败',
+    output: 'test failed password=abcdef1234',
+  }
+  const old = t.draft
+  doTask('fixTests', old, d.version)
+  assert(t.draft.startsWith(old))
+  assert(t.draft.includes('test failed'))
+  assert(!t.draft.includes('abcdef1234'))
+  assert.equal(t.runs.length, 0)
+  assert.throws(() => doTask('fixTests', old, d.version), /草稿/)
+  fs.writeFileSync(path.join(t.dir, 'case.test.js'), '// changed')
+  assert.throws(() => doTask('fixTests', t.draft, d.version), /变化/)
+})
+test('只对明确的快捷问答省略工作树，混合开发仍隔离', () => {
+  for (const x of [
+    '请解释下这个项目',
+    '如何理解现有重试机制？',
+    '介绍代码结构',
+    '分账结果对吗',
+    '你好',
+    'Explain this project',
+    'How to fix the layout?',
+  ])
+    assert(questionOnly(x), x)
+  for (const x of [
+    '新建一个页面',
+    '解释方案，然后修改实现',
+    '检查下，顺便改掉 bug',
+    '把 README 改成中文',
+    '帮我跑测试',
+    '帮我修改 app.ts，可以吗？',
+    '帮我调整样式好吗？',
+    'Can you add a test?',
+    'Claude 写代码，Google 评审',
+  ])
+    assert(!questionOnly(x), x)
+})
+test('无首提交的 Git 项目仍可以查看上下文', (ctx) => {
+  const root = temp(ctx),
+    repo = path.join(root, 'repo')
+  fs.mkdirSync(repo)
+  git(repo, 'init', '-b', 'main')
+  fs.writeFileSync(path.join(repo, 'note.txt'), 'hello')
+  const e = new Engine(root)
+  e.handle({ action: 'add', value: repo })
+  const t = e.newTask(e.db.projects[0].id, 'test', '', '')
+  e.handle({ action: 'ref', id: t.id, value: 'note.txt' })
+  const d = e.detail(t)
+  assert.equal(d.warning, '')
+  assert.match(d.context, /hello/)
+})
+test('Windows 路径按搜索目录和 exe/cmd/bat 顺序解析，不搜索当前目录', async (ctx) => {
+  const dir = String.raw`C:\Program Files\Node`
+  assert.deepEqual(
+    executables('npm', ['.', '"' + dir + '"', dir], true),
+    ['exe', 'cmd', 'bat'].map((s) => dir + '\\npm.' + s),
+  )
+  assert.deepEqual(executables('codex', ['/usr/local/bin', '.'], false), ['/usr/local/bin/codex'])
+  if (process.platform === 'win32') {
+    const d = temp(ctx)
+    for (const ext of ['cmd', 'bat']) {
+      const script = path.join(d, 'cli with space.' + ext)
+      fs.writeFileSync(script, '@echo off\r\necho %~1\r\n')
+      assert.equal(
+        (await commandOutput(script, ['--version'], { timeout: 3000 })).stdout.trim(),
+        '--version',
+      )
+    }
+  }
+})
+test('慢版本探测不阻塞草稿，后发请求优先', async (ctx) => {
+  if (process.platform === 'win32') return
+  const { root, e, t } = setup(ctx)
+  const fake = (name: string, ms: number) => {
+    const f = path.join(root, name)
+    fs.writeFileSync(
+      f,
+      "#!/usr/bin/env node\nsetTimeout(()=>console.log('" + name + "')," + ms + ')',
+      { mode: 0o700 },
+    )
+    return f
+  }
+  const query = (value: string) => e.request({ action: 'pin', provider: 'codex', value })
+  const slow = query(fake('slow', 700))
+  const fast = query(fake('fast', 1))
+  assert.equal(await e.request({ action: 'draft', id: t.id, value: '继续输入' }), 'saved')
+  assert.equal(t.draft, '继续输入')
+  await Promise.all([slow, fast])
+  assert.equal(e.db.tools.codex.version, 'fast')
+})
+test('清理只处理测试缓存并保留最近的应用，拒绝伪造路径、外链、正式数据和任务', (ctx) => {
+  const root = temp(ctx)
+  const touch = (name: string, value = '') => {
+    const f = path.join(root, name)
+    fs.mkdirSync(path.dirname(f), { recursive: true })
+    fs.writeFileSync(f, value)
+  }
+  for (const name of ['desktop', 'smoke-9999999', 'not-smoke-123']) {
+    touch(name + '/state.json', '{}')
+    touch(name + '/sessionData/Cache/item')
+    touch(name + '/tasks/demo')
+  }
+  if (process.platform !== 'win32')
+    fs.symlinkSync(
+      path.join(root, 'desktop/sessionData/Cache'),
+      path.join(root, 'smoke-9999999/sessionData/GPUCache'),
+    )
+  const planned = clean(root, false)
+  assert.deepEqual(planned, [path.join(root, 'smoke-9999999/sessionData/Cache')])
+  assert(fs.existsSync(planned[0]))
+  clean(root, true)
+  assert(!fs.existsSync(planned[0]))
+  for (const name of [
+    'desktop/sessionData/Cache/item',
+    'not-smoke-123/sessionData/Cache/item',
+    'smoke-9999999/state.json',
+    'smoke-9999999/tasks/demo',
+  ])
+    assert(fs.existsSync(path.join(root, name)))
+  const app = (i: number) => 'prior-170000000000' + i + '.app'
+  for (const i of [1, 2, 3]) touch(app(i) + '/Contents/Resources/app/blackboard-build', 'local')
+  touch(app(3) + '/custom-file')
+  touch(app(4) + '/Contents/Resources/app/blackboard-build', 'foreign')
+  assert.deepEqual(oldBuilds(root), [path.join(root, app(1))])
+})
+
+test('探测超时不等待持有管道的子进程，超大输出直接停止', async () => {
+  if (process.platform === 'win32') return
+  const command =
+    "require('node:child_process').spawn(process.execPath,['-e','setTimeout(()=>{},4000)'],{stdio:'inherit'}).unref()"
+  await assert.rejects(commandOutput(process.execPath, ['-e', command], { timeout: 450 }), /超时/)
+  await assert.rejects(
+    commandOutput(process.execPath, ['-e', "process.stdout.write('a'.repeat(1100000))"], {
+      timeout: 4000,
+    }),
+    /输出过长/,
+  )
+})
+
+test('带引号和下划线的 JSON 凭据不会原样进入黑板或修复草稿', () => {
+  const log = JSON.stringify({
+    token: 'fixture_private_token',
+    password: 'fixture_private_password',
+    apiKey: 'fixture_private_key',
+    access_token: 'secret with spaces',
+    client_secret: 'another_secret',
+  })
+  assert.deepEqual(Object.values(JSON.parse(redact(log))), Array(5).fill('[已隐藏]'))
+  assert(!redact("api-key='abc def'").includes('abc'))
+  assert.equal(redact(log), redact(redact(log)))
+})
+test('真实 npm test 可按需使用临时依赖副本，不污染原项目也不泄漏环境文件', async (ctx) => {
+  const { e, t, root, doTask } = setup(ctx)
+  const src = e.db.projects[0].path
+  function put(dir: string, f: string, data: string) {
+    const name = path.join(dir, f)
+    fs.mkdirSync(path.dirname(name), { recursive: true })
+    fs.writeFileSync(name, data)
+  }
+  for (const dir of [src, t.dir]) {
+    put(
+      dir,
+      'package.json',
+      JSON.stringify({
+        name: 'desk-fixture',
+        private: true,
+        scripts: { test: 'node --test' },
+        dependencies: { 'test-value': '1.0.0' },
+      }),
+    )
+    put(
+      dir,
+      'package-lock.json',
+      JSON.stringify({ name: 'desk-fixture', lockfileVersion: 3, packages: {} }),
+    )
+  }
+  put(src, 'node_modules/test-value/index.js', 'module.exports=42\n')
+  put(src, 'node_modules/test-value/.env.local', 'INTERNAL=fake')
+  put(src, '.env.local', 'INTERNAL=fake')
+  put(
+    t.dir,
+    'deps.test.js',
+    [
+      "const fs=require('node:fs'),assert=require('node:assert/strict')",
+      "require('node:test')('assert private dependency',()=>{",
+      "assert.equal(require('test-value'),42)",
+      "assert(!fs.existsSync('node_modules/test-value/.env.local'))",
+      "assert(!fs.existsSync('.env.local'))",
+      "fs.writeFileSync('node_modules/test-value/index.js','changed by test')",
+      '})',
+    ].join('\n'),
+  )
+  const check = async (mode: string) => {
+    doTask('test', mode, e.detail(t).version)
+    for (let i = 0; i < 300 && e.stops.size; i++) await delay(30)
+    assert.equal(e.stops.size, 0)
+    return t.test!
+  }
+  assert.equal(e.detail(t).canBorrow, true)
+  assert.equal((await check('')).state, '失败')
+  const result = await check('dependencies')
+  assert.equal(result.state, '通过', result.output)
+  assert(result.localDependencies)
+  assert(!fs.existsSync(path.join(t.dir, 'node_modules')))
+  assert(!fs.readdirSync(root).some((x) => x.startsWith('test-deps-')))
+  assert.equal(
+    fs.readFileSync(path.join(src, 'node_modules/test-value/index.js'), 'utf8'),
+    'module.exports=42\n',
+  )
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(src, path.join(src, 'node_modules/vendor'))
+    assert.match((await check('dependencies')).output, /外部链接/)
+    assert(!fs.existsSync(path.join(t.dir, 'node_modules')))
+  }
+  put(t.dir, 'package-lock.json', '{"lockfileVersion":2}')
+  assert(!e.detail(t).canBorrow)
+  assert.throws(() => doTask('test', 'dependencies', e.detail(t).version), /变化/)
+})
+
+test('未改动的 Windows 构建允许轮换，含用户文件或变更的目录不覆盖', (ctx) => {
+  const root = temp(ctx),
+    resources = path.join(root, 'resources/app')
+  fs.mkdirSync(resources, { recursive: true })
+  fs.writeFileSync(path.join(resources, 'blackboard-build'), 'local')
+  fs.writeFileSync(path.join(root, '.build-inventory'), fingerprint(root))
+  assert(managed(root, false))
+  fs.writeFileSync(path.join(resources, 'notes.txt'), 'extra data')
+  assert(!managed(root, false))
+})

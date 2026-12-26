@@ -1,0 +1,293 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import test, { type TestContext } from 'node:test'
+import { Engine } from '../src/main/engine'
+import { hash } from '../src/main/workspace'
+import { status, type Run, type Task } from '../src/shared'
+
+function setup(ctx: TestContext) {
+  const top = path.resolve('.local-data/checks')
+  fs.mkdirSync(top, { recursive: true })
+  const root = fs.mkdtempSync(path.join(top, 'history-'))
+  ctx.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const e = new Engine(root)
+  e.handle({ action: 'sample' })
+  const t = e.db.tasks[0]
+  const index = () => JSON.parse(fs.readFileSync(e.file, 'utf8'))
+  const revision = (id: string) => {
+    const task = index().tasks.find((x: Task) => x.id === id)
+    return path.join(root, 'tasks', id, 'runs-' + task.history.digest + '.json')
+  }
+  const legacy = () => {
+    const raw = JSON.stringify(e.db)
+    fs.writeFileSync(e.file, raw)
+    return raw
+  }
+  return { e, t, root, index, revision, legacy }
+}
+
+// Persisted records only. No CLI invocation is used to populate the history.
+function entry(fields: Partial<Run> = {}): Run {
+  return {
+    id: randomUUID(),
+    state: '已完成',
+    mode: '讨论',
+    provider: 'claude',
+    model: 'm',
+    context: 'private material',
+    prompt: '上一轮的问题',
+    answer: '上轮答复',
+    account: 'local',
+    time: '2026-12-25',
+    ...fields,
+  }
+}
+const lazy = (t: Task) => !!Object.getOwnPropertyDescriptor(t, 'runs')?.get
+
+test('旧索引保留逐字备份，按任务懒读，草稿和切换不触碰已有历史文件', async (ctx) => {
+  const { e, t, root, index, revision, legacy } = setup(ctx)
+  t.runs.push(entry({ state: '失败', error: '上次失败' }))
+  t.unread = 'test'
+  t.archived = true
+  e.sync(t)
+  const other = e.newTask(t.pid, '另一项', '', '')
+  other.runs.push(entry({ provider: 'google', context: '当前上下文' }))
+  e.sync(other)
+  const old = legacy()
+  const migrated = await Engine.open(root, () => {}, false)
+  assert.equal(
+    fs.readFileSync(path.join(root, 'state-before-history-' + hash(old) + '.json'), 'utf8'),
+    old,
+  )
+  assert.equal(index().historyVersion, 1)
+  assert(index().tasks.every((task: Task) => !('runs' in task)))
+  assert.deepEqual(
+    migrated.db.tasks.map((item) => item.runs),
+    e.db.tasks.map((item) => item.runs),
+  )
+  const files = e.db.tasks.map((item) => revision(item.id))
+  const fingerprint = () =>
+    files.map((file) => {
+      const stat = fs.statSync(file)
+      return [stat.ino, stat.mtimeMs, stat.size]
+    })
+  const before = fingerprint()
+  const opened = new Engine(root)
+  const older = opened.db.tasks[1]
+  assert(lazy(older))
+  const snapshot = structuredClone(opened.snapshot())
+  const sidebar = snapshot.tasks[1]
+  assert(!JSON.stringify(snapshot).includes('private material'))
+  assert.deepEqual(sidebar.runs, [])
+  assert.equal(sidebar.unread, t.unread)
+  assert(sidebar.archived)
+  assert.equal(status(sidebar), '失败')
+  assert.equal(sidebar.summary?.provider, 'claude')
+  assert.deepEqual(snapshot.tasks[0].runs, other.runs)
+  assert.equal(opened.inspect(other.runs[0].id).runs[0].answer, other.runs[0].answer)
+  assert(lazy(older))
+  await opened.request({ id: other.id, action: 'draft', value: '下一轮' })
+  opened.flushDrafts()
+  assert(lazy(older))
+  assert.equal(index().tasks[0].draft, '下一轮')
+  opened.handle({ action: 'select', id: t.id })
+  assert.deepEqual(opened.snapshot().tasks[1].runs, t.runs)
+  assert.deepEqual(fingerprint(), before)
+})
+
+test('异常重启仅恢复执行中的任务与未完成测试，不覆盖草稿；旧版分片替换后不累积', (ctx) => {
+  const { e, t, root, revision } = setup(ctx)
+  const r = entry({ state: '执行中', preview: '未完成', planning: true })
+  t.runs.push(r)
+  t.draft = '用户的新草稿'
+  const other = e.newTask(t.pid, '测试中', '', '')
+  other.test = { state: '测试中', output: '', command: 'npm test', version: 'v' }
+  other.runs.push(entry())
+  e.save()
+  const active = revision(t.id)
+  const engine = new Engine(root)
+  const task = engine.db.tasks[1]
+  assert.equal(task.draft, t.draft)
+  assert.equal(task.runs[0].state, '已中断')
+  assert(!task.runs[0].planning && !task.runs[0].preview)
+  assert.equal(engine.db.tasks[0].test?.state, '已停止')
+  assert(!fs.existsSync(active))
+  for (let i = 0; i < 4; i++) {
+    task.runs[0].answer = 'revision ' + i
+    engine.record(task, task.runs[0])
+    engine.save()
+  }
+  assert.equal(
+    fs.readdirSync(path.dirname(active)).filter((f) => /^runs-.*\.json$/.test(f)).length,
+    1,
+  )
+  assert.equal(new Engine(root).db.tasks[1].runs[0].answer, 'revision 3')
+})
+
+test('迁移途中遇同名文件保留旧索引、已有内容及先写好的分片，再次迁移完整恢复', (ctx) => {
+  const { e, t, root, legacy } = setup(ctx)
+  t.runs.push(entry())
+  const other = e.newTask(t.pid, '先保存', '', '')
+  other.runs.push(entry())
+  const old = legacy()
+  const filename = path.join(
+    root,
+    'tasks',
+    t.id,
+    'runs-' + hash(JSON.stringify({ task: t.id, runs: t.runs })) + '.json',
+  )
+  fs.mkdirSync(path.dirname(filename), { recursive: true })
+  fs.writeFileSync(filename, '预先存在的内容')
+  assert.throws(() => new Engine(root), /同名/)
+  assert.equal(fs.readFileSync(e.file, 'utf8'), old)
+  assert.equal(fs.readFileSync(filename, 'utf8'), '预先存在的内容')
+  fs.unlinkSync(filename)
+  assert.deepEqual(
+    new Engine(root).db.tasks.map((x) => x.runs),
+    e.db.tasks.map((x) => x.runs),
+  )
+})
+
+test('损坏历史不能被空数组覆盖，非选中任务仍能正常显示和保存', (ctx) => {
+  const { e, t, root, revision } = setup(ctx)
+  t.runs.push(entry())
+  const other = e.newTask(t.pid, '独立任务', '', '')
+  e.save()
+  const file = revision(t.id)
+  fs.writeFileSync(file, '{}')
+  const engine = new Engine(root)
+  const target = engine.db.tasks[1]
+  assert.equal(engine.snapshot().current, other.id)
+  assert.throws(() => target.runs, /无法读取/)
+  engine.handle({ action: 'draft', id: other.id, value: '正常输入' })
+  assert(lazy(target))
+  assert.equal(revision(t.id), file)
+  assert.equal(fs.readFileSync(file, 'utf8'), '{}')
+})
+
+test('50 个任务、约 20 MB 历史的索引与 IPC 体积不随非当前任务的正文增长', (ctx) => {
+  const { e, root, t } = setup(ctx)
+  const n = 50
+  for (let i = 0; i < n; i++) {
+    const task = i === 0 ? t : e.newTask(t.pid, '任务 ' + i, '', '')
+    for (let j = 0; j < 4; j++)
+      task.runs.push(entry({ context: 'a'.repeat(70000), answer: 'b'.repeat(30000) }))
+  }
+  const inline = Buffer.byteLength(JSON.stringify(e.db))
+  e.save()
+  const size = fs.statSync(e.file).size
+  const reopened = new Engine(root)
+  const ipc = Buffer.byteLength(JSON.stringify(reopened.snapshot()))
+  const lazyCount = reopened.db.tasks.filter(lazy).length
+  assert(inline > 20_000_000)
+  assert(size < inline / 50)
+  assert(ipc < inline / 20)
+  assert.equal(lazyCount, n - 1)
+  ctx.diagnostic(JSON.stringify({ inline, index: size, ipc, lazyCount }))
+})
+
+test('最后选中的历史损坏，保留原索引和草稿，仍能打开其他任务', (ctx) => {
+  const { e, t, root, revision } = setup(ctx)
+  const other = e.newTask(t.pid, '无法读取', '', '')
+  other.runs.push(entry())
+  other.draft = '保留'
+  e.save()
+  const file = revision(other.id)
+  fs.writeFileSync(file, '[]')
+  const opened = new Engine(root)
+  const view = structuredClone(opened.snapshot())
+  assert(view.detail?.warning.includes('无法读取'))
+  assert.equal(view.tasks[0].draft, '保留')
+  assert.throws(() => opened.db.tasks[0].runs, /无法读取/)
+  opened.handle({ action: 'select', id: t.id })
+  assert.equal(opened.snapshot().current, t.id)
+  assert.throws(() => opened.handle({ action: 'select', id: other.id }), /无法读取/)
+  assert.equal(opened.snapshot().current, t.id)
+  assert.equal(revision(other.id), file)
+  assert.equal(fs.readFileSync(file, 'utf8'), '[]')
+})
+
+test('任务切换时保留后台活动步骤的对象引用，完成后释放，重新选择时加载最终答复', (ctx) => {
+  const { e, t } = setup(ctx)
+  const step = entry({ state: '执行中', answer: '' })
+  t.runs.push(step)
+  e.stops.set(t.id, () => {})
+  e.save()
+  const other = e.newTask(t.pid, '新的任务', '', '')
+  e.save()
+  assert.equal(e.snapshot().current, other.id)
+  assert.equal(e.snapshot().tasks[1].summary?.status, '执行中')
+  assert.equal(t.runs[0], step)
+  step.state = '已完成'
+  step.answer = '后台执行完成'
+  e.record(t, step)
+  e.stops.delete(t.id)
+  e.save()
+  assert(lazy(t))
+  e.handle({ action: 'select', id: t.id })
+  assert.equal(e.snapshot().tasks[1].runs[0].answer, '后台执行完成')
+})
+
+test('历史已写入但索引发布失败时，旧索引与分片仍配对，重新保存可恢复', (ctx) => {
+  const { e, t, revision } = setup(ctx)
+  t.runs.push(entry())
+  e.save()
+  const file = revision(t.id)
+  const original = fs.readFileSync(file, 'utf8')
+  const prior = e.file + '.old'
+  fs.renameSync(e.file, prior)
+  fs.mkdirSync(e.file)
+  t.runs.push(entry({ answer: '第二轮' }))
+  try {
+    assert.throws(() => e.save())
+    assert.equal(fs.readFileSync(file, 'utf8'), original)
+  } finally {
+    fs.rmdirSync(e.file)
+    fs.renameSync(prior, e.file)
+  }
+  assert.equal(revision(t.id), file)
+  e.save()
+  assert(!fs.existsSync(file))
+  assert.deepEqual(JSON.parse(fs.readFileSync(revision(t.id), 'utf8')).runs, t.runs)
+})
+
+test('异常退出时一项执行记录损坏，其他任务仍可启动且不会将异常项显示为运行中', (ctx) => {
+  const { e, t, root, revision } = setup(ctx)
+  t.runs.push(entry({ state: '执行中' }))
+  const active = e.newTask(t.pid, '可继续工作', '', '')
+  active.runs.push(entry())
+  e.save()
+  const file = revision(t.id)
+  const raw = fs.readFileSync(file)
+  fs.writeFileSync(file, '[]')
+  const reopened = new Engine(root)
+  assert.equal(reopened.snapshot().tasks[0].runs.length, 1)
+  assert.equal(status(reopened.snapshot().tasks[1]), '待核对')
+  assert.equal(fs.readFileSync(file, 'utf8'), '[]')
+  fs.writeFileSync(file, raw)
+  const restored = new Engine(root)
+  assert.equal(status(restored.snapshot().tasks[1]), '已中断')
+})
+
+test('切换任务后再刷新步骤窗口，不读取其他任务历史', (ctx) => {
+  const { e, t, root, revision } = setup(ctx)
+  const first = entry()
+  t.runs.push(first)
+  const bad = e.newTask(t.pid, '其他任务', '', '')
+  bad.runs.push(entry())
+  e.db.current = t.id
+  e.save()
+  fs.writeFileSync(revision(bad.id), '[]')
+  const reopened = new Engine(root)
+  reopened.snapshot()
+  assert.equal(reopened.inspect(first.id).runs[0].answer, first.answer)
+  reopened.handle({ action: 'quick', id: t.id })
+  assert.equal(reopened.inspect(first.id).runs[0].answer, first.answer)
+  assert.deepEqual(
+    reopened.panelState(first.id).tasks.map((x) => x.id),
+    [t.id],
+  )
+  assert(lazy(reopened.db.tasks.find((x) => x.id === bad.id)!))
+})

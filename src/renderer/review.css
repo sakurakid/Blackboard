@@ -1,0 +1,167 @@
+.context-size span {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #b4b4bc;
+}
+@container (max-width: 445px) {
+  .tools .context-size span {
+    display: none;
+  }
+}
+.unread-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #80bfff;
+  margin: 0 5px;
+}
+.filters .seg button {
+  font-size: 11.5px;
+  padding: 5px 3px;
+  white-space: nowrap;
+}
+.archive-toggle,
+.empty-list {
+  width: 100%;
+  padding: 8px 12px;
+  color: #aaa;
+  font-size: 12px;
+  justify-content: start;
+}
+.archive-toggle.active {
+  background: #363639;
+  color: #fafafa;
+}
+.undo-turn {
+  padding: 4px 7px;
+  gap: 4px;
+  color: #cacacf;
+}
+.undo-turn svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.undo-box {
+  width: 296px;
+  padding: 14px;
+  font-size: 13px;
+}
+.undo-box p {
+  font-size: 12px;
+  color: #b8b8bf;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  margin: 8px 0 14px;
+}
+.undo-box button {
+  padding: 5px 11px;
+}
+.restored {
+  display: block;
+  font-size: 12px;
+  margin: 10px 0;
+  color: #aeb8c4;
+}
+.diff-meta {
+  color: #adaeb5;
+  padding-left: 12px;
+}
+.diff .line-number {
+  padding: 0;
+  min-width: 37px;
+  min-height: 0;
+  border-radius: 0;
+  position: relative;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+}
+.diff .line-number span {
+  display: block;
+  width: auto;
+  min-width: 37px;
+}
+.line-number svg.lucide {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 17px;
+  height: 17px;
+  padding: 1px;
+  background: #377ad7;
+  color: white;
+  border-radius: 4px;
+  opacity: 0;
+}
+.can-note > div:is(:hover, :focus-within, .selected-line) .line-number svg {
+  opacity: 1;
+}
+.can-note > div:is(:hover, :focus-within, .selected-line) .line-number span {
+  opacity: 0;
+}
+.diff .selected-line {
+  box-shadow: inset 3px 0 #76adfb;
+  background-color: #203349;
+}
+.line-editor {
+  font:
+    13px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  position: sticky;
+  left: 0;
+  display: block;
+  padding: 10px 13px;
+  background: #202126;
+  border-block: 1px solid #43454e;
+  color: #ddd;
+}
+.line-editor .row {
+  gap: 6px;
+}
+.line-editor small {
+  color: #bcbec7;
+  font-size: 11.5px;
+}
+.line-editor button {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 8px;
+}
+.line-editor textarea {
+  font: inherit;
+  display: block;
+  width: 100%;
+  resize: vertical;
+  min-height: 54px;
+  background: #16171b;
+  border: 1px solid #555861;
+  border-radius: 6px;
+  padding: 8px;
+  margin: 5px 0 9px;
+}
+.line-editor textarea:focus {
+  outline: 1px solid #77a5e8;
+  outline-offset: 0;
+}
+
+.undo-box ul {
+  padding: 0;
+  margin: 10px 0;
+  max-height: 145px;
+  overflow: auto;
+  list-style: none;
+  font:
+    12px/1.6 Menlo,
+    Consolas,
+    monospace;
+  overflow-wrap: anywhere;
+  color: #d3e5ff;
+}
+.undo-box li + li {
+  margin-top: 3px;
+}

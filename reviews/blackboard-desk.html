@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blackboard · 方案评审</title>
+<style>
+:root{color-scheme:dark;--base:#101216;--panel:#181b21;--line:#32363e;--text:#eceff6;--muted:#abb2c0;--mint:#82dbbb;--blue:#aebeff;--amber:#f6c786;--red:#ffa8a0}
+*{box-sizing:border-box}
+body{background:var(--base);color:var(--text);font:15px/1.8 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;overflow-wrap:anywhere}
+main,nav{max-width:1024px;margin:auto;padding:0 30px}
+nav,header,.row,.meta,.switch{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+nav{padding-block:18px;font-size:14px;border-bottom:1px solid var(--line)}
+nav b{margin-right:auto}
+a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
+header{display:block;padding:50px 0 22px}
+h1,h2,h3,p{margin:0 0 12px}
+h1{font-size:clamp(28px,4vw,40px);letter-spacing:-.02em;line-height:1.4;margin:12px 0 18px}
+header p{max-width:825px;font-size:17px}
+section{margin:30px 0 45px}
+h2{font-size:23px;border-top:1px solid var(--line);padding-top:25px;margin-bottom:18px}
+h3{font-size:17px;line-height:1.55}
+small,footer,.ref,.meta{font-size:13px;color:var(--muted)}
+.meta,code,.number,.tag{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px}
+code{color:#c2cffc;background:#232835;border-radius:4px;padding:2px 5px}
+.number{margin-right:12px;color:var(--mint)}
+.tag{color:var(--red);margin-right:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+article,.demo{background:var(--panel);padding:22px;border:1px solid var(--line);border-radius:10px}
+article p:last-child{margin-bottom:0}
+.ref{margin-top:14px}
+.em{color:var(--mint)}
+aside{border-left:3px solid var(--mint);padding:4px 0 4px 18px;margin-top:22px}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:14px}
+td,th{border-bottom:1px solid var(--line);padding:14px 10px 14px 0;vertical-align:top}
+th{color:var(--muted);font-weight:500;padding-top:0}
+td:first-child{width:21%;font-weight:600}
+td:nth-child(2){width:37%}
+details{padding:11px 0;border-bottom:1px solid var(--line)}
+summary{cursor:pointer;color:var(--blue);font-weight:500}
+details p{margin:10px 0}
+img{width:100%;display:block;border-radius:8px}
+.switch{gap:6px;margin:16px 0}
+button{font:inherit;font-size:14px;cursor:pointer;padding:6px 13px;color:var(--muted);background:transparent;border:1px solid var(--line);border-radius:7px}
+button[aria-pressed=true]{background:#2c3450;color:#e0e7ff;border-color:#666fb5}
+button:hover{border-color:var(--blue)}
+.demo{padding:0;overflow:hidden}
+.row{padding:13px 20px;border-bottom:1px solid var(--line);font-size:14px}
+.row:last-child{border:0;background:#13151a}
+.row strong{margin-right:auto}
+.work{display:grid;grid-template-columns:1.8fr 1fr;gap:18px;padding:22px 20px}
+.work p{margin:0;color:#c6ccd7}
+.work>div+div{border-left:1px solid var(--line);padding-left:20px}
+#next{background:#5664c5;color:white;font-weight:600;padding:5px 13px;border-radius:6px}
+#gate{color:var(--muted);margin-right:auto}
+ol{padding-left:22px}
+li{padding:5px 0}
+footer{border-top:1px solid var(--line);padding:20px 0 45px}
+@media(max-width:700px){main,nav{padding-inline:18px}.grid,.work{grid-template-columns:1fr}.work>div+div{border:none;padding:0}nav b{width:100%}header{padding-block:30px 10px}td,th{font-size:13px;padding-right:6px}.row{gap:8px}.row strong{width:100%}h2{font-size:20px}}
+</style>
+</head>
+<body>
+<nav><b>Blackboard　/　方案评审</b><a href="#risk">写入安全</a><a href="#flow">交互建议</a><a href="#proof">原型实测</a><a href="#engine">架构</a><a href="#plan">交付顺序</a></nav>
+<main>
+<header>
+<div class="meta"><span class="em">DESIGN REVIEW</span>　2026.12.25　·　macOS　本机验证</div>
+<h1>保留三栏，先把一次改动交付可靠</h1>
+<p>我理解的核心用户，是同时推进几个代码任务、会在不同模型间切换、最终仍用自己的 IDE 审阅的开发者。最有价值的体验是换模型后能接着做，切任务后知道哪里卡住，交付时看得清改了什么、能否安全合入。</p>
+<aside><strong>建议有条件通过。</strong> 可以开始做只读接力和界面骨架。开放自动写入、撤销、合入与清理前，先解决下面四项。保留单列结果流、可编辑黑板、原生 CLI 和独立 Worktree。</aside>
+</header>
+<div class="meta">评审范围 <a href="../docs/architecture-design.md">架构</a><a href="../docs/task-lifecycle-spec.md">生命周期</a><a href="../docs/ui-design.md">UI 设计</a><a href="../docs/ui-prototype.html">原型</a>　文中行号对应本次快照</div>
+<section id="risk">
+<h2><span class="number">01</span>写入前要解决的四个问题</h2>
+<div class="grid">
+<article><h3><span class="tag">P0 · 01</span>补丁漏文件，清理后难以恢复</h3>
+<p>在临时仓库同时改一个已跟踪文件、暂存另一个文件、新建第三个文件。按方案执行普通 <code>git diff</code>，仅第一个进入补丁。强制移除沙箱再回放，另外两项没有交付。另测从 HEAD 创建沙箱，原任务未提交的修改也不会跟过去。</p>
+<p><b>改法</b>　先冻结任务实际基线，在隔离目录用临时索引收集明确允许的文件，保存候选树和二进制补丁。在相同基线复放并核对树 ID 后再允许清理。异常退出时保留现场供恢复。</p>
+<p class="ref">架构 324–327　·　<a href="https://git-scm.com/docs/git-diff">Git diff</a> / <a href="https://git-scm.com/docs/git-worktree">Worktree 清理语义</a></p></article>
+<article><h3><span class="tag">P0 · 02</span>撤销一个文件会带走用户代码</h3>
+<p>在同一文件先追加用户草稿，再追加 Agent 修改。执行规格中的 <code>git checkout -- file</code> 后，两段内容都消失了。已有脏文件的琥珀提示无法保证可恢复。</p>
+<p><b>改法</b>　以任务开始前的文件内容为基线，记录每次写入前后的版本。只有当前内容仍匹配预期时，才能反向应用该步差异。外部 IDE 又改过时弹出三方对比。无法区分归属时只提供查看。</p>
+<p class="ref">生命周期 36、76　·　<a href="https://git-scm.com/docs/git-checkout">Git checkout 的路径模式</a></p></article>
+<article><h3><span class="tag">P0 · 03</span>路径声明和事件监听挡不住写入</h3>
+<p>两个 Agent 即使分属不同目录，也可能一起更新锁文件或执行全库格式化。文件变化通知到达时，修改已经发生。同目录的两个直接写任务也缺少统一仲裁。Worktree 隔离代码副本，仍需单独限制命令权限。</p>
+<p><b>改法</b>　首版每个实际工作目录只允许一个写者，跨任务也生效。多写者要并行就分开工作树。将 <code>ownedPaths</code> 用于计划和交付校验。只有经过验证、能在执行前拒绝操作的适配器才显示“可拦截”。</p>
+<p class="ref">架构 44–46、309–322　·　生命周期 56　·　原型 631–635</p></article>
+<article><h3><span class="tag">P0 · 04</span>合入目标和测试结果没有绑定</h3>
+<p>原型选择检出 <code>origin/hotfix/pay</code>，创建后却显示 <code>feat/new-feature</code>，收尾仍写合入 main。另一个任务在 429 中断时，顶部菜单仍可触发合入成功提示。这是模拟交互，未操作实际业务分支。</p>
+<p><b>改法</b>　分别记录起点提交、工作分支、目标分支及其最新提交。检出已有分支时单独指定交付目标。针对预合并结果跑测试。目标前移或候选内容变化即失效，所有入口由 Worker 再校验，清理单独执行。</p>
+<p class="ref">架构 299–300　·　生命周期 34、77　·　原型 1108–1110、1432、1540</p></article>
+</div>
+<aside><b class="em">已验证的替代思路</b>　第二个临时工作树使用独立 <code>GIT_INDEX_FILE</code>，从固定基线读取索引，仅纳入指定路径，再导出 <code>git diff --cached --binary</code>。在干净副本回放后，未暂存修改、已暂存修改、新文件、删除、二进制共 5 项全部还原，树 ID 相同，原暂存差异未变。这个实验覆盖干净基线，脏基线、忽略文件、子模块和 Windows 仍需单测。</aside>
+</section>
+<section id="flow">
+<h2><span class="number">02</span>让用户一眼看到下一步</h2>
+<p>保留石墨色和三栏。左边回答“哪个任务需要我”，中间回答“当前能做什么”，右边回答“依据在哪”。把 429 页里的重复重试入口、绿色待处理点和笼统的任务数合并成一个主操作。</p>
+<div class="switch" id="switch" aria-label="切换示例状态"></div>
+<div class="demo" aria-live="polite">
+<div class="row"><strong>#012　防冲突沙箱与 Diff 组件</strong><span id="status"></span><code>feat/guard → develop</code></div>
+<div class="work"><div><h3 id="headline"></h3><p id="summary"></p></div><div><small>本轮证据　/　Run 03</small><p id="prooftext"></p></div></div>
+<div class="row"><span id="gate"></span><span id="next"></span></div>
+</div>
+<p class="ref">点击上方状态切换示例。分支和数据仅作示意，底部展示建议的按钮文案，不会执行任何操作。</p>
+<table><thead><tr><th>交互位置</th><th>建议变化</th><th>验收场景</th></tr></thead><tbody>
+<tr><td>创建与发送</td><td>默认只需要项目和需求。用“讨论 / 修改 / 审阅”表达意图，记住上次模型。工作目录、分工方式和用量按需展开。</td><td>只读讨论不需要建分支。转开发时保留原问题、选定结论与来源 Run，先预览工作目录、可写范围和测试命令，再确认执行。</td></tr>
+<tr><td>任务与接力</td><td>左栏突出“待审批、待重试、待审阅”。输入框明确显示“下一轮交给谁”，历史卡固定显示本轮实际模型和账号别名。</td><td>切换默认账号或盲评选项不改变历史。切任务后草稿、附件、Diff、滚动位置、预算分别恢复。新任务进入真正的空白页。</td></tr>
+<tr><td>审阅与交付</td><td>区分“本轮改动 / 任务累计 / 原有改动”。普通查看允许逐文件切换，进入审阅自动加宽。显示目标分支和最近一次验证的版本。</td><td>直接目录显示“改动已写入当前目录”，隐藏合入操作。合入、保留、废弃分开，废弃前列明未保存内容和能否恢复。</td></tr>
+<tr><td>尺寸与可读性</td><td>原型固定高 770px。建议窗口自适应，主体独立滚动。正文尝试 14px，路径至少 12px，状态补图标和文字，弱化重复卡片边框。</td><td>1024×720 下发送键与停止键始终完整可见。中栏过窄时右栏变抽屉。长分支名、125% 缩放、键盘焦点和中文输入法另测。</td></tr>
+</tbody></table>
+</section>
+<section id="proof">
+<h2><span class="number">03</span>浏览器复现记录</h2>
+<p>以下截图来自原始 HTML。原型可以用模拟数据，但同一步操作在各个区域应给出一致结果。展开可查看现场。</p>
+<details><summary>01　任务卡等待重试，顶部仍可合入</summary><p>打开 #012 的分支菜单。点击“合入 main”后出现成功提示。建议后端返回当前允许的动作和禁用原因，顶部和卡片共用。原型 899–912、1108–1110、1540–1544。</p><img src="evidence/blocked.png" alt="顶部显示合入选项，中间同时提示 429 中断"></details>
+<details><summary>02　新项目沿用上一任务的草稿、执行记录和 Diff</summary><p>在 #012 写入“草稿 A”，切到 #014 后仍保留。点转开发直接跳回 #012。再在 game-sdk-server 选择检出已有 origin/hotfix/pay，创建“修复支付”，仍显示原项目的分工和文件。原型 518–540、849–863、1024、1432、1505。</p><img src="evidence/created.png" alt="修复支付任务下仍显示沙箱代码与草稿 A"></details>
+<details><summary>03　重试后中栏通过，轨迹仍显示待命</summary><p>对第 2 步使用备用号重试，右侧切至轨迹，最新记录仍停在中断。另从已完成的第 1 步重跑，发现第 2 步依然失败，第 3 步已完成且提示 24/24。建议重跑仅使依赖该步的下游结果失效，由独立测试事件更新门禁。原型 850、964、1523–1535。</p><img src="evidence/success.png" alt="中栏显示单测通过，右侧还停留在中断记录"></details>
+<details><summary>04　1024 × 720 初始视口截断发送按钮</summary><p>原型外框固定高度，页面高度实测 790px，发送键下沿在 733.5px。原型 35–37。该问题仅证明网页原型在这一尺寸下需要滚动，桌面端可提前规避。</p><img src="evidence/compact.png" alt="较矮窗口中底部输入控件部分不可见"></details>
+<p class="ref">另测 #014 选择三方会商后，仍能手动选择 L1。建议只读模式隐藏写入选项，用户明确转开发后再出现。见原型 498–501、631、1474。</p>
+</section>
+<section id="engine">
+<h2><span class="number">04</span>架构上先定四个契约</h2>
+<p>沿用 Electron Main、UtilityProcess、Renderer 分层。Main 控制系统权限与凭据，Worker 持有任务和文件操作，Renderer 只显示状态、发出用户意图。先沿用 Markdown 与 JSONL，暂不增加数据库或编排框架。</p>
+<div class="grid">
+<article><h3>任务可以持续，执行有明确终点</h3>
+<p>把长期任务、一次发送、子步骤、重试分别建模为 <code>Task → Run → Step → Attempt</code>。测试结果单独关联候选版本。只读会商可以直接完成，直接目录可以结束，Worktree 才走合入或保留分支。</p>
+<p>每个事件带作用域 ID、序号和时间。计划、权限、账号、上下文版本随 Run 冻结。重试创建新 Attempt，忽略旧进程迟到的完成事件。中栏、轨迹与通知从同一事件流生成。</p>
+<p class="ref">架构 131–153　·　生命周期 12–25、58</p></article>
+<article><h3>黑板保留知识，执行记录保留事实</h3>
+<p>项目黑板保留已确认的约束和 ADR，任务黑板保留目标、验收项、待决问题和交接纪要。每次接力补上实际 Diff、测试证据、未完成事项。只凭摘要无法判断代码后来有没有变。</p>
+<p>由引擎统一写公共文件。按 Run、Step 和 Attempt 分隔草稿，盲评前互相不可见。用户在 IDE 修改后按版本检查再归并。日志放应用私有区，避免随内嵌黑板一起入库。</p>
+<p class="ref">架构 200–221、235–238　·　生命周期 57、66–67</p></article>
+<article><h3>中断恢复先核对现场</h3>
+<p>进程消失只能确认原进程不在。重启先核对工作树、存活进程身份、最近写入与已完成操作。只读步骤可按预算重试，写入或合入结果不明时先对账。合入已成功但清理失败时只能重试清理。</p>
+<p>明确提供“已中断、核对改动、继续剩余步骤”。本机 Claude 帮助明确关闭会话持久化后无法原生续接。此时用黑板开启新一轮，并在 UI 说明接力依据。</p>
+<p class="ref">架构 47–49、101–103、164–166　·　生命周期 57–58</p></article>
+<article><h3>按实际能力与数据边界选适配器</h3>
+<p>把厂商、CLI 实现、版本、账号、模型分开。逐一探测只读、写入、审批、流式、续接与额度能力。本机有 agy，未找到 gemini。Claude 的 <code>--permission-prompts none</code> 不会把审批转给 UI，Codex 的 <code>--add-dir</code> 会声明额外可写目录，避免直接开放整块黑板。</p>
+<p>项目明确允许哪些账号及中转地址接收上下文。自动路由也遵守此范围，跨边界时暂停。凭据、原始日志和附件隔离并脱敏。Main 校验 IPC 来源和参数，Markdown 与模型输出以不可信内容渲染。</p>
+<p class="ref">架构 35–51、113、253–254　·　<a href="https://www.electronjs.org/docs/latest/tutorial/security">Electron 安全指南</a></p></article>
+</div>
+</section>
+<section id="plan">
+<h2><span class="number">05</span>建议的开发顺序与验收</h2>
+<p>把原定 3–4 天的第一阶段视为探索期，等到两个适配器和一次故障恢复实测后再估时。双端与三家支持保留为整体目标，尽早在两端跑最小探针。</p>
+<ol>
+<li><b>先验证跨模型接力。</b> 选本机已有的 Claude、Codex。A 只读评审并留下三条约束，用户在 IDE 改一条，B 接手能指出最新版本、未决问题和来源。切到另一个项目，不能看到前一任务的草稿或 Diff。</li>
+<li><b>再验证单写者交付。</b> 在独立 Worktree 修改，外部再改同一文件，模拟崩溃与重启。可恢复、可审阅、不会覆盖原有工作。目标分支前移后旧绿灯失效，合入成功后即使清理失败也不会重复合入。</li>
+<li><b>最后扩展并行与自动化。</b> 接入第三家、分工、盲评和切号。注入 429、乱序事件和单步失败，成功步骤保留，下游按依赖重新验证。实际调用数、付费账号和重试开销可查。</li>
+</ol>
+<h3>开工前同步修改规格</h3>
+<table><thead><tr><th>议题</th><th>现有差异</th><th>建议定稿</th></tr></thead><tbody>
+<tr><td>第一阶段验收</td><td>架构 404 写三栏流式输出，UI 109 强调中间单列，生命周期 83 还包含 Worktree、恢复和 IDE。</td><td>保留三栏外框，中间只用单列结果卡。按同一份生命周期验收表拆分里程碑。429 在架构 414 与生命周期 84 的排期也需统一。</td></tr>
+<tr><td>门禁与交付</td><td>架构 410 先一键应用，413 才接测试。生命周期 23–25 把测试失败和可交付放在一起。</td><td>先区分未配置、未运行、运行中、失败、通过与已过期。项目要求测试通过时，只有当前候选通过才可合入。</td></tr>
+<tr><td>盲评成本</td><td>架构 423 和生命周期 46 约定 4 次后补 3 次，原型 1501 声称已更新结论。</td><td>追加三次只产出评语。如果需要主裁重新综合，再加一次，总数为 8。预先选择完整盲评仍为 7 次。另计重试和路由。</td></tr>
+<tr><td>跨端可维护性</td><td>生命周期 4 用本机绝对路径，UI 167 引用旧原型文件名。架构 39 与 390 对 Gemini 是否实测口径不同。</td><td>改成仓库相对链接与实际文件名。CLI 矩阵注明平台、版本、仅帮助确认或真实调用通过。把 400ms 路由写成待测目标并设超时回退。</td></tr>
+</tbody></table>
+</section>
+<footer>本次核验使用 Chrome 运行本地原型、Git 2.50.1 临时仓库及本机 CLI 帮助。评审时目录内尚无应用源码。未登录或调用真实模型，未验证 Windows、额度、真实命令审批与崩溃恢复。截图中的测试和合入结果均为原型模拟。</footer>
+</main>
+<script>
+const rows=[
+['中断','需处理 · 1 步失败','第 2 步触发限流，汇总已暂停','Claude 的修改已保留。检查第 2 步留下的部分改动，再选择继续或更换账号。','第 1 步已完成 · 第 2 步中断 · 第 3 步等待','尚未测试，暂不可合入','查看中断步骤'],
+['重试','执行中 · 第 2 步','正在重试 Diff 组件','仅重跑第 2 步。完成后将继续接口审阅和测试。','第 2 次尝试 · 备用账号 B · 已保留第 1 步','等待汇总，暂不可合入','停止本步'],
+['通过','待审阅','预合并版本通过 24 项测试','查看本轮 5 个文件的差异。确认后合入 develop，保留记录供追溯。','候选 c28d7e · 目标 b391f0 · 24/24 通过','合入前将再次检查目标版本','审阅改动'],
+['目标分支更新','需重新验证','develop 在测试后增加了 2 个提交','之前的结果仅对旧版本有效。重新生成预合并版本，检查冲突并运行测试。','原目标 b391f0 · 当前目标 ef8c11','上次测试已过期，暂不可合入','重新验证']
+];
+const get=id=>document.getElementById(id);
+function show(i){
+['status','headline','summary','prooftext','gate','next'].forEach((k,n)=>get(k).textContent=rows[i][n+1]);
+get('status').style.color=['var(--amber)','var(--blue)','var(--mint)','var(--amber)'][i];
+Array.from(get('switch').children).forEach((b,n)=>b.setAttribute('aria-pressed',n===i?'true':'false'));
+}
+rows.forEach((row,i)=>{const b=document.createElement('button');b.textContent=row[0];b.onclick=()=>show(i);get('switch').append(b)});show(0)
+</script>
+</body>
+</html>

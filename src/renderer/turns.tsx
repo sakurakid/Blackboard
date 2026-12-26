@@ -1,0 +1,404 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { ChevronDown, Check, Copy, Layers, ExternalLink, X, CircleAlert, Pin } from 'lucide-react'
+import { type Task, type Run, names } from '../shared'
+import { Rich } from './outputs'
+import { Logo } from './pickers'
+export function PreviewImage({ src: key, name }: { src: string; name: string }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [src, setSrc] = useState('')
+  const [failed, fail] = useState(false)
+  useEffect(() => {
+    let active = true
+    if (key.startsWith('data:image/')) setSrc(key)
+    else
+      window.desk
+        .image(key)
+        .then((data) => {
+          if (active) setSrc(data)
+        })
+        .catch(() => {
+          if (active) fail(true)
+        })
+    return () => {
+      active = false
+    }
+  }, [key])
+  if (failed) return <small>无法显示图片 · {name}</small>
+  if (!src) return <div className="loading-image" />
+  return (
+    <>
+      <button
+        className="thumbnail"
+        title={'放大查看 ' + name}
+        onClick={() => ref.current?.showModal()}
+      >
+        <img alt={name} src={src} onError={() => fail(true)} />
+      </button>
+      <dialog className="lightbox" ref={ref} onClick={() => ref.current?.close()}>
+        <img alt={name} src={src} />
+        <button aria-label="关闭图片">
+          <X />
+        </button>
+      </dialog>
+    </>
+  )
+}
+
+function Question({ run }: { run: Run }) {
+  const [expanded, expand] = useState(false)
+  const text = run.dispatch?.message || run.prompt
+  const long = text.length > 270 || text.split('\n').length > 6
+  return (
+    <div className="question">
+      {run.attachments?.length ? (
+        <div className="sent-images">
+          {run.attachments.map((i) => (
+            <PreviewImage key={i.src} {...i} />
+          ))}
+        </div>
+      ) : null}
+      <div className={long && !expanded ? 'excerpt' : ''}>{text}</div>
+      {long && (
+        <button className="unfold" onClick={() => expand(!expanded)}>
+          {expanded ? '收起' : '展开全文'}
+          <ChevronDown />
+        </button>
+      )}
+    </div>
+  )
+}
+function Time({ since }: { since: number }) {
+  const [now, tick] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const seconds = Math.floor((now - since) / 1000)
+  return seconds >= 2 ? (
+    <small>
+      {seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒'}
+    </small>
+  ) : null
+}
+function Working({ runs }: { runs: Run[] }) {
+  const active = runs.filter((x) => x.state === '执行中' && !x.preview)
+  if (active.some((r) => r.native))
+    return (
+      <div className="live-steps">
+        {active.map((r) => {
+          const action = r.recovery
+            ? '正在接力处理冲突'
+            : r.actions?.at(-1) || (r.planning ? '正在理解需求' : '正在处理项目')
+          return (
+            <button
+              key={r.id}
+              className="working row"
+              id={'run-' + r.id}
+              onClick={() => window.desk.openRun(r.id)}
+              title={action + '\n在子窗口查看操作记录'}
+            >
+              <Logo p={r.provider} />
+              {names[r.provider]}
+              <span className="sheen ellipsis">{action}</span>
+              <Time since={r.startedAt || Date.now()} />
+              <ExternalLink />
+            </button>
+          )
+        })}
+      </div>
+    )
+  if (!active.length || active.every((r) => r.preview)) return null
+  const first = active.find((r) => !r.preview)!
+  const plan = first.dispatch
+  const done = runs.filter((r) => r.state === '已完成').length
+  const title = first.planning
+    ? '正在理解需求'
+    : active.length > 1
+      ? '并行处理'
+      : plan?.steps[plan.index].after?.length
+        ? '接力处理'
+        : first.mode === '修改'
+          ? '正在准备改动'
+          : '正在回复'
+  return (
+    <button
+      className="working row"
+      id={first.preview ? undefined : 'run-' + first.id}
+      onClick={() => window.desk.openRun(first.id)}
+      title="在子窗口查看执行详情"
+    >
+      <span className="row actors">
+        {[...new Set(active.map((r) => r.provider))].map((p) => (
+          <Logo key={p} p={p} />
+        ))}
+      </span>
+      <span className="sheen">
+        {[...new Set(active.map((r) => names[r.provider]))].join('、')} {title}
+      </span>
+      {plan && (
+        <small>
+          {done} / {plan.steps.length}
+        </small>
+      )}
+      <Time since={plan?.planner?.startedAt || first.startedAt || Date.now()} />
+      <ExternalLink />
+    </button>
+  )
+}
+export const summary = (s: string) =>
+  s
+    .replace(
+      /（(?:建议待确认|草案，尚未写入|已汇入本轮建议|草案已放弃|已放弃，未写入|已写入 [^\n]+)）$/,
+      '',
+    )
+    .trim()
+type Pin = (id: string) => Promise<boolean>
+function Answer({
+  run,
+  show,
+  grouped,
+  pin,
+}: {
+  run: Run
+  show: (id: string) => void
+  grouped?: boolean
+  pin?: Pin
+}) {
+  const [copied, copy] = useState(false)
+  const [pinned, setPinned] = useState(false)
+  const [expanded, expand] = useState(false)
+  const answer = run.native ? run.answer : summary(run.answer)
+  const prefix = '**' + names[run.provider] + '：**'
+  const text =
+    run.preview ||
+    (answer.startsWith(prefix) && !/\n\s*\*\*[^*]+[：:]/.test(answer)
+      ? answer.slice(prefix.length).trim()
+      : answer)
+  const error = run.error
+  const applied = !run.native && /（已写入 ([^\n]+)）$/.exec(run.answer)
+  const long =
+    !run.preview &&
+    run.native &&
+    (grouped || !!run.files?.length) &&
+    (text.length > 360 || text.split('\n').length > 8)
+  return (
+    <section className="message" id={'run-' + run.id}>
+      <div className="by row">
+        <Logo p={run.provider} />
+        <b>{names[run.provider]}</b>
+        {run.files?.length && (!run.native || grouped) ? (
+          <span title={run.files.join('、')} className="role ellipsis">
+            {run.native
+              ? (run.isolated ? '未合入 · ' : '本步 ') + run.files.length + ' 个文件'
+              : run.files.join('、')}
+          </span>
+        ) : null}
+        <small title={run.time}>{run.time.split(' ').at(-1)?.slice(0, 5)}</small>
+        <div className="row msg-tools">
+          {text && (
+            <button
+              title={copied ? '已复制' : '复制回复'}
+              onClick={async () => {
+                await navigator.clipboard.writeText(text)
+                copy(true)
+                setTimeout(() => copy(false), 1600)
+              }}
+            >
+              {copied ? <Check /> : <Copy />}
+            </button>
+          )}
+          {pin && text && !run.isolated && run.state === '已完成' && (
+            <button
+              title={pinned ? '已记到黑板' : '记到黑板'}
+              onClick={async () => {
+                if (pinned || !(await pin(run.id))) return
+                setPinned(true)
+                setTimeout(() => setPinned(false), 1600)
+              }}
+            >
+              {pinned ? <Check className="green" /> : <Pin />}
+            </button>
+          )}
+          <button title="在子窗口查看" onClick={() => window.desk.openRun(run.id)}>
+            <ExternalLink />
+          </button>
+          <button title="发送时的上下文" onClick={() => show(run.id)}>
+            <Layers />
+          </button>
+        </div>
+      </div>
+      <div className={'answer' + (run.preview ? ' streaming' : '')}>
+        {text && (
+          <div className={long && !expanded ? 'excerpt' : ''}>
+            <Rich text={text} runId={run.id} />
+          </div>
+        )}
+        {long && (
+          <button className="unfold" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+            {expanded ? '收起' : '展开回复'}
+            <ChevronDown />
+          </button>
+        )}
+        {run.images?.map((img, i) => (
+          <PreviewImage key={i} {...img} />
+        ))}
+        {error && (
+          <div className="issue">
+            <CircleAlert />
+            {error}
+          </div>
+        )}
+        {!grouped && applied && (
+          <small className="applied-files">
+            <Check />
+            已写入 {applied[1]}
+          </small>
+        )}
+        {!run.native && !grouped && run.answer.endsWith('（已放弃，未写入）') && (
+          <small>已放弃，未写入</small>
+        )}
+      </div>
+    </section>
+  )
+}
+function Turn({ runs, show, pin }: { runs: Run[]; show: (id: string) => void; pin?: Pin }) {
+  const first = runs[0]
+  const dispatch = first.dispatch
+  const active = runs.some((r) => r.state === '执行中')
+  const failure = runs.find((r) => r.state === '失败') || runs.find((r) => r.state === '已中断')
+  const finished = runs.filter((r) => r.state === '已完成')
+  const native = runs.some((r) => r.native)
+  const isolated = runs.find((r) => r.isolated && r.files?.length)
+  const grouped =
+    dispatch &&
+    dispatch.steps.length > 1 &&
+    (native ? active || !!failure || runs.some((r) => r.files?.length) : first.mode === '修改')
+  const outcome = runs.at(-1)!.answer
+  const applied = !native && /（已写入 ([^\n]+)）$/.exec(outcome)
+  const exchanges = dispatch?.steps.filter((s) => s.advice) ?? []
+  const consultation = finished.filter((r) => {
+    const step = dispatch?.steps[r.dispatch!.index]
+    return step?.advice || exchanges.some((s) => s.after?.includes(step?.id || ''))
+  })
+  const collapsed = grouped
+    ? active || failure
+      ? finished
+      : finished.filter((r) => {
+          if (!native) return !r.files?.length && r !== runs.at(-1)
+          const step = dispatch.steps[r.dispatch!.index]
+          return (
+            !r.images?.length &&
+            (dispatch.planner
+              ? dispatch.steps.some((next) => next.after?.includes(step.id || ''))
+              : r !== runs.at(-1))
+          )
+        })
+    : consultation
+  const answers = runs.filter((r) => !collapsed.includes(r) && (r.preview || r.state !== '执行中'))
+  return (
+    <article className={grouped ? 'turn batch' : 'turn'}>
+      <Question run={first} />
+      {collapsed.length > 0 && (
+        <details className="work-summary">
+          <summary className="row">
+            <span className="row actors">
+              {[...new Set(collapsed.map((r) => r.provider))].map((p) => (
+                <Logo key={p} p={p} />
+              ))}
+            </span>
+            {consultation.length && !grouped
+              ? '查看模型间的问答'
+              : active || failure
+                ? collapsed.length + ' 项已完成'
+                : finished.some((r) => r.recovery && !r.isolated)
+                  ? '已接力解决冲突'
+                  : finished.some((r) => r.mergedFiles?.length && !r.isolated)
+                    ? '已自动合并'
+                    : '查看中间步骤'}
+            <ChevronDown />
+          </summary>
+          {collapsed.map((r) => (
+            <Answer key={r.id} run={r} show={show} grouped={!!grouped} pin={pin} />
+          ))}
+        </details>
+      )}
+      {answers.map((r) => (
+        <Answer key={r.id} run={r} show={show} grouped={!!grouped} pin={pin} />
+      ))}
+      {grouped && applied && (
+        <small className="applied-files">
+          <Check />
+          已写入 {applied[1]}
+        </small>
+      )}
+      {!native && grouped && outcome.endsWith('（已放弃，未写入）') && (
+        <small>已放弃，未写入</small>
+      )}
+      {active && <Working runs={runs} />}
+      {native && !active && isolated && (
+        <button className="row unmerged" onClick={() => window.desk.openRun(isolated.id)}>
+          查看未合入任务分支的改动 <ExternalLink />
+        </button>
+      )}
+      {failure && !active && (dispatch || native) && (
+        <small className="turn-note">
+          {native
+            ? runs.some((r) => !r.isolated && r.files?.length)
+              ? '任务分支上的改动已保留。'
+              : ''
+            : first.mode === '修改'
+              ? '本轮未写入文件。'
+              : ''}
+          {dispatch && runs.length < dispatch.steps.length ? '剩余步骤未执行。' : ''}
+        </small>
+      )}
+    </article>
+  )
+}
+export function commitAnchor(task: Task) {
+  return (
+    task.commitRunId ||
+    task.runs
+      .filter(
+        (r) =>
+          r.mode === '修改' &&
+          (r.native ? r.files?.length && !r.isolated : /（已写入 /.test(r.answer)),
+      )
+      .at(-1)?.id
+  )
+}
+export function Turns({
+  task,
+  show,
+  receipt,
+  pin,
+}: {
+  task: Task
+  show: (id: string) => void
+  receipt: React.ReactNode
+  pin?: Pin
+}) {
+  const groups: Run[][] = []
+  for (const r of task.runs) {
+    const prior = groups.at(-1)
+    if (prior && r.dispatch && prior[0].dispatch?.id === r.dispatch.id) prior.push(r)
+    else groups.push([r])
+  }
+  const anchor = receipt && commitAnchor(task)
+  return (
+    <>
+      {(!anchor || anchor === 'initial') && receipt}
+      {groups.map((g) => (
+        <React.Fragment key={g[0].dispatch?.planner?.id || g[0].dispatch?.id || g[0].id}>
+          <Turn runs={g} show={show} pin={pin} />
+          {task.restored && (g[0].dispatch?.id || g[0].id) === task.restored.group && (
+            <small className="restored" title={task.restored.files.join('\n')}>
+              已撤回本轮 {task.restored.files.length} 个文件的改动
+            </small>
+          )}
+          {g.some((r) => r.id === anchor) && receipt}
+        </React.Fragment>
+      ))}
+    </>
+  )
+}

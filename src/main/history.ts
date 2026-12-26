@@ -1,0 +1,202 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { providers, status, type Task, type Run, type State } from '../shared'
+import { atomic, hash } from './workspace'
+
+type Summary = NonNullable<Task['summary']>
+type Index = Summary & { digest?: string }
+
+function metadata(t: Task) {
+  // Object spread would invoke the lazy runs getter even when it is overwritten.
+  return Object.fromEntries(
+    Object.keys(t)
+      .filter((key) => key !== 'runs')
+      .map((key) => [key, Reflect.get(t, key)]),
+  ) as Omit<Task, 'runs'>
+}
+
+function checkRuns(runs: unknown): asserts runs is Run[] {
+  if (
+    !Array.isArray(runs) ||
+    runs.some((r) => !r || typeof r.id !== 'string' || typeof r.state !== 'string')
+  )
+    throw Error('任务历史格式错误，已停止保存')
+}
+
+function read(file: string) {
+  const stat = fs.lstatSync(file)
+  if (!stat.isFile() || stat.nlink !== 1) throw Error('任务历史文件异常')
+  return fs.readFileSync(file, 'utf8')
+}
+
+// A task revision is immutable. Publish all new files before replacing the
+// index. After interruption, the old index still points to complete revisions.
+function create(file: string, contents: string) {
+  if (fs.lstatSync(file, { throwIfNoEntry: false })) {
+    if (read(file) !== contents) throw Error('任务历史同名文件内容不同，已停止保存')
+    return
+  }
+  atomic(file, contents)
+}
+
+export class History {
+  private index = new WeakMap<Task, Index>()
+  private dirty = new WeakSet<Task>()
+  private unreadable = new WeakSet<Task>()
+  constructor(private file: string) {}
+
+  private revision(t: Task, digest: string) {
+    const base = path.join(path.dirname(this.file), 'tasks')
+    const dir = path.join(base, t.id)
+    if (!/^[\w-]+$/.test(t.id) || !/^[a-f0-9]{64}$/.test(digest)) throw Error('任务历史标识无效')
+    for (const location of [base, dir]) {
+      const stat = fs.lstatSync(location, { throwIfNoEntry: false })
+      if (stat && !stat.isDirectory()) throw Error('任务历史目录异常')
+    }
+    return path.join(dir, 'runs-' + digest + '.json')
+  }
+
+  load(): State | undefined {
+    if (!fs.lstatSync(this.file, { throwIfNoEntry: false })) return undefined
+    const raw = read(this.file)
+    const state = JSON.parse(raw)
+    const { historyVersion, tasks } = state
+    if (!Array.isArray(tasks) || (historyVersion !== undefined && historyVersion !== 1))
+      throw Error('不支持的任务索引版本')
+    const ids = new Set<string>()
+    for (const t of tasks) {
+      if (typeof t.id !== 'string' || !/^[\w-]+$/.test(t.id) || ids.has(t.id))
+        throw Error('任务编号无效或重复')
+      ids.add(t.id)
+      if (!historyVersion) {
+        checkRuns(t.runs)
+        continue
+      }
+      const ref = t.history
+      if (
+        'runs' in t ||
+        !ref ||
+        !Number.isSafeInteger(ref.runs) ||
+        ref.runs < 0 ||
+        typeof ref.status !== 'string' ||
+        !providers.includes(ref.provider) ||
+        (ref.runs
+          ? typeof ref.digest !== 'string' || !/^[a-f0-9]{64}$/.test(ref.digest)
+          : ref.digest !== undefined)
+      )
+        throw Error('任务历史索引异常，已停止保存')
+      delete t.history
+      this.index.set(t, ref)
+      if (!ref.runs) t.runs = []
+      else this.defer(t, ref)
+    }
+    if (!historyVersion && tasks.length)
+      create(path.join(path.dirname(this.file), 'state-before-history-' + hash(raw) + '.json'), raw)
+    delete state.historyVersion
+    return state
+  }
+
+  private defer(t: Task, ref: Index) {
+    Object.defineProperty(t, 'runs', {
+      configurable: true,
+      enumerable: true,
+      get: () => {
+        try {
+          const raw = read(this.revision(t, ref.digest!))
+          if (hash(raw) !== ref.digest) throw Error()
+          const value = JSON.parse(raw)
+          checkRuns(value.runs)
+          if (value.task !== t.id || value.runs.length !== ref.runs) throw Error()
+          this.unreadable.delete(t)
+          Object.defineProperty(t, 'runs', { value: value.runs, writable: true })
+          return value.runs
+        } catch {
+          this.unreadable.add(t)
+          throw Error('无法读取「' + t.title + '」的任务历史，请检查文件或恢复备份')
+        }
+      },
+    })
+  }
+
+  loaded(t: Task) {
+    return !Object.getOwnPropertyDescriptor(t, 'runs')?.get
+  }
+
+  mark(t: Task) {
+    this.dirty.add(t)
+  }
+
+  summary(t: Task): Summary {
+    if (!this.loaded(t)) {
+      const { status, provider, runs } = this.index.get(t)!
+      return { status, provider, runs }
+    }
+    const last = t.runs.at(-1)
+    return {
+      status: status(t),
+      provider: last?.dispatch?.planner?.provider || last?.provider || t.provider,
+      runs: t.runs.length,
+    }
+  }
+
+  summaryView(t: Task): Task {
+    const summary = this.summary(t)
+    // Keep the on-disk status for crash recovery if the file is restored.
+    if (this.unreadable.has(t)) summary.status = '待核对'
+    return { ...metadata(t), runs: [], summary }
+  }
+
+  sidebar(t: Task): Task {
+    return {
+      ...this.summaryView(t),
+      draft: '',
+      board: '',
+      events: [],
+      original: [],
+      seen: [],
+      proposal: undefined,
+      test: t.test && { ...t.test, output: '' },
+    }
+  }
+
+  save(db: State, active: ReadonlyMap<string, unknown>) {
+    const old: string[] = []
+    const next = new WeakMap<Task, Index>()
+    const tasks = db.tasks.map((t) => {
+      const prior = this.index.get(t)
+      let digest = prior?.digest
+      if (!prior || this.dirty.has(t) || (this.loaded(t) && prior.runs !== t.runs.length)) {
+        const data = t.runs.length ? JSON.stringify({ task: t.id, runs: t.runs }) : ''
+        digest = data ? hash(data) : undefined
+        if (digest !== prior?.digest) {
+          if (prior?.digest) {
+            const file = this.revision(t, prior.digest)
+            if (hash(read(file)) !== prior.digest) throw Error('任务历史已变化，已停止保存')
+            old.push(file)
+          }
+          if (digest) create(this.revision(t, digest), data)
+        }
+      }
+      const history = { ...this.summary(t), digest }
+      next.set(t, history)
+      return { ...metadata(t), history }
+    })
+    atomic(this.file, JSON.stringify({ ...db, historyVersion: 1, tasks }))
+    this.index = next
+    this.dirty = new WeakSet()
+    // Do not keep every previously opened task alive. Active turns still own
+    // references to their runs, including through a change of selection.
+    for (const t of db.tasks) {
+      const ref = next.get(t)!
+      if (t.id !== db.current && !active.has(t.id) && ref.runs && this.loaded(t)) this.defer(t, ref)
+    }
+    // A cleanup failure after publication must not invalidate the new index.
+    for (const file of old) {
+      try {
+        fs.unlinkSync(file)
+      } catch {
+        // An open file on Windows may remain as an unreferenced revision.
+      }
+    }
+  }
+}

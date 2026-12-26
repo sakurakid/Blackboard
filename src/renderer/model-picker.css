@@ -1,0 +1,117 @@
+.float:has(.model-picker) {
+  background: #232325;
+  border-color: #49494c;
+  overflow: hidden;
+}
+.models.model-picker {
+  width: min(450px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.model-picker .search,
+.model-picker .model-footer {
+  flex: none;
+}
+.model-picker .search input {
+  background: none;
+  color: var(--text);
+}
+.model-picker .columns {
+  min-height: 0;
+}
+.model-picker .rail-list {
+  width: 152px;
+  overflow: auto;
+  background: #1e1e20;
+  border-color: var(--line);
+}
+.model-picker .rail-list .collaboration-choice {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid #38383b;
+}
+.models.model-picker .collaboration-choice button {
+  padding: 6px 8px;
+  font-size: 12px;
+  gap: 5px;
+  color: var(--dim);
+}
+.model-picker .columns .rail-list button {
+  padding-block: 6px;
+}
+.model-picker .collaboration-choice button[aria-pressed='true'] {
+  color: var(--text);
+}
+.model-picker .collaboration-choice button svg {
+  width: 14px;
+  height: 14px;
+}
+.model-picker .model-options {
+  max-height: min(285px, 44vh);
+  min-height: 0;
+  overflow: auto;
+}
+.model-picker .columns .model-row {
+  padding-block: 7px;
+}
+.model-picker .selected-model {
+  background: #343437;
+  border-radius: 8px;
+  margin-bottom: 3px;
+}
+.model-picker .model-row.active {
+  background: none;
+  margin-bottom: 0;
+}
+.model-picker .selected-model .model-tuning {
+  padding: 0 7px 6px;
+  gap: 2px;
+}
+.models.model-picker .model-tuning button {
+  width: auto;
+  padding: 4px 6px;
+  gap: 5px;
+  font-size: 12px;
+  margin: 0;
+  color: #c8c8ce;
+}
+.model-picker .model-tuning button b {
+  color: #efeff1;
+  font-weight: 550;
+}
+.model-picker .model-tuning svg {
+  width: 14px;
+  height: 14px;
+}
+.model-picker .model-tuning svg:last-child {
+  width: 11px;
+  height: 11px;
+}
+.model-picker .tuning-page .tuning-back {
+  color: #c6c6cd;
+  font-size: 12px;
+}
+.model-picker .tuning-page small {
+  display: block;
+  padding: 6px 10px;
+}
+.model-picker .tuning-page .tuning-choice {
+  padding: 7px 10px;
+}
+.model-picker .tuning-choice[aria-pressed='true'] {
+  background: #353538;
+  color: #fff;
+}
+.models.model-picker .model-footer {
+  padding: 5px 11px;
+  min-height: 43px;
+  font-variant-numeric: tabular-nums;
+}
+.model-picker .model-footer button {
+  max-width: 55%;
+  overflow: hidden;
+}
+.model-picker .model-footer .rail {
+  flex: none;
+}

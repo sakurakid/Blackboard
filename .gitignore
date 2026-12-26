@@ -1,0 +1,24 @@
+.local-data/
+node_modules/
+out/
+dist/
+.DS_Store
+.env
+.env.*
+!.env.example
+*.log
+*.key
+*.pem
+*.pfx
+Thumbs.db
+Desktop.ini
+
+# Historical test sessions and local account screens
+docs/development.md
+docs/previews/collaboration/
+docs/previews/mac/model-detail.png
+docs/previews/mac/model-google.png
+docs/previews/mac/model-claude.png
+docs/previews/mac/models.png
+docs/previews/mac/speed.png
+docs/previews/mac/strength.png

@@ -1,0 +1,32 @@
+.tools .add-attachment[aria-expanded='true'] {
+  color: var(--text);
+  background: #ffffff12;
+}
+
+.attachment-menu {
+  display: grid;
+  gap: 2px;
+  width: 216px;
+  padding: 5px;
+}
+
+.attachment-menu button {
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  color: var(--text);
+}
+
+.attachment-menu svg {
+  color: #bcbcc3;
+}
+
+.attachment-menu kbd {
+  margin-left: auto;
+}
+
+.attachment-menu > small {
+  border-top: 1px solid var(--line);
+  margin: 4px 5px 0;
+  padding: 8px 5px 2px;
+}

@@ -1,0 +1,303 @@
+import React, { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ArrowLeft, Check, Copy, FolderOpen, X } from 'lucide-react'
+import type { OutputResult } from '../shared'
+import Markdown, { type Components } from 'react-markdown'
+import { outputTarget, outputLinks, lineOf, relativeOutput } from './output-links'
+import gfm from 'remark-gfm'
+import math from 'remark-math'
+import katex from 'rehype-katex'
+import './outputs.css'
+
+function Snippet({ children }: { children: React.ReactNode }) {
+  const ref = React.useRef<HTMLPreElement>(null)
+  const [copied, set] = React.useState(false)
+  return (
+    <div className="code-block">
+      <button
+        title={copied ? '已复制' : '复制代码'}
+        onClick={async () => {
+          await navigator.clipboard.writeText(ref.current?.textContent || '')
+          set(true)
+          setTimeout(() => set(false), 1600)
+        }}
+      >
+        {copied ? <Check /> : <Copy />}
+      </button>
+      <pre ref={ref}>{children}</pre>
+    </div>
+  )
+}
+export const Rich = React.memo(function Rich({
+  text,
+  runId,
+  navigate,
+}: {
+  text: string
+  runId: string
+  navigate?: (href: string) => void
+}) {
+  const components = React.useMemo<Components>(
+    () => ({
+      a: ({ children, href }) =>
+        !href ? (
+          <span>{children}</span>
+        ) : navigate ? (
+          <button type="button" className="output-link" title={href} onClick={() => navigate(href)}>
+            {children || href}
+          </button>
+        ) : (
+          <OutputLink id={runId} value={href}>
+            {children || href}
+          </OutputLink>
+        ),
+      // A linked thumbnail takes the outer destination. Never load a remote image.
+      img: ({ alt }) => <span>{alt || '图片'}</span>,
+      pre: ({ children }) => <Snippet>{children}</Snippet>,
+    }),
+    [runId, navigate],
+  )
+  return (
+    <div className="prose">
+      <Markdown
+        skipHtml
+        urlTransform={outputTarget}
+        remarkPlugins={[gfm, math]}
+        rehypePlugins={[
+          [
+            katex,
+            { trust: false, output: 'mathml', strict: 'ignore', maxSize: 16, maxExpand: 300 },
+          ],
+          outputLinks,
+        ]}
+        components={components}
+      >
+        {text}
+      </Markdown>
+    </div>
+  )
+})
+
+type Props = {
+  id: string
+  value: string
+  intent?: 'open' | 'reveal'
+  children: React.ReactNode
+  title?: string
+  className?: string
+}
+type Preview = Extract<OutputResult, { content: string }>
+
+function failure(e: unknown) {
+  return (
+    (e instanceof Error ? e.message : '').split('Error: ').at(-1)?.slice(0, 160) ||
+    '无法打开，请检查地址'
+  )
+}
+
+function TextPreview({ text, line }: { text: string; line?: number }) {
+  const mark = useRef<HTMLElement>(null)
+  React.useEffect(() => {
+    mark.current?.scrollIntoView({ block: 'center' })
+  }, [line])
+  if (!line) return <pre tabIndex={0}>{text}</pre>
+  const lines = text.split('\n')
+  if (line > lines.length) return <pre tabIndex={0}>{text}</pre>
+  return (
+    <pre tabIndex={0}>
+      {lines.slice(0, line - 1).join('\n')}
+      {line > 1 && '\n'}
+      <mark ref={mark}>{lines[line - 1] || ' '}</mark>
+      {line < lines.length && '\n'}
+      {lines.slice(line).join('\n')}
+    </pre>
+  )
+}
+function FilePreview({
+  id,
+  value: initialTarget,
+  file: initialFile,
+  close,
+}: {
+  id: string
+  value: string
+  file: Preview
+  close: () => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [error, fail] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [size, resize] = useState('')
+  const [history, setHistory] = useState([{ file: initialFile, value: initialTarget }])
+  const { file, value } = history.at(-1)!
+  const [source, setSource] = useState(!!lineOf(initialTarget))
+  const markdown = file.kind === 'text' && /\.(md|markdown|mdx)$/i.test(file.name)
+  const navigating = useRef(false)
+  const navigate = React.useCallback(
+    async (href: string) => {
+      if (navigating.current) return
+      navigating.current = true
+      fail('')
+      try {
+        const next = relativeOutput(href, file.relative)
+        const target = await window.desk.output(id, next)
+        if ('content' in target) {
+          setCopied(false)
+          setSource(!!lineOf(next))
+          setHistory((prev) => [...prev.slice(-9), { file: target, value: next }])
+        }
+      } catch (error) {
+        fail(failure(error))
+      } finally {
+        navigating.current = false
+      }
+    },
+    [id, file.relative],
+  )
+  React.useLayoutEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  const image = file.kind === 'image'
+  const line = !image ? lineOf(value) : undefined
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(file.content)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      fail('无法复制，请选中内容后手动复制')
+    }
+  }
+  return (
+    <dialog
+      ref={ref}
+      className="output-preview"
+      aria-label={file.name}
+      onCancel={close}
+      onKeyDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation()
+        if (e.target === e.currentTarget) close()
+      }}
+    >
+      <header className="row">
+        {history.length > 1 && (
+          <button
+            type="button"
+            title="返回上一份文件"
+            onClick={() => {
+              if (navigating.current) return
+              setHistory((prev) => prev.slice(0, -1))
+              setSource(false)
+              setCopied(false)
+              resize('')
+              fail('')
+            }}
+          >
+            <ArrowLeft />
+          </button>
+        )}
+        <b className="ellipsis grow" title={file.name}>
+          {file.name}
+        </b>
+        {line && source && <small>第 {line} 行</small>}
+        {size && <small>{size}</small>}
+        {markdown && (
+          <button
+            type="button"
+            title={source ? '预览文档' : '查看原文'}
+            onClick={() => setSource((v) => !v)}
+          >
+            {source ? '预览' : '原文'}
+          </button>
+        )}
+        {!image && (
+          <button type="button" title={copied ? '已复制' : '复制内容'} onClick={copy}>
+            {copied ? <Check /> : <Copy />}
+          </button>
+        )}
+        <button
+          type="button"
+          title="在文件夹中显示"
+          onClick={() => window.desk.output(id, value, 'reveal').catch((e) => fail(failure(e)))}
+        >
+          <FolderOpen />
+        </button>
+        <button type="button" title="关闭预览" onClick={close}>
+          <X />
+        </button>
+      </header>
+      {error && (
+        <div className="output-error" role="alert">
+          {error}
+        </div>
+      )}
+      {image ? (
+        <img
+          alt={file.name}
+          src={file.content}
+          onError={() => fail('无法显示这张图片')}
+          onLoad={({ currentTarget }) =>
+            resize(currentTarget.naturalWidth + ' × ' + currentTarget.naturalHeight)
+          }
+        />
+      ) : markdown && !source ? (
+        <Rich key={value} text={file.content} runId={id} navigate={navigate} />
+      ) : (
+        <TextPreview key={value} text={file.content} line={line} />
+      )}
+    </dialog>
+  )
+}
+
+export function OutputLink({ id, value, intent = 'open', title, className, children }: Props) {
+  const [file, preview] = useState<Preview>()
+  const [error, fail] = useState('')
+  const busy = useRef(false)
+  React.useEffect(() => {
+    if (!error) return
+    const timer = setTimeout(() => fail(''), 4000)
+    return () => clearTimeout(timer)
+  }, [error])
+  const open = async (event: React.MouseEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+    if (busy.current) return
+    busy.current = true
+    fail('')
+    try {
+      const result = await window.desk.output(id, value, intent)
+      if ('content' in result) preview(result)
+    } catch (e) {
+      fail(failure(e))
+    } finally {
+      busy.current = false
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className={['output-link', className].filter(Boolean).join(' ')}
+        title={title || value}
+        onClick={open}
+      >
+        {children}
+      </button>
+      {file &&
+        createPortal(
+          <FilePreview id={id} value={value} file={file} close={() => preview(undefined)} />,
+          document.body,
+        )}
+      {error &&
+        createPortal(
+          <div role="alert" className="output-error">
+            {error}
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}

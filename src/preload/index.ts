@@ -1,0 +1,25 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { Command } from '../shared'
+contextBridge.exposeInMainWorld('desk', {
+  output: (id: string, value: string, intent: 'open' | 'reveal' = 'open') =>
+    ipcRenderer.invoke('desk', { action: 'output', id, value, intent }),
+  openRun: (id: string) => ipcRenderer.invoke('desk', { action: 'openRun', id }),
+  inspect: () => ipcRenderer.invoke('desk', { action: 'inspect' }),
+  image: (value: string) => ipcRenderer.invoke('desk', { action: 'image', value }),
+  invoke: (c: Command) => ipcRenderer.invoke('desk', c),
+  onResultClick: (fn: (id: string) => void) => {
+    const open = (_event: Electron.IpcRendererEvent, id: string) => fn(id)
+    ipcRenderer.on('open-result', open)
+    return () => ipcRenderer.removeListener('open-result', open)
+  },
+  subscribe: (fn: (lost?: boolean) => void) => {
+    const listener = () => fn()
+    ipcRenderer.on('refresh', listener)
+    const lost = () => fn(true)
+    ipcRenderer.on('engine-lost', lost)
+    return () => {
+      ipcRenderer.removeListener('refresh', listener)
+      ipcRenderer.removeListener('engine-lost', lost)
+    }
+  },
+})

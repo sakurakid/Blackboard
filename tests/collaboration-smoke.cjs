@@ -1,0 +1,170 @@
+// Local CLI fixtures exercise the real renderer, process, Git and project-test paths.
+const { _electron } = require('playwright-core')
+const { writeCli, desktopEnv } = require('./fixture-cli.cjs')
+const fs = require('node:fs')
+const path = require('node:path')
+const assert = require('node:assert/strict')
+
+;(async () => {
+  const storage = path.resolve('.local-data/checks')
+  fs.mkdirSync(storage, { recursive: true })
+  const dir = fs.mkdtempSync(path.join(storage, 'collab-ui-'))
+  const plan = JSON.stringify({
+    dispatch: [
+      {
+        provider: 'claude',
+        id: 'test',
+        instruction: '新增失败测试',
+        after: [],
+        files: ['export.test.mjs'],
+      },
+      {
+        provider: 'codex',
+        id: 'export',
+        instruction: '实现账单导出',
+        after: [],
+        files: ['export.mjs'],
+      },
+      {
+        provider: 'codex',
+        id: 'review',
+        instruction: '检查导出与测试',
+        after: ['test', 'export'],
+        readonly: true,
+      },
+    ],
+  })
+  const bin = String.raw`#!/usr/bin/env node
+if(process.argv.includes('--version')){console.log('fixture');process.exit()}
+const fs=require('node:fs')
+const provider=require('node:path').basename(process.argv[1])
+const input=fs.readFileSync(0,'utf8').trim().split('本轮要求\n').at(-1).trim()
+fs.appendFileSync(__dirname+'/calls',provider+' '+input+'\n')
+function reply(text){
+ console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))
+ console.log(JSON.stringify({type:'turn.completed'}))
+}
+if(provider==='claude') {console.error('限流，请稍后重试');process.exit(1)}
+if(input==='实现账单导出'){
+ if(!process.argv.includes('workspace-write'))process.exit(2)
+ setTimeout(()=>{
+   fs.writeFileSync('export.mjs','export default 100\n')
+   reply('已实现导出。')
+ },450)
+}else if(input==='新增失败测试'){
+ fs.writeFileSync('export.test.mjs',"import test from 'node:test';test('receipt',()=>{throw Error('amount-mismatch')})\n")
+ reply('已新增导出测试。')
+}else if(input==='检查导出与测试'){
+ if(!process.argv.includes('read-only') || !fs.existsSync('export.test.mjs') || !fs.existsSync('export.mjs'))process.exit(3)
+ reply('**金额单位需要统一**，见 \x60export.mjs\x60。')
+}else reply(${JSON.stringify(plan)})
+`
+  const tools = new Map(['claude', 'codex', 'agy'].map((name) => [name, writeCli(dir, name, bin)]))
+  const env = desktopEnv(dir)
+  const app = await _electron.launch({
+    args: env.DESK_APP ? [] : ['.'],
+    executablePath: env.DESK_APP,
+    env,
+    timeout: 25000,
+  })
+  try {
+    const page = await app.firstWindow()
+    page.setDefaultTimeout(16000)
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    const invoke = (action) => page.evaluate((action) => window.desk.invoke({ action }), action)
+    const shot = (name) => page.screenshot({ path: path.join(dir, name + '.png'), scale: 'css' })
+    await page.locator('.open-project').waitFor()
+    const initial = await invoke('sample')
+    for (const name of ['claude', 'codex'])
+      assert.equal(initial.tools[name].path, tools.get(name))
+    const original = initial.tasks[0]
+    assert(original.branch)
+    fs.writeFileSync(
+      path.join(original.dir, 'AGENTS.md'),
+      'never-add-rule-contents-automatically\n',
+    )
+    await page.reload()
+    const box = page.locator('.compose textarea')
+    await page.getByTitle('查看下轮上下文').click()
+    await page
+      .locator('.usage-panel')
+      .getByText(/项目说明 .*AGENTS.md/)
+      .waitFor()
+    await page.keyboard.press('Escape')
+    await box.fill('请实现账单导出、补上测试，再检查边界。')
+    await box.press('Enter')
+    await page.locator('.change-agent').waitFor()
+    const first = (await invoke('get')).tasks[0]
+    assert.equal(first.runs.filter((r) => r.state === '已完成').length, 1)
+    assert.equal(first.runs.find((r) => r.state === '失败').provider, 'claude')
+    await page.getByText('仅提交工作树改动').click()
+    await page
+      .locator('dialog[open]')
+      .getByText(/仍有步骤的改动未合入/)
+      .waitFor()
+    await page.getByText('取消', { exact: true }).click()
+    await page.locator('.change-agent').click()
+    await page.locator('.retry-menu').getByText('改派给 Codex').waitFor()
+    await page
+      .locator('.retry-menu')
+      .evaluate((el) => Promise.all(el.parentElement.getAnimations().map((a) => a.finished)))
+    await shot('retry')
+    await page.locator('.retry-menu').getByText('改派给 Codex').click()
+    await page.locator('.result .fix-tests').waitFor()
+    const after = (await invoke('get')).tasks[0]
+    assert.equal(after.runs.length, 3)
+    assert(after.runs.every((r) => r.state === '已完成' && r.provider === 'codex'))
+    assert(after.runs.some((r) => r.mode === '审阅'))
+    assert.equal(after.test.state, '失败')
+    assert.equal(fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n').length, 5)
+    assert.equal(await page.locator('article .question').count(), 1)
+    await box.fill('保留这条草稿')
+    await page.locator('.result .fix-tests').click()
+    await page.waitForFunction(() =>
+      document.querySelector('.compose textarea').value.includes('amount-mismatch'),
+    )
+    assert((await box.inputValue()).includes('保留这条草稿'))
+    const visible = page.locator('article > .message').last()
+    await visible.hover()
+    await visible.getByTitle('记到黑板').click()
+    await page.locator('.board-panel strong').getByText('金额单位需要统一').waitFor()
+    await shot('board')
+    const board = await invoke('get')
+    assert(board.tasks[0].board.includes('金额单位需要统一'))
+    assert(board.detail.context.includes('金额单位需要统一'))
+    await page.getByTitle('任务详情').click()
+    await page.getByText('重命名任务').click()
+    const name = page.getByLabel('任务名称')
+    await name.fill('导出金额边界')
+    await name.press('Enter')
+    await page.locator('.tab').getByText('导出金额边界').waitFor()
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(860, 600))
+    await page.getByTitle('添加附件').click()
+    await page.locator('.attachment-menu').getByText('请 Claude 审阅改动').click()
+    await page.waitForFunction(() =>
+      document.querySelector('.compose textarea').value.startsWith('只读，'),
+    )
+    const final = await invoke('get')
+    assert.equal(final.tasks[0].runs.length, 3)
+    assert.equal(final.tasks[0].branch, original.branch)
+    assert.equal(
+      await page.locator('.box').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      true,
+    )
+    assert.deepEqual(errors, [])
+    console.log('Parallel failure, reassignment, read-only review, notes and logs OK', dir)
+  } catch (e) {
+    await app
+      .windows()[0]
+      ?.screenshot({ path: path.join(dir, 'failure.png'), scale: 'css' })
+      .catch(() => {})
+    console.error('Evidence', dir)
+    throw e
+  } finally {
+    await app.close()
+  }
+})().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})

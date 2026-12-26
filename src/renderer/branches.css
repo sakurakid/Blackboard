@@ -1,0 +1,126 @@
+.branch-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+  font-size: 13px;
+  color: #c9c9cf;
+}
+.branch-options .branch-fields {
+  padding: 0 12px 13px;
+}
+.branch-fields input,
+.branch-fields select {
+  margin-top: 4px;
+  color: var(--text);
+}
+.branch-fields select:focus-visible {
+  border-color: #777;
+}
+.branch-fields small {
+  overflow-wrap: anywhere;
+}
+.branch-switch.row {
+  padding: 3px;
+  gap: 2px;
+  border-radius: 8px;
+  background: #121213;
+}
+.branch-switch button {
+  flex: 1;
+  font-size: 12px;
+  padding: 5px;
+  border-radius: 6px;
+  color: var(--dim);
+}
+.branch-switch button[aria-pressed='true'] {
+  background: #343435;
+  color: var(--text);
+}
+.branch-label button {
+  font-size: 12px;
+  padding: 1px 4px;
+  color: var(--dim);
+}
+.branch-label svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+.foot .branch-link {
+  width: 0;
+  justify-content: start;
+  padding: 4px;
+  color: #b6b7c1;
+}
+.foot .branch-link svg.lucide:last-child {
+  width: 12px;
+}
+.convert-branch,
+.merge-prompt {
+  width: min(362px, 90vw);
+  padding: 15px;
+}
+.convert-branch p,
+.merge-prompt p,
+.merge-status p {
+  font-size: 12px;
+  color: #b8b8bf;
+  line-height: 1.65;
+  margin: 8px 0 0;
+}
+.merge-prompt p.gold {
+  color: var(--gold);
+}
+.merge-path {
+  margin: 12px 0;
+  padding: 8px 11px;
+  border-radius: 7px;
+  background: #181818;
+}
+.merge-path .row {
+  gap: 10px;
+}
+.merge-path .row + .row {
+  margin-top: 7px;
+}
+.merge-path small {
+  flex: none;
+}
+.merge-path code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.merge-status {
+  margin: -8px 0 22px;
+  padding: 0 2px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.merge-status .row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.merge-status button {
+  font-size: 12px;
+  padding: 3px 8px;
+  background: #292929;
+}
+.merge-status .inspect-merge {
+  max-width: calc(100% - 26px);
+  padding: 3px 0;
+  background: transparent;
+  font-size: 13px;
+}
+.compare-revision {
+  padding: 3px 8px;
+  background: #292929;
+  font-size: 12px;
+}
+.merge-status p {
+  margin-top: 4px;
+  max-height: 140px;
+  overflow: auto;
+}
+.merge-status > small {
+  display: block;
+  margin-top: 4px;
+}

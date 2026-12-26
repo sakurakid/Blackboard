@@ -1,0 +1,5 @@
+[user]
+    name = Blackboard Test
+    email = test@example.invalid
+[core]
+    autocrlf = false

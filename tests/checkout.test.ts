@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import test, { type TestContext } from 'node:test'
+import type { Task } from '../src/shared'
+import {
+  changes,
+  checkoutExisting,
+  cleanup,
+  commit,
+  git,
+  guard,
+  inspect,
+  project,
+  resume,
+} from '../src/main/workspace'
+
+function setup(ctx: TestContext) {
+  const base = path.resolve('.local-data/checks')
+  fs.mkdirSync(base, { recursive: true })
+  const root = fs.mkdtempSync(path.join(base, 'checkout-'))
+  ctx.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const repo = path.join(root, 'project')
+  fs.mkdirSync(repo)
+  const run = (...args: string[]) => git(repo, ...args).trim()
+  run('init', '-b', 'main')
+  run('config', 'user.name', 'Desk QA')
+  run('config', 'user.email', 'desk@example.invalid')
+  run('config', 'commit.gpgsign', 'false')
+  const file = path.join(repo, 'app.js')
+  fs.writeFileSync(file, 'original\n')
+  run('add', 'app.js')
+  run('commit', '-m', 'original')
+  const main = run('rev-parse', 'HEAD')
+  run('switch', '-c', 'feature/支付')
+  fs.writeFileSync(file, 'feature\n')
+  run('commit', '-am', 'existing')
+  const tip = run('rev-parse', 'HEAD')
+  run('switch', 'main')
+  const p = project(repo)
+  const task = (base = 'refs/heads/main'): Task => ({
+    title: '继续修改',
+    id: randomUUID(),
+    pid: p.id,
+    base,
+    dir: repo,
+    branch: '',
+    head: '',
+    draft: '',
+    provider: 'codex',
+    model: '',
+    board: '',
+    seen: [],
+    original: [],
+    events: [],
+    closed: false,
+    ref: '',
+    runs: [],
+  })
+  return { root, repo, p, task, file, main, tip, run }
+}
+
+test('本地已有分支直接在独立目录继续，提交、清理和重新打开均不动原仓库的暂存和未暂存改动', (ctx) => {
+  const { root, p, task, file, main, tip, run } = setup(ctx)
+  fs.writeFileSync(file, 'staged\n')
+  run('add', 'app.js')
+  fs.writeFileSync(file, 'draft\n')
+  const t = task('main')
+  checkoutExisting(root, p, t, 'refs/heads/feature/支付')
+  assert.equal(t.base, 'refs/heads/main')
+  assert.equal(t.branch, 'feature/支付')
+  assert.equal(t.head, tip)
+  assert.equal(t.dir, path.join(root, 'worktrees', p.id, t.id))
+  assert.equal(fs.readFileSync(path.join(t.dir, 'app.js'), 'utf8'), 'feature\n')
+  guard(t)
+  assert.throws(
+    () => checkoutExisting(root, p, task(), 'refs/heads/feature/支付'),
+    /已在其他工作目录/,
+  )
+  fs.writeFileSync(path.join(t.dir, 'app.js'), 'follow-up\n')
+  assert.throws(() => cleanup(p, t), /保留现场/)
+  commit(t, changes(t), true)
+  assert.equal(run('rev-parse', 'refs/heads/feature/支付'), t.commit)
+  assert.equal(run('rev-parse', t.commit + '^'), tip)
+  cleanup(p, t)
+  assert.equal(t.closed, true)
+  assert(!fs.existsSync(t.dir))
+  resume(p, t)
+  assert.equal(t.closed, false)
+  assert.equal(fs.readFileSync(path.join(t.dir, 'app.js'), 'utf8'), 'follow-up\n')
+  cleanup(p, t)
+  run('update-ref', 'refs/heads/feature/支付', tip, t.commit!)
+  assert.throws(() => resume(p, t), /分支已移动/)
+  assert(!fs.existsSync(t.dir))
+  assert.equal(run('rev-parse', 'HEAD'), main)
+  assert.equal(run('symbolic-ref', 'HEAD'), 'refs/heads/main')
+  assert.equal(run('show', ':app.js'), 'staged')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'draft\n')
+})
+
+test('远端跟踪分支建立同名本地分支并关联上游，重选不覆盖已经存在的本地分支', (ctx) => {
+  const { root, p, task, repo, main, tip, run } = setup(ctx)
+  run('remote', 'add', 'origin', repo)
+  const source = 'refs/remotes/origin/feature/service'
+  run('update-ref', source, tip)
+  run('config', 'branch.autoSetupMerge', 'false')
+  const t = task()
+  checkoutExisting(root, p, t, source)
+  assert.equal(t.branch, 'feature/service')
+  assert.equal(t.head, tip)
+  assert(p.refs.includes('refs/heads/feature/service'))
+  assert.equal(git(t.dir, 'rev-parse', '--symbolic-full-name', '@{upstream}').trim(), source)
+  cleanup(p, t)
+  run('update-ref', source, main)
+  assert.throws(() => checkoutExisting(root, p, task(), source), /同名本地分支/)
+  assert.equal(run('rev-parse', 'refs/heads/feature/service'), tip)
+  assert.equal(run('rev-parse', source), main)
+  assert.equal(run('rev-parse', 'HEAD'), main)
+})
+
+test('拒绝错误引用、符号引用、同名基准、已检出分支、已消失的源或基准', (ctx) => {
+  const { root, p, task, run } = setup(ctx)
+  const src = 'refs/heads/feature/支付'
+  const alias = 'refs/heads/alias'
+  run('symbolic-ref', alias, src)
+  run('symbolic-ref', 'refs/remotes/origin/HEAD', src)
+  run('update-ref', 'refs/remotes/origin/main', 'HEAD')
+  run('tag', 'v1')
+  inspect(p)
+  assert(!p.refs.includes(alias))
+  const list = run('worktree', 'list', '--porcelain')
+  for (const bad of [
+    alias,
+    'refs/remotes/origin/HEAD',
+    'feature/支付',
+    'refs/tags/v1',
+    'HEAD',
+    src + '~1',
+    src + '^{commit}',
+    '--detach',
+    'refs/heads/不存在',
+  ]) {
+    assert.throws(() => checkoutExisting(root, p, task(), bad), /分支已变化/)
+  }
+  assert.throws(() => checkoutExisting(root, p, task(alias), src), /分支已变化/)
+  assert.throws(() => checkoutExisting(root, p, task(src), src), /基准分支相同/)
+  assert.throws(() => checkoutExisting(root, p, task(), 'refs/remotes/origin/main'), /基准分支相同/)
+  assert.throws(() => checkoutExisting(root, p, task(src), 'refs/heads/main'), /已在其他工作目录/)
+  run('update-ref', '-d', src)
+  assert.throws(() => checkoutExisting(root, p, task(), src), /分支已变化/)
+  assert.equal(run('worktree', 'list', '--porcelain'), list)
+})
+
+test('任务路径已存在时拒绝检出，保留原文件', (ctx) => {
+  const { root, p, task, run } = setup(ctx)
+  const t = task()
+  const dir = path.join(root, 'worktrees', p.id, t.id)
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, 'user.txt')
+  fs.writeFileSync(file, 'keep')
+  assert.throws(() => checkoutExisting(root, p, t, 'refs/heads/feature/支付'), /占用/)
+  assert.equal(fs.readFileSync(file, 'utf8'), 'keep')
+  assert.equal(run('worktree', 'list', '--porcelain').split('worktree ').length, 2)
+})

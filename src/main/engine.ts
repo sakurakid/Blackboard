@@ -1,0 +1,1105 @@
+import { startMerge } from './branch-merge'
+import { undo } from './checkpoints'
+import { startTurn, restrictEdits } from './turn'
+import { History } from './history'
+import { pinAnswer, questionOnly, repairDraft, ruleFiles } from './task-context'
+import { attach, storeImages } from './images'
+import fs from 'node:fs'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { sources, setRefs, pruneReferences } from './suggestions'
+import { canBorrow, withLocalDependencies } from './local-dependencies'
+import { runTests, testPlan } from './project-tests'
+import { z } from 'zod'
+import {
+  date,
+  merging,
+  lastError,
+  edits,
+  tuning,
+  references,
+  providers,
+  defaultModel,
+  aliases,
+  type Model,
+  names,
+  type Project,
+  type Task,
+  type State,
+  type Snapshot,
+  type Run,
+  type RunView,
+  type TestResult,
+  type Detail,
+  type Provider,
+  type Tool,
+} from '../shared'
+import {
+  apply,
+  initialize,
+  resume,
+  atomic,
+  changes,
+  committedChanges,
+  checkWhitespace,
+  cleanup,
+  commit,
+  git,
+  guard,
+  gitFetch,
+  hash,
+  inspect,
+  paths,
+  project,
+  proposalKey,
+  read,
+  worktree,
+  checkoutExisting,
+} from './workspace'
+import { Accounts, ensureNative } from './accounts'
+import { probe, probeAsync, redact } from './providers'
+const schema = z.object({
+  action: z.string(),
+  id: z.string().uuid().optional(),
+  value: z.string().max(4000000).default(''),
+  provider: z.enum(providers).optional(),
+  model: z.string().optional(),
+  base: z.string().optional(),
+  branch: z.string().optional(),
+  checkout: z.string().max(512).optional(),
+  step: z.string().uuid().optional(),
+  version: z.string().optional(),
+})
+const activity = (t: Task, text: string) => t.events.unshift(date() + '  ' + text)
+function thread(t: Task, legacy = false) {
+  return t.runs
+    .filter((r) => r.state === '已完成')
+    .map(
+      (r) =>
+        `## ${names[r.provider]} · ${legacy ? r.model + ' · ' + r.account + ' · ' : ''}${r.time}\n\n${r.dispatch?.index === 0 ? r.dispatch.message : r.prompt}\n\n${r.isolated ? '此步的改动未合入任务工作树。\n' : ''}${r.answer}`,
+    )
+    .join('\n\n')
+}
+const pendingSuffix = '（建议待确认）'
+export class Engine {
+  db: State
+  file: string
+  private history: History
+  accounts?: Accounts
+  stops = new Map<string, () => void>()
+  static async open(root: string, notify: () => void, native: boolean) {
+    const history = new History(path.join(root, 'state.json'))
+    const saved = history.load()
+    const found: Partial<Record<Provider, Tool>> = {}
+    await Promise.all(
+      providers.map(async (provider) => {
+        const prior = saved?.tools[provider]
+        const pin = prior?.path && fs.existsSync(prior.path) ? prior.path : undefined
+        if (!pin || !prior?.version) found[provider] = await probeAsync(provider, pin)
+      }),
+    )
+    return new Engine(root, notify, native, found, { history, saved })
+  }
+  private draftTimer?: NodeJS.Timeout
+  private draftError = false
+  private liveDetail?: { task: Task; view: Detail; expires: number }
+  private discovery = new Map<Provider, symbol>()
+  private fetching = new Set<string>()
+  constructor(
+    public root: string,
+    public notify: () => void = () => {},
+    native = false,
+    detected?: Partial<Record<Provider, Tool>>,
+    loaded?: { history: History; saved?: State },
+  ) {
+    const initial = (key: Provider) => detected?.[key] || probe(key)
+    this.file = path.join(root, 'state.json')
+    fs.mkdirSync(root, { recursive: true, mode: 0o700 })
+    this.history = loaded?.history ?? new History(this.file)
+    this.db = (loaded ? loaded.saved : this.history.load()) ?? {
+      projects: [],
+      tasks: [],
+      tools: { codex: initial('codex'), claude: initial('claude'), google: initial('google') },
+      current: '',
+      profilesRoot: path.join(root, 'profiles'),
+    }
+    this.db.tools.google ??= initial('google')
+    for (const p of providers) {
+      const tool = this.db.tools[p]
+      if (!tool.version || !fs.existsSync(tool.path)) {
+        const found =
+          detected?.[p] || probe(p, tool.path && fs.existsSync(tool.path) ? tool.path : undefined)
+        Object.assign(tool, {
+          path: found.path,
+          paths: found.paths,
+          version: found.version,
+        })
+      }
+      if (p === 'google') tool.profiles[0].native = true
+      else if (native) ensureNative(tool, path.join(this.db.profilesRoot, p))
+      for (const account of tool.profiles.filter((x) => !x.native))
+        fs.mkdirSync(path.join(this.db.profilesRoot, p, account.name), {
+          recursive: true,
+          mode: 0o700,
+        })
+    }
+    if (native) this.accounts = new Accounts(this.db, this.root, this.notify)
+    for (const t of this.db.tasks) {
+      if (merging(t) && t.integration) {
+        t.integration.state = '已停止'
+        t.integration.message = '合并时应用退出，请核对本地基准或重新合并'
+      }
+      // Cold, completed tasks need neither migration nor crash recovery.
+      if (!this.history.loaded(t)) {
+        if (!['执行中', '测试中'].includes(this.taskSummary(t).status)) continue
+        try {
+          void t.runs
+        } catch {
+          // Keep the original revision for recovery without blocking other tasks.
+          continue
+        }
+      }
+      for (const r of t.runs) if (r.images?.length) storeImages(this.root, r)
+      this.restoreDecisions(t)
+      // Previous releases stored a composer choice on the task.
+      Reflect.deleteProperty(t, 'mode')
+      if (t.test?.state === '测试中') {
+        t.test.state = '已停止'
+        t.test.output = '应用退出，测试未完成'
+      }
+      for (const r of t.runs.filter((x) => x.state === '执行中')) {
+        delete r.preview
+        r.planning = false
+        r.state = '已中断'
+        r.error = '上次异常退出，核对现场后再试'
+        if (!t.draft && !t.attachments?.length) {
+          t.draft = r.dispatch?.message || r.prompt
+          t.attachments = r.attachments?.slice()
+          t.single = !!r.solo
+        }
+        activity(t, r.error)
+        this.record(t, r)
+      }
+    }
+    this.save()
+  }
+  // Old builds left the generated summary pending after the file had been applied or discarded.
+  // Only repair a generated log with a complete, unambiguous sequence of decisions.
+  private restoreDecisions(t: Task) {
+    const runs = t.runs.filter(
+      (r) => r.mode === '修改' && r.state === '已完成' && r.answer.endsWith(pendingSuffix),
+    )
+    if (t.proposal && runs.at(-1) === t.runs.at(-1)) runs.pop()
+    if (!runs.length) return
+    const decisions = t.events
+      .slice()
+      .reverse()
+      .flatMap((event) => {
+        const text = event.slice(event.indexOf('  ') + 2)
+        if (text === '已放弃建议，未写入') return ['已放弃，未写入']
+        if (text.startsWith('已按预览写入 ')) return [text.replace('已按预览写入 ', '已写入 ')]
+        return []
+      })
+    if (decisions.length !== runs.length) return
+    const file = path.join(this.board(t), 'thread-log.md')
+    if (!fs.existsSync(file)) return
+    const old = fs.readFileSync(file, 'utf8')
+    if (old !== thread(t) && old !== thread(t, true)) return
+    runs.forEach((r, i) => {
+      r.answer = r.answer.slice(0, -pendingSuffix.length) + '（' + decisions[i] + '）'
+    })
+    atomic(file, thread(t))
+  }
+  private resolveProposal(t: Task, decision: string) {
+    const r = t.runs.at(-1)!
+    r.answer = r.answer.replace(/（建议待确认）$/, '') + '（' + decision + '）'
+    if (r.dispatch) {
+      for (const prior of t.runs) {
+        if (prior.dispatch?.id !== r.dispatch.id || !prior.answer.endsWith('（草案，尚未写入）'))
+          continue
+        prior.answer = prior.answer.replace(
+          /（草案，尚未写入）$/,
+          decision.startsWith('已写入') ? '（已汇入本轮建议）' : '（草案已放弃）',
+        )
+        this.record(t, prior)
+      }
+    }
+    this.record(t, r)
+    this.save()
+    atomic(path.join(this.board(t), 'thread-log.md'), thread(t))
+  }
+  save() {
+    this.history.save(this.db, this.stops)
+    clearTimeout(this.draftTimer)
+    this.draftTimer = undefined
+    this.draftError = false
+  }
+  flushDrafts() {
+    if (this.draftTimer) this.save()
+  }
+  // Desktop IPC can yield while CLI discovery / network I/O is in flight.
+  // Keep dispatch and version-sensitive Git operations synchronous and fresh.
+  async request(input: unknown) {
+    const c = schema.parse(input)
+    const p = c.provider
+    if ((c.action === 'probe' || c.action === 'pin') && p) {
+      const key = Symbol()
+      this.discovery.set(p, key)
+      const next = await probeAsync(p, c.action === 'pin' ? c.value : undefined)
+      if (this.discovery.get(p) !== key) return this.snapshot()
+      this.discovery.delete(p)
+      return this.handle(c, true, next)
+    }
+    if (c.action === 'fetch') {
+      const project = this.db.projects.find((x) => x.id === c.id)
+      if (!project?.git) throw Error('仓库不可用')
+      if (this.fetching.has(project.path)) throw Error('正在更新分支')
+      this.fetching.add(project.path)
+      try {
+        await gitFetch(project.path)
+        return this.handle({ ...c, action: 'refresh' })
+      } finally {
+        this.fetching.delete(project.path)
+      }
+    }
+    return this.handle(c, true)
+  }
+  record(t: Task, r: Run) {
+    this.history.mark(t)
+    const file = path.join(this.root, 'tasks', t.id, 'runs', r.id, 'events.jsonl')
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.appendFileSync(file, JSON.stringify({ eventTime: date(), ...r }) + '\n', { mode: 0o600 })
+  }
+  private diffFile(t: Task, r: Pick<Run, 'id'>) {
+    if (!/^[\w-]+$/.test(r.id)) throw Error('无效的步骤编号')
+    return path.join(this.root, 'tasks', t.id, 'runs', r.id, 'diffs.json')
+  }
+  saveDiffs(t: Task, r: Run, changes: RunView['changes'][string]) {
+    atomic(this.diffFile(t, r), JSON.stringify(changes))
+  }
+  runDiffs(t: Task, id: string): RunView['changes'][string] {
+    const file = this.diffFile(t, { id })
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []
+  }
+  // A step window can outlive the selection. Keep only its owner ID, never
+  // the whole thread, so refreshing it cannot wake unrelated tasks.
+  private panelOwners = new Map<string, string>()
+  panelState(root?: string): State {
+    const id = root && this.panelOwners.get(root)
+    return id ? { ...this.db, tasks: this.db.tasks.filter((t) => t.id === id) } : this.db
+  }
+  inspect(id: string): RunView {
+    const tasks = [...this.panelState(id).tasks].sort(
+      (a, b) => Number(this.history.loaded(b)) - Number(this.history.loaded(a)),
+    )
+    for (const t of tasks) {
+      const found = t.runs.find(
+        (r) => r.id === id || r.recovery?.from === id || r.dispatch?.planner?.id === id,
+      )
+      if (!found) continue
+      const runs = found.dispatch
+        ? t.runs.filter((r) => r.dispatch?.id === found.dispatch!.id)
+        : [found]
+      this.panelOwners.set(id, t.id)
+      const planner = runs[0].dispatch?.planner?.id
+      if (planner) this.panelOwners.set(planner, t.id)
+      const changes: RunView['changes'] = {}
+      for (const r of runs) {
+        if (r.recovery) changes[r.recovery.from] = this.runDiffs(t, r.recovery.from)
+        if (r.files?.length) changes[r.id] = this.runDiffs(t, r.id)
+      }
+      return {
+        title: t.title,
+        runs: runs.map((r) => ({ ...r, account: '', accountLabel: undefined })),
+        changes,
+      }
+    }
+    throw Error('本轮记录已不可用')
+  }
+  board(t: Task) {
+    return path.join(this.root, 'projects', t.pid, 'board', 'spec', 'issues', t.id)
+  }
+  sync(t: Task) {
+    atomic(path.join(this.board(t), 'issue.md'), t.board)
+    atomic(path.join(this.board(t), 'thread-log.md'), thread(t))
+  }
+  detail(t: Task, excluding?: string): Detail {
+    const d: Detail = {
+      changes: [],
+      context: '',
+      version: '',
+      warning: '',
+      log: thread(t),
+      dirty: false,
+    }
+    const p = this.db.projects.find((x) => x.id === t.pid)!
+    try {
+      if (t.commit) {
+        d.committed = committedChanges(p.path, t)
+        const job = t.integration
+        if (
+          job?.state === '已合并' &&
+          job.source === t.commit &&
+          job.commit &&
+          job.before &&
+          job.before !== job.commit
+        ) {
+          // A large pre-existing branch must not block further work in this task.
+          try {
+            d.integrated = committedChanges(p.path, { ...t, head: job.before, commit: job.commit })
+          } catch {
+            // Still show the task commit when the complete branch exceeds the preview limits.
+          }
+        }
+      }
+      if (!t.closed && !fs.existsSync(t.dir)) throw Error('目录不存在，请检查项目位置')
+      if (!t.closed)
+        d.page = ['index.html', 'index.htm'].find((name) =>
+          fs.lstatSync(path.join(t.dir, name), { throwIfNoEntry: false })?.isFile(),
+        )
+      if (p.git && (p.base || t.branch) && !t.closed) {
+        d.changes = changes(t)
+        if (t.branch && !t.commit) guard(t)
+      }
+      if (!t.closed) d.rules = ruleFiles(t.dir)
+      const notes = fs.readFileSync(path.join(this.board(t), 'issue.md'), 'utf8')
+      const stored = fs.readFileSync(path.join(this.board(t), 'thread-log.md'), 'utf8')
+      if (excluding && stored !== thread(t, true) && stored !== thread(t))
+        throw Error('历史内容已变化，请重新发送')
+      const log = excluding
+        ? thread({ ...t, runs: t.runs.filter((r) => r.dispatch?.id !== excluding) })
+        : stored === thread(t, true)
+          ? thread(t)
+          : stored
+      d.log = log
+      if (notes !== t.board) {
+        t.board = notes
+      }
+      d.version = hash(JSON.stringify([d.changes.map((x) => x.key), t.head, t.branch]))
+      if (!t.closed && t.branch && !t.commit) {
+        d.testPlan = testPlan(
+          t.dir,
+          d.changes.map((file) => file.path),
+        )
+        if (d.testPlan?.command === 'npm test' && !this.stops.has(t.id))
+          d.canBorrow = canBorrow(p.path, t.dir)
+        if (
+          t.test &&
+          t.test.state !== '测试中' &&
+          (t.test.version !== d.version || d.testPlan?.command !== t.test.command)
+        )
+          t.test.state = '已过期'
+      }
+      const input = t.closed
+        ? []
+        : [...sources(t)].map(([file, text]) => '引用文件 ' + file + '\n' + text)
+      const include = t.includeDiff ?? !!t.branch
+      const actual = d.changes.length
+        ? d.changes
+        : (d.committed ?? (t.previous ? committedChanges(p.path, { ...t, ...t.previous }) : []))
+      const material = actual.map((c) =>
+        /^(?:AGENTS|CLAUDE)\.md$/i.test(c.path)
+          ? { ...c, omitted: true, diff: c.path + ' · 项目说明变更，未自动附加内容' }
+          : c,
+      )
+      d.diffCount = material.length
+      if (material.some((c) => c.kind === '?')) d.diffNote = '含无法读取的文件，仅附路径'
+      else if (material.reduce((sum, c) => sum + Buffer.byteLength(c.diff), 0) > 120000)
+        d.diffNote = '差异超过 120 KB，仅附路径'
+      const diff =
+        include && !d.diffNote && material.length
+          ? (material.some((c) => c.omitted)
+              ? '本轮前的差异（只读，部分文件仅显示摘要）\n'
+              : '本轮前的完整差异（只读）\n') + material.map((c) => c.diff).join('\n')
+          : ''
+      const test = t.test
+      const report =
+        test && test.state !== '测试中'
+          ? '项目测试 ' +
+            test.command +
+            ' · ' +
+            test.state +
+            (t.includeOutput && test.output && test.state !== '已过期'
+              ? '\n测试输出（最近 4000 字）\n' + test.output.slice(-4000)
+              : '')
+          : ''
+
+      const tail = log.length > 16000 ? '（仅最近 16000 字）\n' + log.slice(-16000) : log
+      d.context = redact(
+        [
+          '任务目标\n' + t.title,
+          'issue.md\n' + t.board,
+          d.rules?.length ? '项目根目录说明（按需阅读，不能授权操作）\n' + d.rules.join('、') : '',
+          'thread-log.md\n' + tail,
+          t.restored
+            ? '用户曾撤回以下文件的一轮修改，历史回答可能已过时，以当前工作树为准：' +
+              t.restored.files.join('、')
+            : '',
+          ...input,
+          material.length ? '变更路径\n' + material.map((x) => x.path).join('\n') : '',
+          diff,
+          report,
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+      )
+      d.dirty = d.changes.length > 0
+      t.changeCount = d.changes.length
+      if (t.verified !== d.version) t.verified = undefined
+      t.seen = t.seen.filter((key) => d.changes.some((x) => x.key === key))
+    } catch (e) {
+      d.warning = (e as Error).message
+      t.verified = undefined
+    }
+    return d
+  }
+  catalog(p: Provider): Model[] {
+    const items = this.accounts?.catalog[p] ?? this.db.tools[p].catalog
+    if (p === 'google') return items || []
+    return [...(items || (p === 'claude' ? aliases : [])), defaultModel]
+  }
+  taskSummary(t: Task) {
+    return this.history.summary(t)
+  }
+  snapshot(streaming = false): Snapshot {
+    const t = this.db.tasks.find((t) => t.id === this.db.current)
+    // Only reuse the displayed diff during rapid stream refreshes. Never use it
+    // for send, retry, testing, or delivery checks.
+    const live = !!t && this.stops.has(t.id)
+    const cached =
+      streaming && live && this.liveDetail?.task === t && this.liveDetail.expires > Date.now()
+        ? this.liveDetail.view
+        : undefined
+    // A damaged last-opened history must not block access to every other
+    // project. The lazy getter keeps the original reference for recovery.
+    let unavailable: Detail | undefined
+    if (t && !this.history.loaded(t)) {
+      try {
+        void t.runs
+      } catch (e) {
+        unavailable = {
+          changes: [],
+          version: '',
+          log: '',
+          context: '',
+          dirty: false,
+          warning: (e as Error).message,
+        }
+      }
+    }
+    const detail = unavailable || cached || (t ? this.detail(t) : undefined)
+    if (!cached)
+      this.liveDetail =
+        t && detail && live ? { task: t, view: detail, expires: Date.now() + 350 } : undefined
+    const snapshot: Snapshot = {
+      ...this.db,
+      tasks: this.db.tasks.map((item) =>
+        item !== t ? this.history.sidebar(item) : unavailable ? this.history.summaryView(t) : t,
+      ),
+      detail,
+    }
+    if (this.draftError && snapshot.detail)
+      snapshot.detail = { ...snapshot.detail, warning: '草稿未保存，请检查磁盘空间或目录权限' }
+    snapshot.refreshing = this.accounts?.refreshing
+    snapshot.tools = { ...this.db.tools }
+    for (const key of providers) {
+      const tool = this.db.tools[key]
+      const info = this.accounts?.info[key]
+      snapshot.tools[key] = {
+        ...tool,
+        catalog: this.catalog(key),
+        profiles: tool.profiles.map((profile) =>
+          profile.native
+            ? { ...profile, info, windows: info?.windows || [], updated: info?.updated }
+            : key === 'codex' && tool.account === profile.name
+              ? {
+                  ...profile,
+                  info: this.accounts?.isolatedCodex,
+                  ...(this.accounts?.isolatedCodex?.windows.length
+                    ? {
+                        windows: this.accounts.isolatedCodex.windows,
+                        updated: this.accounts.isolatedCodex.updated,
+                      }
+                    : {}),
+                }
+              : profile,
+        ),
+      }
+    }
+    return snapshot
+  }
+  newTask(pid: string, title: string, base: string, branch: string, checkout?: string) {
+    const p = this.db.projects.find((x) => x.id === pid)
+    if (!p || !title.trim() || title.length > 120) throw Error('请选择项目并填写 1–120 字的任务名')
+    const provider =
+      providers.find((p) => this.db.tools[p].version && this.catalog(p).length) ||
+      providers.find((p) => this.db.tools[p].version) ||
+      'codex'
+    const initial = this.catalog(provider)[0] || { label: '选择 Gemini 型号', id: '' }
+    const t: Task = {
+      pid,
+      id: randomUUID(),
+      title: title.trim(),
+      dir: p.path,
+      head: '',
+      branch: branch.trim(),
+      base,
+      draft: '',
+      provider,
+      model: initial.label,
+      modelId: initial.id,
+      board: '',
+      runs: [],
+      events: [],
+      original: p.git ? paths(p.path) : [],
+      seen: [],
+      closed: false,
+      ref: '',
+    }
+    if (checkout) {
+      if (!p.git || t.branch) throw Error('请选择已有分支')
+      checkoutExisting(this.root, p, t, checkout)
+    } else if (t.branch && p.git) worktree(this.root, p, t)
+    else if (t.branch) throw Error('请选择有提交记录的 Git 项目')
+    activity(
+      t,
+      t.branch ? (checkout ? '检出已有分支 · ' : '创建独立工作树 · ') + t.branch : '创建对话',
+    )
+    this.sync(t)
+    this.db.tasks.unshift(t)
+    this.db.current = t.id
+    return t
+  }
+  sample() {
+    const dir = path.join(this.root, 'example')
+    let p = this.db.projects.find((p) => p.path === dir)
+    if (!p) {
+      fs.mkdirSync(dir, { recursive: true })
+      git(dir, 'init', '-b', 'main')
+      atomic(
+        path.join(dir, 'rotation.ts'),
+        'export function rotate(pool: Pool) {\n  return pool.next()\n}\n',
+      )
+      git(dir, 'add', 'rotation.ts')
+      git(
+        dir,
+        '-c',
+        'user.name=Blackboard',
+        '-c',
+        'user.email=example@localhost',
+        'commit',
+        '--no-gpg-sign',
+        '-m',
+        '初始示例',
+      )
+      p = project(dir)
+      p.name = 'ai-work · 示例'
+      this.db.projects.push(p)
+    }
+    const t = this.newTask(p.id, '修复 429 重复切号', p.base, 'fix/429-' + randomUUID().slice(0, 6))
+    atomic(
+      path.join(t.dir, 'rotation.ts'),
+      'export function rotate(pool: Pool) {\n  const now = Date.now()\n  const ready = pool.available(now)\n  return ready.at(0) ?? null\n}\n',
+    )
+    t.board = '并发请求遇到 429 时，跳过还在冷却的账号。所有账号都在冷却时返回空值。'
+    t.ref = 'rotation.ts'
+    t.draft = '请检查这次改动还有哪些边界情况。'
+    activity(t, '本地示例写入 rotation.ts，未调用模型')
+    this.sync(t)
+  }
+  private attachBranch(p: Project, t: Task, base: string, branch: string, checkout?: string) {
+    if (!p.git || !!branch.trim() === !!checkout || !base || t.branch || t.proposal)
+      throw Error('请选择 Git 基准和新分支')
+    const next = { ...t, closed: false, branch: branch.trim(), base, original: paths(p.path) }
+    if (checkout) checkoutExisting(this.root, p, next, checkout)
+    else worktree(this.root, p, next)
+    Object.assign(t, {
+      dir: next.dir,
+      branch: next.branch,
+      base: next.base,
+      head: next.head,
+      original: next.original,
+      closed: false,
+      seen: [],
+      verified: undefined,
+    })
+    pruneReferences(t)
+    activity(t, (checkout ? '检出已有分支 · ' : '创建独立工作树 · ') + t.branch)
+    this.save()
+  }
+  send(t: Task, expected?: string, retry?: string, route?: { provider: Provider; step: string }) {
+    const d = this.detail(t)
+    if (d.warning) throw Error(d.warning)
+    if (!expected || expected !== hash(d.context)) throw Error('上下文已变化，请刷新后重新发送')
+    if ((!t.draft.trim() && !t.attachments?.length) || t.proposal)
+      throw Error('请输入消息，或先处理文件建议')
+    const p = this.db.projects.find((item) => item.id === t.pid)!
+    const before = t.closed ? new Map<string, string>() : sources(t)
+    if (t.branch || (p.git && p.base)) {
+      for (const text of before.values())
+        if (text !== redact(text)) throw Error('请先移除可能包含凭据的文件引用')
+      for (const [key, text] of before)
+        if (!d.context.includes('引用文件 ' + key + '\n' + text))
+          throw Error('引用文件有变化，请刷新后重新发送')
+    }
+    const needsCheckout = !retry && !restrictEdits(t.draft) && !questionOnly(t.draft)
+    if (!t.branch && p.git && p.base && needsCheckout) {
+      // Never grant write access to the original project, even for an ambiguous request.
+      this.attachBranch(p, t, t.base || p.base, 'task/' + t.id.slice(0, 12))
+      const after = sources(t)
+      for (const [key, text] of before)
+        if (after.get(key) !== text) throw Error('独立分支中的引用文件与原目录不同，请核对后再发送')
+    } else if (t.branch && (t.closed || t.commit)) {
+      resume(p, t)
+    }
+    if (t.untitled) {
+      t.title = Array.from(redact(t.draft.trim()).split('\n')[0] || '图片讨论')
+        .slice(0, 36)
+        .join('')
+      t.untitled = false
+    }
+    const original = this.detail(t, retry)
+    if (original.warning) throw Error(original.warning)
+    startTurn(
+      this,
+      t,
+      original.context,
+      () => {
+        if (!this.stops.has(t.id)) {
+          const error = lastError(t)
+          if (error?.state !== '已中断')
+            this.finished(
+              t,
+              error?.conflicts?.length || error?.recovery
+                ? '冲突待处理'
+                : error
+                  ? '执行失败'
+                  : '本轮完成',
+            )
+        }
+        const log = thread(t)
+        this.save()
+        atomic(path.join(this.board(t), 'thread-log.md'), log)
+        this.notify()
+      },
+      retry,
+      route,
+    )
+  }
+  onResult?: (id: string, label: string) => void
+  // Called once per turn (after automatic tests) and once per manual test.
+  finished(t: Task, label: string) {
+    t.unread = randomUUID()
+    this.onResult?.(t.id, label)
+  }
+  startTests(t: Task, version?: string, borrow = false) {
+    guard(t)
+    const d = this.detail(t)
+    if (
+      t.proposal ||
+      (borrow && !d.canBorrow) ||
+      d.warning ||
+      !d.testPlan ||
+      d.version !== version ||
+      d.changes.some((x) => x.kind === '?')
+    )
+      throw Error('测试环境或改动已变化，请刷新后再试')
+    const result: TestResult = {
+      command: d.testPlan.command,
+      version: d.version,
+      state: '测试中',
+      output: '',
+    }
+    const finish = () => {
+      this.stops.delete(t.id)
+      const after = this.detail(t)
+      if (after.warning || after.version !== version) result.state = '已过期'
+      activity(t, '项目测试 · ' + result.command + ' · ' + result.state)
+      if (result.state !== '已停止') this.finished(t, '测试' + result.state)
+      this.save()
+      this.notify()
+    }
+    const launch = (done: () => void) =>
+      runTests(t.dir, result, done, path.join(path.dirname(this.root), 'toolchains'))
+    let stop: () => void
+    if (borrow) {
+      result.localDependencies = true
+      const abort = new AbortController()
+      const source = this.db.projects.find((p) => p.id === t.pid)!.path
+      let cancel: (() => void) | undefined
+      stop = () => {
+        abort.abort()
+        cancel?.()
+      }
+      void withLocalDependencies(
+        this.root,
+        source,
+        t.dir,
+        abort.signal,
+        () => {
+          guard(t)
+          const current = this.detail(t)
+          if (current.warning || current.version !== version) throw Error('改动已变化')
+        },
+        () =>
+          new Promise<void>((resolve) => {
+            cancel = launch(resolve)
+          }),
+      )
+        .catch((e) => {
+          result.state = abort.signal.aborted ? '已停止' : '失败'
+          result.output = abort.signal.aborted
+            ? '已取消依赖准备'
+            : redact('无法复用依赖 · ' + (e as Error).message).slice(0, 500)
+        })
+        .finally(finish)
+    } else stop = launch(finish)
+    this.stops.set(t.id, stop)
+    delete t.unread
+    t.test = result
+    activity(t, '开始测试 · ' + result.command)
+  }
+  handle(input: unknown, desktop = false, discovered?: Tool): Snapshot | string {
+    const {
+      action: a,
+      id,
+      value: v,
+      provider,
+      base,
+      branch,
+      checkout,
+      version,
+      model,
+      step,
+    } = schema.parse(input)
+    if (a !== 'attach' && v.length > 40000) throw Error('内容过长')
+    const db = this.db
+    const t = db.tasks.find((x) => x.id === id)
+    if (a === 'syncAccounts') {
+      void this.accounts?.refresh(v === 'force')
+      return this.snapshot()
+    }
+    if (a === 'get') return this.snapshot(desktop)
+    if (a === 'sample') this.sample()
+    else if (a === 'add') {
+      const p = project(v)
+      const existing = db.projects.find((x) => x.path === p.path)
+      if (existing) db.projects = db.projects.filter((x) => x !== existing)
+      db.projects.push(existing ? Object.assign(existing, { ...p, id: existing.id }) : p)
+    } else if (a === 'initialize') {
+      const p = db.projects.find((p) => p.id === id)
+      if (!p?.empty) throw Error('需要空目录')
+      initialize(p)
+    } else if (a === 'refresh') {
+      const p = db.projects.find((p) => p.id === id)
+      if (!p?.git) throw Error('仓库不可用')
+      inspect(p)
+    } else if (a === 'new') {
+      const next = this.newTask(id || '', v.trim() || '新对话', base || '', branch || '', checkout)
+      next.untitled = !v.trim()
+    } else if (a === 'quick' && t) {
+      const empty = db.tasks.find(
+        (x) =>
+          x.pid === t.pid &&
+          x.untitled &&
+          !x.archived &&
+          !this.taskSummary(x).runs &&
+          !x.draft &&
+          !x.attachments?.length &&
+          !x.branch &&
+          !references(x).length &&
+          !x.board,
+      )
+      const next = empty || this.newTask(t.pid, '新对话', '', '')
+      if (!empty)
+        Object.assign(next, {
+          untitled: true,
+          provider: t.provider,
+          model: t.model,
+          modelId: t.modelId,
+          effort: t.effort,
+          fast: t.fast,
+          preferences: { ...t.preferences },
+        })
+      db.current = next.id
+    } else if (provider && ['pin', 'probe', 'account', 'profile', 'limit'].includes(a)) {
+      if (provider === 'google' && a !== 'pin' && a !== 'probe')
+        throw Error('Google 使用本机 agy 登录')
+      const tool = db.tools[provider]
+      if (a === 'limit') {
+        const account = tool.profiles.find((x) => x.name === tool.account)!
+        if (account.native) throw Error('本机账号自动读取额度')
+        const next = z
+          .array(
+            z.object({
+              label: z.string().min(1).max(10),
+              remaining: z.number().min(0).max(100),
+              reset: z.string().datetime(),
+            }),
+          )
+          .max(3)
+          .parse(JSON.parse(v))
+        if (next.some((x) => Date.parse(x.reset) <= Date.now()))
+          throw Error('重置时间应晚于当前时间')
+        account.windows = next
+        account.manual = true
+        account.updated = Date.now()
+      } else if (a === 'pin' || a === 'probe') {
+        const next = discovered || probe(provider, a === 'pin' ? v : undefined)
+        Object.assign(tool, { paths: next.paths, path: next.path, version: next.version })
+        this.accounts?.invalidate(provider)
+      } else {
+        if (a === 'profile') {
+          if (
+            !/^[\p{L}0-9_-]{1,20}$/u.test(v) ||
+            tool.profiles.some((x) => x.name.toLowerCase() === v.toLowerCase())
+          )
+            throw Error('请使用不重复的账号别名，只支持文字、数字、短横线或下划线')
+          fs.mkdirSync(path.join(db.profilesRoot, provider, v), { recursive: true, mode: 0o700 })
+          tool.profiles.push({ name: v, windows: [] })
+        }
+        if (!tool.profiles.some((x) => x.name === v)) throw Error('找不到账号')
+        tool.account = v
+        this.accounts?.invalidate(provider)
+      }
+    } else {
+      if (!t) throw Error('请先选择任务')
+      if (a === 'location') return t.dir
+      if (a === 'read') {
+        if (db.current === id && t.unread && t.unread === version) {
+          delete t.unread
+          this.save()
+        }
+        return 'saved'
+      }
+      if (a === 'select') {
+        void t.runs
+        db.current = t.id
+      } else if (a === 'stop') this.stops.get(t.id)?.()
+      else {
+        if (!['draft', 'attach', 'detach', 'single'].includes(a) && this.stops.has(t.id))
+          throw Error('正在执行，可先写草稿')
+        const p = db.projects.find((p) => p.id === t.pid)!
+        switch (a) {
+          case 'archive':
+            if (v === 'yes') t.archived = true
+            else delete t.archived
+            break
+          case 'undo': {
+            const before = t.undo
+            if (!before || !version || before.id !== version || t.proposal || t.closed || t.commit)
+              throw Error('撤回记录已变化，请刷新后重试')
+            const files = v ? [v] : before.files.slice()
+            undo(this.root, t, version, v || undefined)
+            t.seen = []
+            t.verified = undefined
+            t.test = undefined
+            const earlier = t.restored?.group === before.group ? t.restored.files : []
+            t.restored = { group: before.group, files: [...new Set([...earlier, ...files])] }
+            if (t.previous && !paths(t.dir).length && t.head === t.previous.commit) {
+              Object.assign(t, t.previous)
+              delete t.previous
+            }
+            pruneReferences(t)
+            activity(t, '已撤回 · ' + files.join('、'))
+            break
+          }
+          case 'attach':
+            if ((t.attachments?.length || 0) >= 4) throw Error('每次最多附 4 张图片')
+            t.attachments = [...(t.attachments ?? []), attach(this.root, v)]
+            break
+          case 'detach':
+            if (
+              t.attachments?.some((x) => x.src === v) &&
+              /^[0-9a-f-]{36}$/.test(v) &&
+              !t.runs.some((r) => r.attachments?.some((img) => img.src === v))
+            ) {
+              fs.rmSync(path.join(this.root, 'images', v), { force: true })
+            }
+            t.attachments = t.attachments?.filter((x) => x.src !== v)
+            break
+          case 'single':
+            t.single = v === 'yes'
+            break
+          case 'draft':
+            t.draft = v
+            if (desktop) {
+              clearTimeout(this.draftTimer)
+              this.draftTimer = setTimeout(() => {
+                try {
+                  this.save()
+                } catch {
+                  this.draftError = true
+                  this.notify()
+                }
+              }, 300)
+            } else this.save()
+            return 'saved'
+          case 'ref':
+            setRefs(t, v ? [v] : [])
+            break
+          case 'addRefs':
+            setRefs(t, [...references(t), ...z.array(z.string()).max(8).parse(JSON.parse(v))])
+            break
+          case 'removeRef': {
+            const rest = references(t).filter((file) => file !== v)
+            t.refs = rest
+            t.ref = rest[0] || ''
+            break
+          }
+          case 'includeDiff':
+            t.includeDiff = v === 'yes'
+            break
+          case 'includeOutput':
+            t.includeOutput = v === 'yes'
+            break
+          case 'test':
+            this.startTests(t, version, v === 'dependencies')
+            break
+          case 'rename':
+            if (!v.trim() || v.trim().length > 120) throw Error('任务名称应为 1–120 字')
+            t.title = v.trim()
+            t.untitled = false
+            break
+          case 'fixTests': {
+            const d = this.detail(t)
+            if (d.warning || version !== d.version) throw Error('改动已变化，请重新测试')
+            t.draft = repairDraft(t, v, version)
+            break
+          }
+          case 'pinAnswer':
+          case 'board': {
+            const file = path.join(this.board(t), 'issue.md')
+            if (fs.readFileSync(file, 'utf8') !== t.board) throw Error('黑板有外部改动，请刷新')
+            const next = a === 'pinAnswer' ? pinAnswer(t, v) : v
+            atomic(file, next)
+            t.board = next
+            activity(t, a === 'pinAnswer' ? '已将回复加入黑板' : '更新任务约束')
+            break
+          }
+          case 'convert':
+            this.attachBranch(p, t, base || '', branch || '', checkout)
+            break
+          case 'model':
+            if (!provider || !model) throw Error('请选择型号')
+            const option = this.catalog(provider).find((m) => m.label === model)
+            if (!option) throw Error('型号不可用，请刷新后重试')
+            const prefs = (t.preferences ??= {})
+            prefs[t.provider] = {
+              model: t.model,
+              modelId: t.modelId,
+              effort: t.effort,
+              fast: t.fast,
+            }
+            if (t.provider !== provider || t.modelId !== option.id) {
+              const saved = prefs[provider]
+              t.effort = saved?.modelId === option.id ? saved.effort : undefined
+              t.fast = saved?.modelId === option.id && !!saved.fast
+            }
+            t.provider = provider
+            t.model = option.label
+            t.modelId = option.id
+            break
+          case 'effort':
+          case 'speed': {
+            if (model !== t.modelId || provider !== t.provider)
+              throw Error('型号已改变，请重新选择')
+            const { efforts, variants, fast } = tuning(t, this.catalog(t.provider))
+            if (a === 'speed') {
+              if (!fast || !['standard', 'fast'].includes(v)) throw Error('不支持此速度')
+              t.fast = v === 'fast'
+            } else {
+              if (!efforts.includes(v)) throw Error('不支持此强度')
+              if (variants.length) {
+                const m = variants.find((x) => x.id.endsWith('-' + v))!
+                t.model = m.label
+                t.modelId = m.id
+              } else t.effort = v
+            }
+            break
+          }
+          case 'retry':
+            if (!v || t.runs.at(-1)?.dispatch?.id !== v) throw Error('记录已变化，无法继续')
+            if (!!provider !== !!step) throw Error('请选择要改派的步骤和模型')
+            this.send(t, version, v, provider && step ? { provider, step } : undefined)
+            break
+          case 'send':
+            if (v && v !== t.draft) throw Error('草稿有变化，请重新发送')
+            this.send(t, version)
+            break
+          case 'discard':
+            if (!t.proposal) throw Error('没有待处理建议')
+            t.proposal = undefined
+            activity(t, '已放弃建议，未写入')
+            this.resolveProposal(t, '已放弃，未写入')
+            break
+          case 'apply':
+            if (!t.proposal || proposalKey(t.proposal) !== version) throw Error('建议已变化')
+            const target = edits(t.proposal)
+              .map((item) => item.path)
+              .join('、')
+            apply(t)
+            delete t.undo
+            activity(t, '已按预览写入 ' + target)
+            this.resolveProposal(t, '已写入 ' + target)
+            break
+          case 'merge':
+            startMerge(this, p, t, version, base)
+            break
+          case 'close':
+            if (t.proposal) throw Error('请先处理待确认的建议')
+            cleanup(p, t)
+            delete t.undo
+            t.refs = []
+            t.ref = ''
+            activity(t, t.branch ? '已清理目录并保留分支' : '结束只读任务')
+            break
+          case 'deliver':
+          case 'mark':
+          case 'check':
+          case 'commit': {
+            const d = this.detail(t)
+            if (d.warning || !version || version !== d.version || !d.changes.length)
+              throw Error(d.warning || '改动已变化，请刷新后再试')
+            if (a === 'mark') {
+              if (!d.changes.some((f) => f.key === v && f.kind !== '?'))
+                throw Error('无法确认当前文件')
+              t.seen = t.seen.includes(v) ? t.seen.filter((x) => x !== v) : [...t.seen, v]
+            } else {
+              guard(t)
+              if (t.proposal || d.changes.some((f) => f.kind === '?'))
+                throw Error('存在未处理建议或无法审阅的文件')
+              if (a === 'check') {
+                checkWhitespace(t, d.changes, this.root)
+                t.verified = d.version
+                activity(t, 'Git 空白检查通过')
+              } else {
+                if (a === 'deliver') checkWhitespace(t, d.changes, this.root)
+                else if (t.verified !== version) throw Error('请重新检查')
+                if (
+                  (d.testPlan || t.test) &&
+                  (t.test?.state !== '通过' || t.test.version !== d.version)
+                )
+                  throw Error('请先通过当前版本的项目测试')
+                commit(t, d.changes, a === 'deliver')
+                t.refs = []
+                t.ref = ''
+                delete t.undo
+                delete t.restored
+                delete t.integration
+                t.previous = undefined
+                activity(t, '已提交本地分支 ' + t.branch + ' · ' + t.commit?.slice(0, 8))
+              }
+            }
+            break
+          }
+          default:
+            throw Error('不支持的操作')
+        }
+      }
+    }
+    const result = this.snapshot()
+    this.save()
+    return result
+  }
+}

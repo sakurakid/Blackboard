@@ -1,0 +1,102 @@
+.prose .output-link {
+  display: inline;
+  font: inherit;
+  line-height: inherit;
+  color: var(--blue);
+  padding: 0;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 42%, transparent);
+  text-underline-offset: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  border-radius: 4px;
+  user-select: text;
+}
+.prose .output-link :is(code, strong) {
+  color: inherit;
+}
+.prose .output-link code {
+  background: #78aefa18;
+}
+.prose .output-link:hover:not(:disabled) {
+  color: #c8e1ff;
+  text-decoration-color: currentColor;
+}
+dialog.output-preview[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: min(840px, 94vw);
+  background: #19191b;
+}
+.output-preview header {
+  flex: none;
+  padding: 8px 10px 8px 18px;
+  gap: 4px;
+  font-size: 13px;
+}
+.output-preview header small {
+  margin-right: 8px;
+}
+dialog.output-preview[open]:has(> img) {
+  width: fit-content;
+  min-width: min(340px, 94vw);
+  max-width: min(1080px, 94vw);
+}
+.output-preview img {
+  align-self: center;
+  object-fit: contain;
+  margin: 16px;
+  max-width: calc(100% - 32px);
+  min-height: 0;
+  max-height: calc(90vh - 90px);
+}
+.output-preview > .prose {
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 22px 26px 30px;
+  color: #dedee1;
+  line-height: 1.75;
+}
+.output-preview > .prose h1 {
+  font-size: 1.38em;
+}
+.output-preview > .prose h2 {
+  font-size: 1.17em;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.output-preview > pre {
+  margin: 0;
+  padding: 16px 20px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #e0e0e3;
+  white-space: pre-wrap;
+  overflow: auto;
+  tab-size: 2;
+}
+.output-preview mark {
+  color: inherit;
+  background: #efbe5d40;
+}
+.output-error {
+  padding: 9px 15px;
+  color: #efbe78;
+  background: #312b24;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+body > .output-error {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 28px;
+  max-width: min(540px, 85vw);
+  border-radius: 10px;
+  border: 1px solid #725939;
+  box-shadow: 0 5px 20px #0006;
+  pointer-events: none;
+  z-index: 200;
+}

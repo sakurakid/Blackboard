@@ -1,0 +1,104 @@
+.reading .retry-actions {
+  margin: -14px 0 12px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.retry-actions .retry-step,
+.retry-actions .change-agent {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.retry-actions svg.lucide {
+  width: 14px;
+}
+.retry-actions .retry-step {
+  background: #303034;
+  color: var(--text);
+}
+.retry-menu {
+  width: 268px;
+  padding: 6px;
+}
+.retry-menu section + section {
+  border-top: 1px solid var(--line);
+}
+.retry-menu section .row {
+  color: var(--dim);
+  padding: 8px;
+  font-size: 12px;
+}
+.retry-menu button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+}
+.retry-menu > small {
+  display: block;
+  border-top: 1px solid var(--line);
+  padding: 9px 8px 4px;
+}
+.board-panel {
+  overflow-wrap: anywhere;
+  padding: 12px 16px;
+}
+.board-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: -12px -16px 14px;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line);
+  background: #1c1c1d;
+  gap: 2px;
+}
+.board-bar button {
+  padding: 5px 9px;
+  font-size: 12px;
+}
+.board-panel > pre {
+  white-space: pre-wrap;
+  margin: 0;
+  font: inherit;
+  line-height: 1.75;
+}
+.board-panel > .prose {
+  font-size: 13px;
+  line-height: 1.75;
+  margin-top: 15px;
+  color: #d7d7dd;
+}
+.rename-task {
+  padding: 7px;
+  gap: 2px;
+  width: 305px;
+}
+.rename-task button {
+  padding: 7px;
+}
+button.fix-tests {
+  color: var(--blue);
+  gap: 5px;
+}
+.result button.fix-tests {
+  font-size: 12px;
+  padding: 5px 7px;
+}
+button.fix-tests svg.lucide {
+  width: 14px;
+}
+
+.borrow-test {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #212831;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #c2cbd7;
+}
+.borrow-test button {
+  flex: none;
+  font-size: 13px;
+}

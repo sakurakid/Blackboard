@@ -1,0 +1,311 @@
+export const providers = ['codex', 'google', 'claude'] as const
+export type Provider = (typeof providers)[number]
+export const names = { codex: 'Codex', google: 'Google', claude: 'Claude' }
+export type Model = {
+  id: string
+  label: string
+  efforts?: string[]
+  defaultEffort?: string
+  fast?: boolean
+}
+export const levels: Record<string, string> = {
+  none: '关闭',
+  minimal: '最低',
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '超高',
+  max: '最大',
+  ultra: '极高',
+  persistent: '持续',
+}
+export const family = (m: Model) =>
+  m.id.startsWith('gemini-') ? m.id.replace(/-(xhigh|high|medium|low)$/, '') : m.id
+export const displayModel = (m: Model) =>
+  family(m) !== m.id ? m.label.replace(/ \((XHigh|High|Medium|Low)\)$/i, '') : m.label
+export function tuning(t: Task, models: Model[]) {
+  const m = models.find((x) => x.id === t.modelId)
+  const variants =
+    m && t.provider === 'google'
+      ? models.filter((x) => family(x) === family(m) && family(x) !== x.id)
+      : []
+  const efforts = variants.length
+    ? variants.map((x) => x.id.split('-').at(-1)!).reverse()
+    : m?.efforts || []
+  return {
+    efforts,
+    variants,
+    effort: variants.length ? m!.id.split('-').at(-1) : t.effort || m?.defaultEffort,
+    fast: !!m?.fast,
+  }
+}
+export const defaultModel = { id: '', label: '默认模型' }
+export const aliases = ['Opus', 'Sonnet', 'Haiku'].map((label) => ({
+  id: label.toLowerCase(),
+  label,
+}))
+// Only historical run records carry the original per-message label.
+export type Mode = '讨论' | '修改' | '审阅'
+export type Project = {
+  id: string
+  name: string
+  path: string
+  empty?: boolean
+  git: boolean
+  base: string
+  refs: string[]
+}
+export type AccountInfo = {
+  cached?: boolean
+  signedOut?: boolean
+  identity?: string
+  plan?: string
+  relay?: boolean
+  note: string
+  updated: number
+  windows: Profile['windows']
+}
+export type Profile = {
+  native?: boolean
+  info?: AccountInfo
+  name: string
+  windows: { label: string; remaining: number; reset: string }[]
+  updated?: number
+  manual?: boolean
+}
+export type Tool = {
+  catalog?: Model[]
+  paths: string[]
+  path: string
+  version: string
+  account: string
+  profiles: Profile[]
+}
+export type Change = {
+  omitted?: true
+  path: string
+  kind: 'A' | 'M' | 'D' | '?'
+  diff: string
+  plus: number
+  minus: number
+  key: string
+}
+export type Attachment = { src: string; name: string }
+export type Step = {
+  readonly?: boolean
+  files?: string[]
+  consult?: Provider[]
+  advice?: true
+  id?: string
+  provider: Provider
+  instruction: string
+  after?: string[]
+}
+export type Recovery = { from: string; files: string[] }
+export type Dispatch = {
+  relays?: [string, Recovery][]
+  id: string
+  index: number
+  steps: Step[]
+  message: string
+  planner?: {
+    id?: string
+    provider: Provider
+    model: string
+    startedAt: number
+    finishedAt: number
+  }
+}
+export type Run = {
+  conflicts?: string[]
+  textConflict?: boolean
+  mergedFiles?: string[]
+  recovery?: Recovery
+  native?: boolean
+  actions?: string[]
+  isolated?: boolean
+  retryContext?: string
+  planning?: boolean
+  solo?: boolean
+  preview?: string
+  attachments?: Attachment[]
+  dispatch?: Dispatch
+  finishedAt?: number
+  files?: string[]
+
+  id: string
+  provider: Provider
+  account: string
+  accountLabel?: string
+  model: string
+  modelId?: string
+  effort?: string
+  fast?: boolean
+  mode: Mode
+  prompt: string
+  context: string
+  images?: { src: string; name: string }[]
+  answer: string
+  time: string
+  startedAt?: number
+  state: '执行中' | '已完成' | '已中断' | '失败'
+  error?: string
+}
+export type RunView = {
+  title: string
+  runs: Run[]
+  changes: Record<string, { path: string; diff: string }[]>
+}
+export type Edit = { create?: boolean; path: string; content: string; before: string; diff: string }
+export type Proposal = Edit & { more?: Edit[] }
+export const edits = (proposal?: Proposal): Edit[] =>
+  proposal ? [proposal, ...(proposal.more || [])] : []
+export type TestResult = {
+  missingDependency?: string
+  localDependencies?: true
+  command: string
+  version: string
+  state: '测试中' | '通过' | '失败' | '已停止' | '已过期'
+  output: string
+  duration?: number
+  exitCode?: number | null
+}
+export type Integration = {
+  before?: string
+  source: string
+  target: string
+  state: '准备中' | '处理冲突' | '测试中' | '已合并' | '失败' | '已停止'
+  files?: string[]
+  commit?: string
+  message?: string
+  provider?: Provider
+  test?: string
+}
+export function merging(t: Task) {
+  return !!t.integration && ['准备中', '处理冲突', '测试中'].includes(t.integration.state)
+}
+export type Task = {
+  integration?: Integration
+  summary?: { status: string; provider: Provider; runs: number }
+  undo?: { id: string; group: string; files: string[] }
+  restored?: { group: string; files: string[] }
+  unread?: string
+  archived?: boolean
+  untitled?: boolean
+  id: string
+  pid: string
+  title: string
+  dir: string
+  base: string
+  branch: string
+  head: string
+  draft: string
+  attachments?: Attachment[]
+  single?: boolean
+  preferences?: Partial<Record<Provider, Pick<Task, 'modelId' | 'model' | 'effort' | 'fast'>>>
+  provider: Provider
+  model: string
+  modelId?: string
+  effort?: string
+  fast?: boolean
+  board: string
+  runs: Run[]
+  seen: string[]
+  events: string[]
+  changeCount?: number
+  original: string[]
+  closed: boolean
+  verified?: string
+  previous?: { head: string; commit: string }
+  commitRunId?: string
+  commit?: string
+  proposal?: Proposal
+  test?: TestResult
+  refs?: string[]
+  includeDiff?: boolean
+  includeOutput?: boolean
+  ref: string
+}
+export const references = (t: Task) => t.refs ?? (t.ref ? [t.ref] : [])
+export type State = {
+  projects: Project[]
+  tasks: Task[]
+  tools: Record<Provider, Tool>
+  current: string
+  profilesRoot: string
+}
+export type Detail = {
+  canBorrow?: boolean
+  rules?: string[]
+  contextKey?: string
+  proposalKey?: string
+  page?: string
+  testPlan?: { command: string; script?: string }
+  diffCount?: number
+  diffNote?: string
+  committed?: Change[]
+  integrated?: Change[]
+  changes: Change[]
+  log: string
+  context: string
+  version: string
+  warning: string
+  dirty: boolean
+}
+export type Snapshot = State & { detail?: Detail; refreshing?: boolean }
+export type OutputResult =
+  | { kind: 'opened' | 'revealed' }
+  | { kind: 'text' | 'image'; name: string; content: string; relative?: string }
+export type Command = {
+  step?: string
+  intent?: 'open' | 'reveal'
+  action: string
+  id?: string
+  value?: string
+  provider?: Provider
+  model?: string
+  base?: string
+  branch?: string
+  checkout?: string
+  version?: string
+}
+declare global {
+  interface Window {
+    desk: {
+      output: (id: string, value: string, intent?: 'open' | 'reveal') => Promise<OutputResult>
+      openRun: (id: string) => Promise<void>
+      inspect: () => Promise<RunView>
+      image: (key: string) => Promise<string>
+      invoke: (c: Command) => Promise<Snapshot | null>
+      onResultClick: (fn: (id: string) => void) => () => void
+      subscribe: (fn: (lost?: boolean) => void) => () => void
+    }
+  }
+}
+export const date = () => new Date().toLocaleString('zh-CN', { hour12: false })
+export function lastError(t: Task) {
+  const end = t.runs.at(-1)
+  const latest = end?.dispatch
+    ? t.runs.filter((r) => r.dispatch?.id === end.dispatch!.id)
+    : end
+      ? [end]
+      : []
+  return latest.find((r) => r.state === '失败') || latest.find((r) => r.state === '已中断')
+}
+export function status(t: Task) {
+  if (t.summary) return t.summary.status
+  if (merging(t)) return '执行中'
+  if (t.commit && t.integration?.source === t.commit && t.integration.state === '失败')
+    return '待核对'
+  const r = lastError(t) || t.runs.at(-1)
+  if (t.runs.some((r) => r.state === '执行中')) return '执行中'
+  if (t.proposal) return '待写入'
+  if (t.test?.state === '测试中') return '测试中'
+  if (!t.commit && t.test?.state === '失败') return '测试失败'
+  if (r && r.state !== '已完成') return r.state
+  if (t.commit && t.integration?.source === t.commit && t.integration.state === '已合并')
+    return '已合并'
+  if (t.commit) return '已提交'
+  if (t.changeCount) return t.test?.state === '通过' ? '测试通过' : '有改动'
+  return r ? '已回复' : '待开始'
+}
