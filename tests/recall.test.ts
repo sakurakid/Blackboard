@@ -279,3 +279,118 @@ test('原图丢失或在取回前后被替换时不派发，删掉改动的图�
   assert.equal(t.draft, note)
   assert.equal(calls().length, 2)
 })
+
+test('任务里连续两次失败，旧轮次不能覆盖新稿，已看见回填后修改保留原图', async (ctx) => {
+  const { t, e, act, send, release, done, calls } = scenario(ctx, { codex: [fail, fail] })
+  const id = t.id
+  act('attach', image)
+  const src = t.attachments![0].src
+  send(ask)
+  const a = e.snapshot().inputTurn
+  assert(a)
+  release('finish')
+  await done()
+  assert.equal(t.draft, ask)
+  assert.equal(t.attachments?.[0].src, src)
+  act('draft', '补充说明')
+  assert.equal(t.attachments?.[0].src, src)
+  assert.throws(
+    () => e.handle({ action: 'draft', id, value: '旧输入', inputTurn: a }),
+    /已变化/,
+  )
+  assert.throws(() => e.handle({ ...sendReady(e, t), inputTurn: a }), /已变化/)
+  assert.equal(t.draft, '补充说明')
+  assert.equal(calls().length, 1)
+  send('再解读这张图')
+  const b = e.snapshot().inputTurn
+  assert(b && a !== b)
+  await done()
+  assert.throws(() => e.handle({ action: 'attach', id, value: image, inputTurn: a }), /已变化/)
+  assert.equal(t.attachments?.length, 1)
+  assert.equal(t.attachments?.[0].src, src)
+  e.handle({ action: 'draft', id, value: note, inputTurn: b })
+  assert.equal(t.draft, note)
+  assert.equal(t.attachments?.length, 0)
+  e.handle({ action: 'attach', id, value: image, inputTurn: b })
+  const current = t.attachments![0].src
+  assert.notEqual(current, src)
+  e.handle({ action: 'draft', id, value: note + ' 新', inputTurn: b })
+  assert.equal(t.attachments?.[0].src, current)
+  e.handle(swap(t))
+  assert.equal(t.attachments?.[0].src, src)
+  assert.equal(t.heldDraft?.attachments?.[0].src, current)
+  assert.equal(calls().length, 2)
+})
+
+test('执行中开始粘贴，失败回填后才编码完，只加入新图；无效图片不破坏原稿', async (ctx) => {
+  const { t, e, act, send, release, done } = scenario(ctx, { codex: [fail] })
+  for (let i = 0; i < 4; i++) act('attach', image)
+  const original = t.attachments!.slice()
+  send(ask)
+  const inputTurn = e.snapshot().inputTurn
+  assert(inputTurn)
+  release('finish')
+  await done()
+  const attach = (value: string) => e.handle({ action: 'attach', id: t.id, value, inputTurn })
+  assert.throws(() => attach('不是图片'), /图片/)
+  assert.equal(t.draft, ask)
+  assert.deepEqual(t.attachments, original)
+  attach(image)
+  assert.equal(t.draft, '')
+  assert.equal(t.attachments?.length, 1)
+  assert(!original.some((x) => x.src === t.attachments?.[0].src))
+  assert.deepEqual(t.runs.at(-1)?.attachments, original)
+})
+
+test('指定多位回答时失败，延迟到达的输入不会继承旧列表，原任务仍可接续', async (ctx) => {
+  const { e, t, act, send, done, release, calls } = scenario(ctx, {
+    codex: [fail],
+    claude: [{ answer: '独立意见' }],
+  })
+  act('access', 'read')
+  e.handle({ action: 'direct', id: t.id, value: 'compare', recipients: ['codex', 'claude'] })
+  const recipients = t.direct
+  send('比较几种可行的时间安排')
+  const inputTurn = e.snapshot().inputTurn
+  assert(inputTurn)
+  release('finish')
+  await done()
+  assert.deepEqual(t.direct, recipients)
+  e.handle({ action: 'draft', id: t.id, value: note, inputTurn })
+  assert(!t.direct)
+  assert.equal(t.draft, note)
+  assert.equal(calls().length, 2)
+  assert(t.runs.some((r) => r.dispatch && r.state === '失败'))
+})
+
+test('暂存草稿只剩文件时，取回后再次失败不能替新文件填入旧问题', async (ctx) => {
+  const { e, t, act, send, done, release, stdin, root } = scenario(ctx, {
+    codex: [fail, { ...fail, gate: 'again' }],
+  })
+  act('ref', '')
+  send('先讨论我上次的问题')
+  release('finish')
+  await done()
+  assert.equal(t.draft, '先讨论我上次的问题')
+  act('draft', '')
+  act('ref', 'rotation.ts')
+  e.handle(swap(t))
+  assert.equal(t.heldDraft?.ref, 'rotation.ts')
+  assert.equal(t.ref, '')
+  e.handle(sendReady(e, t))
+  const restart = path.join(root, 'restart')
+  fs.mkdirSync(restart)
+  fs.copyFileSync(e.file, path.join(restart, 'state.json'))
+  fs.cpSync(path.join(root, 'tasks'), path.join(restart, 'tasks'), { recursive: true })
+  const replay = new Engine(restart).db.tasks[0]
+  assert.equal(replay.runs.at(-1)?.state, '已中断')
+  assert.equal(replay.draft, '')
+  assert.equal(replay.ref, 'rotation.ts')
+  release('again')
+  await done()
+  assert.equal(t.runs.at(-1)?.state, '失败')
+  assert.doesNotMatch(stdin('codex-1'), /引用文件 rotation\.ts/)
+  assert.equal(t.ref, 'rotation.ts')
+  assert.equal(t.draft, '')
+  assert(unanswered(t))
+})

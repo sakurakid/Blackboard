@@ -250,6 +250,16 @@ function changesTask(action: string) {
 function draftSwitch(action: string) {
   return action === 'recall' || action === 'returnDraft'
 }
+// Edits are local immediately, even before the worker says whether Send
+// started. Coalesce text and let a paste encode while awaiting that answer.
+function pendingSubmission(id: string) {
+  let resolve!: (turn?: number) => void
+  const turn = new Promise<number | undefined>((done) => {
+    resolve = done
+  })
+  return { id, turn, resolve, text: undefined as string | undefined }
+}
+
 function App() {
   const returnRequest = useRef<Command | null>(null)
   const commitVersion = useRef('')
@@ -292,6 +302,8 @@ function App() {
   const session = useRef({ generation: 0, offline: false })
   const generation = session.current.generation
   const editRevision = useRef(0)
+  const incomingPaste = useRef<string | undefined>(undefined)
+  const sending = useRef<ReturnType<typeof pendingSubmission> | undefined>(undefined)
   const [firstPicker, setFirstPicker] = useState('')
   const act: Act = async (c) => {
     // The refresh queue is stable for the lifetime of the window. Only its
@@ -300,6 +312,13 @@ function App() {
     if (session.current.offline || (issued !== generation && c.action !== 'get')) return
     const lock = !['get', 'syncAccounts', 'fetch', 'probe'].includes(c.action)
     if (lock && pending.current) return
+    const sent = ['send', 'review', 'retry'].includes(c.action)
+    const submit = sent && c.id ? pendingSubmission(c.id) : undefined
+    let acceptedTurn: number | undefined
+    if (submit) {
+      c = { ...c, inputTurn: (db?.inputTurn ?? 0) + 1 }
+      sending.current = submit
+    }
     if (c.action === 'fetch' || c.action === 'probe') setError('')
     const current = updates.capture(currentId.current)
     const before = editRevision.current
@@ -344,6 +363,19 @@ function App() {
         return
       }
       const chosen = selectedTask(snapshot)
+      if (submit && chosen?.id === submit.id) acceptedTurn = snapshot.inputTurn
+      // Never briefly display or submit a failed turn's restored attachments
+      // while an input captured in the running editor is still arriving.
+      if (
+        !lock &&
+        chosen &&
+        chosen.id === currentId.current &&
+        (editRevision.current !== before || incomingPaste.current === chosen.id) &&
+        lastError(chosen)
+      ) {
+        if (incomingPaste.current !== chosen.id) updates.request()
+        return
+      }
       if (draftSwitch(c.action) && chosen?.id === from) {
         setUnsent('')
         setDraft(chosen.draft)
@@ -359,7 +391,9 @@ function App() {
         // any keystrokes entered while the worker was validating the source.
         setDraft(chosen?.draft || '')
       }
-      if (lock) setError('')
+      // Keep the reason an attempted send was rejected while its paste finishes.
+      if (lock && !(c.action === 'attach' && incomingPaste.current && !c.inputTurn))
+        setError('')
       acceptedRuns.current = savedRuns(snapshot)
       setView(workspaceView(snapshot))
       if (currentId.current !== snapshot.current) {
@@ -369,13 +403,12 @@ function App() {
       }
       if (c.action === 'get' && snapshot.firstChoice && !editRevision.current)
         setDraft(snapshot.startDraft || '')
-      const sent = ['send', 'review', 'retry'].includes(c.action)
       if (currentId.current !== snapshot.current || sent || c.action === 'sample') {
         setUnsent('')
         currentId.current = snapshot.current
         if (sent) setFilter((current) => (current === '待查看' ? current : '全部'))
         else if (['quick', 'talk', 'new', 'sample'].includes(c.action)) setFilter('全部')
-        setDraft((old) => (sent && old !== draft ? old : chosen?.draft || ''))
+        if (!sent || editRevision.current === before) setDraft(chosen?.draft || '')
         if (!sent) chooseFile(noteBook.lastFile(snapshot.current))
         setSourceView(false)
 
@@ -407,6 +440,18 @@ function App() {
         updates.request()
       setError((e as Error).message.replace(/^.*?Error: /, '').slice(0, 540))
     } finally {
+      if (submit) {
+        if (sending.current === submit) {
+          sending.current = undefined
+          if (
+            submit.text !== undefined &&
+            issued === session.current.generation &&
+            currentId.current === submit.id
+          )
+            persistDraft(submit.id, submit.text, acceptedTurn)
+        }
+        submit.resolve(acceptedTurn)
+      }
       if (lock && issued === session.current.generation) {
         // A successful switch replaces the textarea (keyed by task). Only
         // unlock this one on failure or when reusing the same empty task.
@@ -613,6 +658,18 @@ function App() {
   const compare = () => setRecipients('compare', options?.compare)
   const pictures = useImages(offline ? undefined : t?.id, act, setError, running, {
     discussion: discussing || !!db?.firstChoice,
+    startPaste() {
+      const inputTurn = sending.current?.turn ?? (executing ? db?.inputTurn : undefined)
+      if (!inputTurn || !t) return
+      incomingPaste.current = t.id
+      return {
+        inputTurn,
+        finish() {
+          incomingPaste.current = undefined
+          updates.request()
+        },
+      }
+    },
     begin: !offline && db?.firstChoice ? beginDiscussion : undefined,
     assign:
       !direct && !quote && options?.pairs.length
@@ -1035,6 +1092,13 @@ function App() {
       input.current?.focus()
     }
   }
+  function persistDraft(id: string | undefined, value: string, inputTurn?: number) {
+    void window.desk
+      .invoke({ action: id ? 'draft' : 'startDraft', id, value, inputTurn })
+      .catch((e) => {
+        if (generation === session.current.generation) setError(e.message)
+      })
+  }
   function updateDraft(value: string) {
     if (
       session.current.offline ||
@@ -1045,11 +1109,9 @@ function App() {
     editRevision.current++
     if (unsent) setUnsent('')
     setDraft(value)
-    void window.desk
-      .invoke({ action: t ? 'draft' : 'startDraft', id: t?.id, value })
-      .catch((e) => {
-        if (generation === session.current.generation) setError(e.message)
-      })
+    const submit = sending.current
+    if (submit && submit.id === t?.id) submit.text = value
+    else persistDraft(t?.id, value, executing ? db?.inputTurn : undefined)
     return true
   }
   async function pin(id: string) {

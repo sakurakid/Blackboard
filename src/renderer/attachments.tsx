@@ -58,6 +58,8 @@ export function useImages(
   shortcuts?: {
     discussion?: boolean
     begin?: () => Promise<string | undefined>
+    startPaste?: () =>
+      { inputTurn: number | Promise<number | undefined>; finish: () => void } | undefined
     assign?: () => void
     compare?: Provider[]
     choose: () => void
@@ -66,6 +68,7 @@ export function useImages(
   const file = useRef<HTMLInputElement>(null)
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const [uploading, upload] = useState(false)
+  const encoding = useRef(false)
   const [dragging, drag] = useState(false)
   const close = () => setAnchor(null)
   useEffect(() => {
@@ -75,7 +78,7 @@ export function useImages(
 
   async function add(files: File[]) {
     if ((!id && !shortcuts?.begin) || !files.length) return
-    if (uploading) return error('正在处理图片，请稍后重试')
+    if (encoding.current) return error('正在处理图片，请稍后重试')
     if (files.some((f) => !f.type.startsWith('image/')))
       return error(
         shortcuts?.discussion
@@ -83,18 +86,31 @@ export function useImages(
           : '拖入和粘贴仅支持图片，项目文件请点 + 选择「引用文本文件」',
       )
     if (files.length > 4) return error('每次最多附 4 张图片')
+    encoding.current = true
     upload(true)
+    const paste = shortcuts?.startPaste?.()
     try {
       let target = id
       for (const f of files) {
         const value = await encode(f)
         target ??= await shortcuts?.begin?.()
-        if (!target || !(await act({ action: 'attach', id: target, value }))) break
+        if (
+          !target ||
+          !(await act({
+            action: 'attach',
+            id: target,
+            value,
+            inputTurn: await paste?.inputTurn,
+          }))
+        )
+          break
       }
     } catch (e) {
       error(e instanceof Error ? e.message : '图片读取失败')
     } finally {
+      encoding.current = false
       upload(false)
+      paste?.finish()
     }
   }
   const handlers: React.HTMLAttributes<HTMLDivElement> = {

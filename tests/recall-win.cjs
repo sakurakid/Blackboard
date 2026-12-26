@@ -18,12 +18,21 @@ if(process.argv.includes('--version')){console.log('fixture');process.exit()}
 const fs=require('fs')
 const body=fs.readFileSync(0,'utf8')
 if(!process.argv.includes('read-only'))process.exit(2)
-if(body.includes('两天一夜')){
+if(body.includes('补充检查一下这两张图')){
+ if(process.argv.filter(x=>x==='--image').length!==2)process.exit(5)
+ console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'已核对两张图'}}))
+ console.log(JSON.stringify({type:'turn.completed'}))
+}else if(body.includes('请核对会议场地')){
+ fs.writeFileSync(__dirname+'/meeting.json',JSON.stringify({image:process.argv.includes('--image'),body}),{flag:'wx'})
+ console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'已核对会议场地'}}))
+ console.log(JSON.stringify({type:'turn.completed'}))
+}else if(body.includes('两天一夜')){
+ const key=body.includes('延迟输入')?'text':body.includes('延迟图片')?'paste':body.includes('延迟确认')?'ack':''
  if(!process.argv.includes('--image'))process.exit(3)
- fs.writeFileSync(__dirname+'/sent.txt',body,{flag:'wx'})
+ fs.writeFileSync(__dirname+'/sent'+key+'.txt',body,{flag:'wx'})
  const until=Date.now()+8000
  const wait=setInterval(()=>{
-   if(Date.now()<until&&!fs.existsSync(__dirname+'/go'))return
+   if(Date.now()<until&&!fs.existsSync(__dirname+'/go'+key))return
    clearInterval(wait)
    console.error('连接中断，请检查网络后重试。')
    process.exitCode=1
@@ -73,51 +82,57 @@ console.log(JSON.stringify({type:'result',result:'周六八点四十分出发，
     await p.locator('.start-choice').first().waitFor()
     assert.equal((await snap()).tools.codex.path, bin)
     assert.equal((await snap()).tools.claude.path, claude)
-    await p.keyboard.press('Control+n')
-    await p.locator('.compose textarea:focus').waitFor()
-    await box.fill('周末想出去走走，怎么安排比较轻松？')
-    await box.press('Enter')
-    const para = p.locator('.stream .answer .prose p').last()
-    await para.waitFor()
-    await para.evaluate((el) => {
-      const range = document.createRange()
-      range.setStart(el.firstChild, 0)
-      range.setEnd(el.firstChild, 10)
-      document.activeElement.blur()
-      const s = getSelection()
-      s.removeAllRanges()
-      s.addRange(range)
-    })
-    await p.locator('button.quote-selected').click()
-    await p.locator('.box .opinion').waitFor()
     const question = '两天一夜，结合图里的车次做个安排。'
-    await box.fill(question)
-    await box.evaluate((el) => {
-      const c = document.createElement('canvas')
-      c.width = 220
-      c.height = 80
-      const ctx = c.getContext('2d')
-      ctx.fillStyle = '#232b44'
-      ctx.fillRect(0, 0, 220, 80)
-      ctx.fillStyle = '#bfcaff'
-      ctx.font = '16px "Microsoft YaHei"'
-      ctx.fillText('上海    →    杭州', 20, 30)
-      ctx.fillText('08:40          09:36', 20, 60)
-      const data = new DataTransfer()
-      data.items.add(
-        new File(
-          [Uint8Array.from(atob(c.toDataURL().split(',')[1]), (x) => x.charCodeAt(0))],
-          '车次.png',
-          { type: 'image/png' },
-        ),
-      )
-      el.dispatchEvent(
-        new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
-      )
-    })
-    await p.locator('.attachments img').first().waitFor()
-    await box.press('Enter')
-    await p.locator('.send.stopping').waitFor()
+    const begin = async (label = '', hold = false) => {
+      await p.keyboard.press('Control+n')
+      await p.locator('.compose textarea:focus').waitFor()
+      await box.fill('周末想出去走走，怎么安排比较轻松？')
+      await box.press('Enter')
+      const para = p.locator('.stream .answer .prose p').last()
+      await para.waitFor()
+      await para.evaluate((el) => {
+        const range = document.createRange()
+        range.setStart(el.firstChild, 0)
+        range.setEnd(el.firstChild, 10)
+        document.activeElement.blur()
+        const s = getSelection()
+        s.removeAllRanges()
+        s.addRange(range)
+      })
+      await p.locator('button.quote-selected').click()
+      await p.locator('.box .opinion').waitFor()
+      await box.fill(question + label)
+      await paste()
+      await p.locator('.attachments img').first().waitFor()
+      await box.press('Enter')
+      if (!hold) await p.locator('.send.stopping').waitFor()
+    }
+    const paste = () =>
+      box.evaluate((el) => {
+        const c = document.createElement('canvas')
+        c.width = 220
+        c.height = 80
+        const ctx = c.getContext('2d')
+        ctx.fillStyle = '#232b44'
+        ctx.fillRect(0, 0, 220, 80)
+        ctx.fillStyle = '#bfcaff'
+        ctx.font = '16px "Microsoft YaHei"'
+        ctx.fillText('上海    →    杭州', 20, 30)
+        ctx.fillText('08:40          09:36', 20, 60)
+        const data = new DataTransfer()
+        data.items.add(
+          new File(
+            [Uint8Array.from(atob(c.toDataURL().split(',')[1]), (x) => x.charCodeAt(0))],
+            '车次.png',
+            { type: 'image/png' },
+          ),
+        )
+        el.dispatchEvent(
+          new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+        )
+      })
+    await require('./recall-race.cjs')({ app, p, dir, begin, paste, box, snap })
+    await begin()
     const draft =
       '另外，帮我准备下周的会议提纲。' +
       (dpi === '--175' ? '包括整理开发测试建议和团队工作安排。'.repeat(32) : '')

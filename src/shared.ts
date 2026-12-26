@@ -349,6 +349,7 @@ export type Snapshot = Omit<State, 'tasks'> & {
   tasks: TaskListItem[]
   firstChoice?: Pick<Task, 'provider' | 'model' | 'modelId'> & { key: string }
   quoteKey?: string
+  inputTurn?: number
   recallKey?: string
   reviewKey?: string
   detail?: Detail
@@ -389,6 +390,7 @@ export type OfflineText = {
   text: string
 }
 export type Command = {
+  inputTurn?: number
   discardChanges?: boolean
   source?: AnswerSource
   knownRuns?: string

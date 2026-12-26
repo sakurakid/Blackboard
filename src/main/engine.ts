@@ -9,7 +9,7 @@ import {
   synthesisPrompt,
 } from '../direct'
 import { partnerProblem } from '../partner'
-import { draftKey, lockedRead, sameQuestion, unanswered } from '../recall'
+import { canRestoreQuestion, draftKey, lockedRead, sameQuestion, unanswered } from '../recall'
 import { checkDirect, imageKey, prepareTurn } from './turn'
 import { firstTitle, turnScope } from '../turn-options'
 import { pathKey } from '../reviewers'
@@ -27,7 +27,8 @@ import {
   restoreQuestion,
   ruleFiles,
 } from './task-context'
-import { attach, storeImages } from './images'
+import { storeImages } from './images'
+import { DraftTurns } from './draft-turns'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -91,6 +92,7 @@ import {
 import { Accounts, ensureNative } from './accounts'
 import { probe, probeAsync, redact } from './providers'
 const schema = z.object({
+  inputTurn: z.number().int().positive().optional(),
   discardChanges: z.boolean().optional(),
   action: z.string(),
   id: z.string().uuid().optional(),
@@ -138,6 +140,7 @@ export class Engine {
     )
     return new Engine(root, notify, native, found, { history, saved })
   }
+  readonly draftTurns = new DraftTurns()
   private draftTimer?: NodeJS.Timeout
   private drafted?: Task
   private pending = new PendingSaves()
@@ -222,9 +225,7 @@ export class Engine {
         r.state = '已中断'
         r.error = '上次异常退出，核对现场后再试'
         if (
-          !t.draft &&
-          !t.quote &&
-          !t.attachments?.length &&
+          canRestoreQuestion(t, r) &&
           !(r.dispatch?.direct?.kind === 'pair' && r.dispatch.index === 1)
         ) {
           t.draft = r.dispatch?.message || r.prompt
@@ -750,6 +751,7 @@ export class Engine {
       ),
       detail,
     }
+    if (t) snapshot.inputTurn = this.draftTurns.current(t)
     if (t && !live && detail && !detail.warning && !detail.customLog)
       snapshot.runRevision = this.history.savedRuns(t)
     if (t && !live && detail) {
@@ -1062,17 +1064,20 @@ export class Engine {
     t: Task,
     expected?: string,
     {
+      inputTurn,
       retry,
       route,
       reviewKey,
       quoteKey,
     }: {
+      inputTurn?: number
       retry?: string
       route?: { provider: Provider; step: string }
       reviewKey?: string
       quoteKey?: string
     } = {},
   ) {
+    const turn = this.draftTurns.next(t, inputTurn)
     const target: LogTarget = { file: path.join(this.board(t), 'thread-log.md') }
     const d = this.detail(t, undefined, target)
     if (d.warning) throw Error(d.warning)
@@ -1198,6 +1203,8 @@ export class Engine {
     }
     // Execute outside the rollback block. Sending must never be reported as
     // unattempted once even one CLI might have observed the request.
+    this.draftTurns.begin(t, turn)
+    if (result.current === t.id) result.inputTurn = turn
     if (direct?.kind === 'partner') this.partnerApprovals.delete(direct)
     for (const { launch } of wave) launch()
     return result
@@ -1367,6 +1374,7 @@ export class Engine {
   handle(input: unknown, desktop = false, discovered?: Tool): Snapshot | string {
     const {
       action: a,
+      inputTurn,
       discardChanges,
       recipients,
       directKey: expectedDirect,
@@ -1586,8 +1594,7 @@ export class Engine {
             break
           }
           case 'attach':
-            if ((t.attachments?.length || 0) >= 4) throw Error('每次最多附 4 张图片')
-            t.attachments = [...(t.attachments ?? []), attach(this.root, v)]
+            this.draftTurns.edit(t, inputTurn, { root: this.root, value: v })
             break
           case 'detach': {
             const prior = { ...draftFields(t), heldDraft: t.heldDraft }
@@ -1784,11 +1791,14 @@ export class Engine {
             }
             return this.saveDraftChange(t, prior)
           }
-          case 'draft':
+          case 'draft': {
+            const replaced = this.draftTurns.edit(t, inputTurn)
             if (t.direct?.kind === 'synthesis' && !t.direct.customSynthesis && v !== t.draft)
               t.direct = { ...t.direct, customSynthesis: true }
             t.draft = v
+            if (replaced) this.notify()
             return this.queueDraft(desktop, t)
+          }
           case 'ref':
             setRefs(t, v ? [v] : [])
             break
@@ -1877,13 +1887,14 @@ export class Engine {
             if (!v || t.runs.at(-1)?.dispatch?.id !== v) throw Error('记录已变化，无法继续')
             if (!!provider !== !!step) throw Error('请选择要改派的步骤和模型')
             return this.send(t, version, {
+              inputTurn,
               retry: v,
               route: provider && step ? { provider, step } : undefined,
             })
           case 'review':
             if (t.id !== db.current || !expectedDirect || t.direct || v !== t.draft)
               throw Error('任务、草稿或接收者已变化，请核对后重新发送审查')
-            return this.send(t, version, { reviewKey: expectedDirect })
+            return this.send(t, version, { inputTurn, reviewKey: expectedDirect })
           case 'send':
             if (
               firstKey !== undefined &&
@@ -1910,7 +1921,7 @@ export class Engine {
             )
               throw Error('接收模型已变化，请核对后重新发送')
             if ((desktop || v) && v !== t.draft) throw Error('草稿有变化，请重新发送')
-            return this.send(t, version, { quoteKey: expectedDirect })
+            return this.send(t, version, { inputTurn, quoteKey: expectedDirect })
           case 'discard':
             if (!t.proposal) throw Error('没有待处理建议')
             t.proposal = undefined

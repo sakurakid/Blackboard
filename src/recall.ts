@@ -7,6 +7,19 @@ export function unanswered(t: Task) {
   if (r.state === '失败' || r.state === '已中断') return r
 }
 
+// A draft can consist of just newly selected files. Never add an old
+// question to that selection on failure, stop or startup recovery.
+export function canRestoreQuestion(t: Task, run: Run) {
+  const files = run.questionRefs
+  return (
+    !t.draft &&
+    !t.quote &&
+    !t.attachments?.length &&
+    !t.direct &&
+    (!files || references(t).every((file) => files.includes(file)))
+  )
+}
+
 // Reuse only still-selected paths. A newly chosen document belongs to the
 // other draft and a path removed since the request must stay removed.
 export function retainedRefs(draft: Draft, run: Run) {

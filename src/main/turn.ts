@@ -1,3 +1,4 @@
+import { canRestoreQuestion } from '../recall'
 import { returnDraft } from './task-context'
 import { sender } from '../partner'
 import {
@@ -280,7 +281,8 @@ export function prepareTurn(
     }
   }
   const root = create(leader, message, base)
-  if (!direct && !retry && references(t).length) root.questionRefs = references(t).slice()
+  if (!direct && !retry && (t.heldDraft || references(t).length))
+    root.questionRefs = references(t).slice()
   if (quote) root.quote = { ...quote, stale: detail.quoteStatus === 'stale' || undefined }
   root.planning = !single
   root.solo = single
@@ -813,19 +815,14 @@ export function prepareTurn(
     if (ready.length && launchSaved()) return
     if (!active.size) {
       engine.stops.delete(t.id)
-      if (
-        !retry &&
-        !checking &&
-        (failed || stopped) &&
-        !t.draft &&
-        !t.attachments?.length &&
-        !t.quote
-      ) {
+      if (!retry && !checking && (failed || stopped) && canRestoreQuestion(t, root)) {
+        const previousSingle = t.single
         if (direct && !direct.reviewerKey) t.direct = direct
         t.draft = direct?.defaultReview ? '' : message
         t.attachments = attachments.slice()
         if (quote) t.quote = quote
         else t.single = single
+        engine.draftTurns.restored(t, previousSingle)
       }
       for (const p of used) choices.get(p)?.afterUse?.()
       used.clear()
