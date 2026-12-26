@@ -33,9 +33,12 @@ npm run smoke:win
 - `npm run win` 先执行 TypeScript 检查，再编译主进程、工作进程、预加载脚本和界面，最后生成 `dist/windows/Blackboard.exe` 和所需资源。重新打包前关闭应用，保留 `dist/windows` 内的构建清单。
 - `npm run smoke:win` 直接启动刚打包的应用，使用隔离数据和本地测试脚本。失败时可在 PowerShell 里设置 `$env:DESK_APP = (Resolve-Path 'dist/windows/Blackboard.exe').Path`，再用 `node tests/workflow-smoke.cjs` 等命令单独重跑。
 
-### 0.4.0 的 Windows x64 验证
+- `npm run zip:win` 只从已构建的 Windows 目录按清单归档，核对文件、解压后的逐文件摘要和 ZIP 摘要。在独立临时目录启动解压后的应用，检查离线模拟讨论、退出保存、重启和重复启动。需要 Windows PowerShell 和 .NET Framework。通过后输出到 `dist`，不覆盖同名产物。程序未经代码签名。
+- 可用 `npm run zip:win -- --upgrade-from .local-data/win-prior` 验证原位置升级。只指定由自己构建且信任的旧版本，脚本会复制并实际运行旧程序。使用前确认该目录确为要验证的版本。
 
-本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试开启本机回环后共 181 项，180 项通过，0 项失败。Codex CLI 0.179.0 在临时用户目录连接本地模拟服务，完成讨论、只读评审和开发三种请求。未安装 Claude，跳过其真实 CLI 回环，另用模拟 CLI 验证协作。Windows 子进程测试核对了中文工作目录、断流和停止后的孙进程退出。
+### 0.4.1 的 Windows x64 验证
+
+本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试开启本机回环后共 183 项，182 项通过，0 项失败。Codex CLI 0.179.0 在临时用户目录连接本地模拟服务，完成讨论、只读评审和开发三种请求。未安装 Claude，跳过其真实 CLI 回环，另用模拟 CLI 验证协作。Windows 子进程测试核对了中文工作目录、断流和停止后的孙进程退出。
 
 | 打包版测试 | 实际核对内容 |
 | --- | --- |
@@ -48,6 +51,8 @@ npm run smoke:win
 | [输出预览](../tests/outputs-smoke.cjs) | 文本、图片和网页链接，拦截系统打开动作并核对目标 |
 | [多模型协作](../tests/collaboration-smoke.cjs) | 并行失败、改派、只读审阅、带日志修复、记到黑板 |
 | [本地依赖](../tests/dependencies-smoke.cjs) | 工作树临时使用本地 npm 依赖、清理临时副本和退出保存 |
+
+另在带中文和空格的临时路径验证 0.4.0 → 0.4.1 覆盖升级，核对旧版对话、草稿、单实例及全新解压启动。ZIP 内共 88 个文件。校验同一份 0.4.0 构建目录时，独立 Node 进程的峰值工作集由 335.3 MiB 降至 44.3 MiB。使用 `process.resourceUsage().maxRSS`，分块读取前后各一次，该数值仅反映构建校验。
 
 九组打包版测试均通过。它们不验证真实模型的登录、额度、回答质量或线上权限。macOS 需在对应平台运行 `npm run mac` 验证。
 

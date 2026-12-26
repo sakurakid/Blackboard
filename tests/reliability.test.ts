@@ -338,3 +338,46 @@ test('未改动的 Windows 构建允许轮换，含用户文件或变更的目�
   fs.writeFileSync(path.join(resources, 'notes.txt'), 'extra data')
   assert(!managed(root, false))
 })
+
+test('便携版发行清单拒绝构建前混入的杂文件、凭据及个人内容', (ctx) => {
+  const { allowed, inventory } = require('../scripts/portable.cjs')
+  for (const name of [
+    '.env',
+    '.local-data/desktop/state.json',
+    'resources/app/.git/config',
+    'resources/app/out/main/token.txt',
+    'locales/../test.pak',
+    'resources/app/out/renderer/assets/user.js',
+    'resources/app/out/renderer/assets/index-x.js.map',
+    'resources/notes.md',
+  ])
+    assert(!allowed(name), name)
+  assert(allowed('resources/app/out/renderer/assets/index-M_0-1.js'))
+  assert(allowed('locales/zh-CN.pak'))
+  const root = temp(ctx)
+  fs.mkdirSync(path.join(root, 'resources/app'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'resources/app/blackboard-build'), 'local')
+  fs.writeFileSync(path.join(root, 'private.txt'), 'local-only')
+  fs.writeFileSync(path.join(root, '.build-inventory'), fingerprint(root))
+  assert(managed(root, false))
+  assert.throws(() => inventory(root), /未列入发行清单/)
+  fs.mkdirSync(path.join(root, '.local-data'))
+  assert.throws(() => inventory(root), /个人数据/)
+})
+
+test('分块校验与旧版构建指纹一致，覆盖非整块文件及末尾变化', (ctx) => {
+  const { createHash } = require('node:crypto')
+  const { fileDigest } = require('../scripts/cleanup.cjs')
+  const root = temp(ctx)
+  const binary = Buffer.alloc(1024 * 1024 + 31, 0x4a)
+  const name = 'Blackboard.exe'
+  const exe = path.join(root, name)
+  fs.writeFileSync(exe, binary)
+  const old = createHash('sha256').update(binary).digest()
+  assert.deepEqual(fileDigest(exe), old)
+  const previous = createHash('sha256').update(JSON.stringify(name)).update(old).digest('hex')
+  assert.equal(fingerprint(root), previous)
+  binary[binary.length - 1] = 0x21
+  fs.writeFileSync(exe, binary)
+  assert.notEqual(fingerprint(root), previous)
+})

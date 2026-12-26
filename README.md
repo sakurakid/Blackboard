@@ -6,7 +6,9 @@ Blackboard 是一款本地桌面开发工作台。你可以在同一段对话中
 
 ## 快速开始
 
-准备 Node.js 24、npm 和 Git。在 PowerShell 或终端执行以下命令。
+拿到 Windows x64 便携 ZIP 后，请解压整个 Blackboard 文件夹到可写目录，双击 `Blackboard.exe`。升级前先退出并备份，程序文件覆盖到原目录，保留 `.local-data` 和原项目路径。请勿把使用过的目录打包分享。
+
+从源码启动时，准备 Node.js 24、npm 和 Git。在 PowerShell 或终端执行以下命令。
 
 ```sh
 git clone https://github.com/sakurakid/Blackboard.git
@@ -26,7 +28,7 @@ npm run dev
 | Windows x64 | `npm run win` | `dist/windows/Blackboard.exe` |
 | macOS Apple Silicon | `npm run mac` | `dist/Blackboard.app` |
 
-Windows 版需保留整个 `dist/windows` 目录。关闭应用后再重新打包。执行 `npm run smoke:win` 可在独立测试目录中验证刚打包的程序。
+Windows 版需保留整个 `dist/windows` 目录。关闭应用后再重新打包。执行 `npm run smoke:win` 可在独立测试目录中验证刚打包的程序。验证后执行 `npm run zip:win` 可生成 ZIP 便携包和 SHA256 校验文件，同名文件不会被覆盖。
 
 ![Windows 上的本地示例，右栏显示任务分支与代码差异](docs/previews/windows/desk.png)
 

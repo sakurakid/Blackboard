@@ -5,10 +5,26 @@ function directory(folder) {
   const s = fs.lstatSync(folder, { throwIfNoEntry: false })
   return !!s?.isDirectory() && !s.isSymbolicLink() && fs.realpathSync(folder) === folder
 }
+// Reuse a bounded buffer even for the Electron executable. Keep the old
+// per-file digest so existing builds and backups can still be verified.
+function fileDigest(file, buffer = Buffer.allocUnsafe(256 * 1024)) {
+  const sum = require('node:crypto').createHash('sha256')
+  const fd = fs.openSync(file, 'r')
+  try {
+    let used
+    while ((used = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0)
+      sum.update(buffer.subarray(0, used))
+    return sum.digest()
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
 // Refuse to rotate an unpacked Windows distribution if anything was added or modified.
 function fingerprint(folder) {
   const crypto = require('node:crypto')
   const hash = crypto.createHash('sha256')
+  const buffer = Buffer.allocUnsafe(256 * 1024)
   function walk(dir) {
     for (const entry of fs
       .readdirSync(dir, { withFileTypes: true })
@@ -18,7 +34,7 @@ function fingerprint(folder) {
       hash.update(JSON.stringify(path.relative(folder, file)))
       if (entry.isDirectory()) walk(file)
       else if (entry.isFile())
-        hash.update(crypto.createHash('sha256').update(fs.readFileSync(file)).digest())
+        hash.update(fileDigest(file, buffer))
       else throw Error('构建目录含链接或未知文件')
     }
   }
@@ -96,7 +112,7 @@ function clean(root, apply) {
   if (apply) for (const dir of list) fs.rmSync(dir, { recursive: true })
   return list
 }
-module.exports = { managed, oldBuilds, clean, fingerprint }
+module.exports = { managed, oldBuilds, clean, fingerprint, fileDigest }
 if (require.main === module) {
   const apply = process.argv.includes('--apply')
   const list = clean(path.resolve(__dirname, '../.local-data'), apply)
