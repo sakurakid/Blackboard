@@ -127,11 +127,13 @@ async function verifyProbe(app, p, dir, shot) {
     await p.locator('.login-note').getByText('配置方法').click()
     await p.locator('#prefs-claude:focus[aria-selected=true]').waitFor()
     await shot('settings-failed')
+    const restore = await require('./model-picker-win.cjs').verifyUnavailable(p, shot)
     await panel.getByText('恢复自动探测').click()
     await p.locator('#prefs-claude').getByText('已检测').waitFor()
     await panel.getByText('登录命令').waitFor()
     assert((await panel.locator('.setting-cli > .setting-path').textContent()).startsWith(dir))
     assert.equal(await p.locator('.login-note').count(), 0)
+    await restore()
     console.log('Custom executable, failed version, direct help and automatic discovery OK')
   } finally {
     await app.evaluate(() => {

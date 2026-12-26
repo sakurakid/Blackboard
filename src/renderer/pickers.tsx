@@ -29,7 +29,8 @@ import {
 import codex from './codex.svg'
 import claude from './claude.svg'
 import agy from './antigravity.svg'
-import { active } from './provider-settings'
+import { active, providerStatus } from './provider-settings'
+import { activeChoice, modelChoices, moveChoice, namedProvider } from './model-choices'
 import './model-picker.css'
 export type Act = (c: Command) => Promise<Snapshot | undefined>
 export { providers }
@@ -188,16 +189,13 @@ export function Floating({
       if (!panel.contains(e.target as Node) && !anchor.contains(e.target as Node)) close()
     }
     const key = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return
       if (e.key === 'Escape') {
         e.preventDefault()
         close()
         anchor.focus()
       }
-      if (
-        e.isComposing ||
-        (e.target instanceof HTMLElement && e.target.matches('input,textarea,select'))
-      )
-        return
+      if (e.target instanceof HTMLElement && e.target.matches('input,textarea,select')) return
       const items = [...panel.querySelectorAll<HTMLElement>('button:not(:disabled)')].filter(
         (x) => x.offsetWidth,
       )
@@ -282,17 +280,39 @@ export function Picker({
   kind: string
   close: () => void
   context: string
-  settings: () => void
+  settings: (provider?: Provider) => void
 }) {
   const t = db.tasks.find((t) => t.id === db.current)
   const [p, setP] = useState<Provider>(t?.provider || 'codex')
   const [page, setPage] = useState(kind)
-  const [q, search] = useState(''),
-    [alias, name] = useState('')
+  const [filter, search] = useState('')
+  const [alias, name] = useState('')
+  const [cursor, point] = useState<string>()
+  const q = filter.trim()
   const list = useRef<HTMLDivElement>(null)
   const returnTo = useRef<string>('')
+  const catalog = (k: Provider) => {
+    const items = db.tools[k].catalog || []
+    if (k !== 'google' || q) return items
+    const groups = new Map<string, (typeof items)[number]>()
+    for (const m of items)
+      if (!groups.has(family(m)) || t?.modelId === m.id) groups.set(family(m), m)
+    return [...groups.values()]
+  }
+
+  const rows = page === 'model' ? modelChoices(db, p, q, catalog(p)) : []
+  const target = activeChoice(rows, cursor, q)
+  const activeId = target ? 'model-choice-' + rows.indexOf(target) : undefined
   useLayoutEffect(() => {
-    if (q || page !== 'model') return
+    if (page !== 'model') return
+    const panel = list.current
+    if (!panel) return
+    if (activeId) {
+      panel.querySelector<HTMLElement>('#' + activeId)?.scrollIntoView({ block: 'nearest' })
+    } else if (q) panel.scrollTop = 0
+  }, [page, activeId, q, target?.key])
+  useLayoutEffect(() => {
+    if (q || page !== 'model' || cursor) return
     const row = list.current?.querySelector<HTMLElement>('.selected-model')
     if (row && t?.modelId) row.scrollIntoView({ block: 'nearest' })
     if (returnTo.current) {
@@ -377,7 +397,7 @@ export function Picker({
               ? '自动更新 · ' + new Date(current(db, 'google').updated!).toLocaleTimeString('zh-CN')
               : '底栏显示各窗口最低剩余值'}
           </small>
-          <button onClick={settings}>额度设置</button>
+          <button onClick={() => settings()}>额度设置</button>
         </div>
       </div>
     )
@@ -431,14 +451,16 @@ export function Picker({
   if (!t) return null
   const config = tuning(t, db.tools[t.provider].catalog || [])
   const count = db.detail?.diffCount || 0
-  const catalog = (k: Provider) => {
-    const items = db.tools[k].catalog || []
-    if (k !== 'google' || q) return items
-    const groups = new Map<string, (typeof items)[number]>()
-    for (const m of items)
-      if (!groups.has(family(m)) || t.modelId === m.id) groups.set(family(m), m)
-    return [...groups.values()]
-  }
+  const inspected = !q
+    ? p
+    : !rows.length
+      ? namedProvider(q)
+      : (target?.provider ??
+        (rows.every((item) => item.disabled) ? rows[0].provider : undefined))
+  const blocked =
+    inspected && (!db.tools[inspected].version || current(db, inspected).info?.signedOut)
+      ? inspected
+      : undefined
   const choosing = page === 'effort' || page === 'speed'
   const speed = page === 'speed'
   const selected = speed ? (t.fast ? 'fast' : 'standard') : config.effort
@@ -451,7 +473,12 @@ export function Picker({
       <div
         className="models model-picker"
         onKeyDown={(e) => {
-          if (choosing && e.key === 'Escape' && !e.nativeEvent.isComposing) {
+          if (
+            choosing &&
+            e.key === 'Escape' &&
+            !e.nativeEvent.isComposing &&
+            e.keyCode !== 229
+          ) {
             e.preventDefault()
             e.stopPropagation()
             back()
@@ -462,15 +489,39 @@ export function Picker({
           <Search />
           <input
             autoFocus
+            aria-label="搜索模型"
             placeholder="搜索模型…"
-            value={q}
+            value={filter}
+            role={q ? 'combobox' : 'searchbox'}
+            aria-expanded={q ? true : undefined}
+            aria-autocomplete="list"
+            aria-controls="model-options"
+            aria-activedescendant={activeId}
             onChange={(e) => {
               setPage('model')
+              point(undefined)
               search(e.target.value)
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && q.trim() && !e.nativeEvent.isComposing)
-                document.querySelector<HTMLButtonElement>('.model-row:not(:disabled)')?.click()
+              if (
+                e.nativeEvent.isComposing ||
+                e.keyCode === 229 ||
+                e.ctrlKey ||
+                e.metaKey ||
+                e.altKey ||
+                e.shiftKey ||
+                choosing
+              )
+                return
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault()
+                const next = moveChoice(rows, target, e.key === 'ArrowDown' ? 1 : -1)
+                if (next) point(next.key)
+              }
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                if (target && !e.repeat) void select(target.model.label, target.provider)
+              }
             }}
           />
           <button
@@ -490,6 +541,7 @@ export function Picker({
                   key={k}
                   onClick={() => {
                     setPage('model')
+                    point(undefined)
                     setP(k)
                   }}
                 >
@@ -516,7 +568,14 @@ export function Picker({
               </div>
             </div>
           )}
-          <div className="model-options grow" ref={list} key={q ? 'search' : choosing ? page : p}>
+          <div
+            className="model-options grow"
+            ref={list}
+            key={q ? 'search' : choosing ? page : p}
+            id="model-options"
+            role={q ? 'listbox' : 'group'}
+            aria-label={q ? '搜索结果' : '可选型号'}
+          >
             {choosing ? (
               <div className="tuning-page">
                 <button className="tuning-back" onClick={back} aria-label="返回型号列表">
@@ -556,75 +615,109 @@ export function Picker({
               </div>
             ) : (
               <>
-                {(q ? providers : [p]).flatMap((k) =>
-                  catalog(k)
-                    .filter((m) => m.id || !db.refreshing || db.tools[k].catalog!.length > 1)
-                    .filter(({ id, label }) =>
-                      [names[k], k === 'google' ? 'Gemini Antigravity 谷歌 反重力' : '', label, id]
-                        .join(' ')
-                        .toLowerCase()
-                        .includes(q.toLowerCase().trim()),
-                    )
-                    .map(({ label: m, id }, index) => {
-                      const chosen = t.model === m && t.provider === k
-                      const row = (
-                        <button
-                          key={k + m}
-                          title={id || '沿用 CLI 配置'}
-                          disabled={!db.tools[k].version}
-                          className={'model-row ' + (chosen ? 'active' : '')}
-                          onClick={() => {
-                            void select(m, k)
-                          }}
-                        >
-                          {q && <Logo p={k} />}
-                          <span className="grow ellipsis">
-                            {q ? m : displayModel({ id, label: m })}
-                          </span>
-                          {!q && !chosen && index === 0 && id && (
-                            <small className="recommended">推荐</small>
+                {rows.map((choice, index) => {
+                  const {
+                    model: { label: m, id },
+                    provider: k,
+                    key,
+                    disabled,
+                  } = choice
+                  const chosen =
+                    t.provider === k &&
+                    (t.modelId === undefined ? t.model === m : t.modelId === id)
+                  const focused = choice === target
+                  const profile = current(db, k)
+                  const detail = q
+                    ? disabled
+                      ? providerStatus(db.tools[k], profile)
+                      : displayQuota(profile)
+                    : ''
+                  const row = (
+                    <button
+                      key={key}
+                      id={'model-choice-' + index}
+                      role={q ? 'option' : undefined}
+                      aria-selected={q ? focused : undefined}
+                      aria-current={chosen || undefined}
+                      data-target={focused || undefined}
+                      onPointerMove={(e) => {
+                        if (q && !disabled && !focused && (e.movementX || e.movementY))
+                          point(key)
+                      }}
+                      title={id || '沿用 CLI 配置'}
+                      disabled={disabled}
+                      className={'model-row ' + (chosen ? 'active' : '')}
+                      onClick={() => {
+                        void select(m, k)
+                      }}
+                    >
+                      {q && (
+                        <span aria-hidden="true" className="model-mark">
+                          <Logo p={k} />
+                        </span>
+                      )}
+                      <span className="grow ellipsis">
+                        {q ? m : displayModel({ id, label: m })}
+                        {!q && !id && rows.length === 1 && !disabled && (
+                          <small className="model-origin">沿用 {names[k]} CLI 配置</small>
+                        )}
+                      </span>
+                      {!q && !chosen && index === 0 && id && (
+                        <small className="recommended">推荐</small>
+                      )}
+                      {q && (
+                        <small>
+                          {names[k]}
+                          {detail && !['—', '…'].includes(detail) ? ' · ' + detail : ''}
+                        </small>
+                      )}
+                      {chosen && <Check />}
+                    </button>
+                  )
+                  if (!chosen || q) return row
+                  return (
+                    <div key={key} className="selected-model">
+                      {row}
+                      {(!!config.efforts.length || config.fast) && (
+                        <div className="model-tuning row">
+                          {!!config.efforts.length && (
+                            <button
+                              data-setting="effort"
+                              title="思考强度"
+                              onClick={() => {
+                                point(undefined)
+                                setPage('effort')
+                              }}
+                            >
+                              <ChartNoAxesColumnIncreasing />
+                              强度 <b>{levels[config.effort || ''] || '自动'}</b>
+                              <ChevronDown />
+                            </button>
                           )}
-                          {q && <small>{displayQuota(current(db, k))}</small>}
-                          {chosen && <Check />}
-                        </button>
-                      )
-                      if (!chosen || q) return row
-                      return (
-                        <div key={k + m} className="selected-model">
-                          {row}
-                          {(!!config.efforts.length || config.fast) && (
-                            <div className="model-tuning row">
-                              {!!config.efforts.length && (
-                                <button
-                                  data-setting="effort"
-                                  title="思考强度"
-                                  onClick={() => setPage('effort')}
-                                >
-                                  <ChartNoAxesColumnIncreasing />
-                                  强度 <b>{levels[config.effort || ''] || '自动'}</b>
-                                  <ChevronDown />
-                                </button>
-                              )}
-                              {config.fast && (
-                                <button
-                                  data-setting="speed"
-                                  title="速度"
-                                  onClick={() => setPage('speed')}
-                                >
-                                  <Gauge />
-                                  速度 <b>{t.fast ? '快速' : '标准'}</b>
-                                  <ChevronDown />
-                                </button>
-                              )}
-                            </div>
+                          {config.fast && (
+                            <button
+                              data-setting="speed"
+                              title="速度"
+                              onClick={() => {
+                                point(undefined)
+                                setPage('speed')
+                              }}
+                            >
+                              <Gauge />
+                              速度 <b>{t.fast ? '快速' : '标准'}</b>
+                              <ChevronDown />
+                            </button>
                           )}
                         </div>
-                      )
-                    }),
-                )}
-                <span className="no-models muted">
+                      )}
+                    </div>
+                  )
+                })}
+                <span className="no-models muted" role="status">
                   {q
-                    ? '没有匹配的模型'
+                    ? blocked
+                      ? '当前工具暂时无法提供型号'
+                      : '没有匹配的模型'
                     : !db.tools[p].version
                       ? '未检测到 CLI，请检查设置'
                       : db.refreshing
@@ -635,7 +728,27 @@ export function Picker({
             )}
           </div>
         </div>
-        {!q && (
+        {q ? (
+          <div className="row model-footer match-footer">
+            {blocked ? (
+              <>
+                <span className="grow">
+                  {names[blocked]} · {providerStatus(db.tools[blocked], current(db, blocked))}
+                </span>
+                <button onClick={() => settings(blocked)}>
+                  {!db.tools[blocked].version ? '检查设置' : '登录说明'}
+                </button>
+              </>
+            ) : (
+              <>
+                <small className="grow" role="status">
+                  {rows.length ? rows.length + ' 个匹配' : '可搜索厂商、名称或型号 ID'}
+                </small>
+                {target && <small>↑ ↓ 选择　Enter 确认</small>}
+              </>
+            )}
+          </div>
+        ) : (
           <div className="row model-footer">
             {p === 'google' ? (
               <span className="row" title={accountName(a)}>
@@ -649,9 +762,19 @@ export function Picker({
                 <ChevronDown />
               </button>
             )}
-            {!a.info?.signedOut && quota(a) !== '—' && <Bar pct={quota(a)} />}
-            {!a.info?.relay && <span className="grow ellipsis">{source(a)}</span>}
-            {!db.tools[p].version && <small>未检测到 CLI</small>}
+            {blocked ? (
+              <>
+                <small className="grow">{providerStatus(db.tools[p], a)}</small>
+                <button className="blue" onClick={() => settings(p)}>
+                  {!db.tools[p].version ? '检查设置' : '登录说明'}
+                </button>
+              </>
+            ) : (
+              <>
+                {quota(a) !== '—' && <Bar pct={quota(a)} />}
+                {!a.info?.relay && <span className="grow ellipsis">{source(a)}</span>}
+              </>
+            )}
           </div>
         )}
       </div>

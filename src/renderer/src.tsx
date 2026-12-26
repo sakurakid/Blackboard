@@ -211,6 +211,7 @@ function App() {
   const [db, setDB] = useState<Snapshot>(),
     [error, setError] = useState(''),
     [modal, show] = useState(''),
+    [settingsTool, setSettingsTool] = useState<Provider>(),
     [pop, setPop] = useState<{ el: HTMLElement; kind: string }>(),
     [pid, setPid] = useState(''),
     [q, setQ] = useState(''),
@@ -613,6 +614,7 @@ function App() {
 
   const close = () => {
     show('')
+    setSettingsTool(undefined)
     setError('')
   }
   // A delayed selection must not dismiss the next menu.
@@ -2288,8 +2290,9 @@ function App() {
               context={d?.context || ''}
               kind={pop.kind}
               close={hide}
-              settings={() => {
+              settings={(provider) => {
                 hide()
+                setSettingsTool(provider)
                 show('prefs')
               }}
             />
@@ -2330,7 +2333,7 @@ function App() {
               }}
             />
           ) : modal === 'prefs' ? (
-            <Preferences initial={t?.provider} db={db} act={act} />
+            <Preferences initial={settingsTool ?? t?.provider} db={db} act={act} />
           ) : (
             t &&
             d && (

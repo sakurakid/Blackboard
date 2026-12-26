@@ -197,6 +197,7 @@ async function run() {
       }),
     )
     await p.keyboard.press('Escape')
+    await require('./model-picker-win.cjs').verifySearch(p, shot, state)
     await resize(1380, 880)
     await check('draft', ...emptyChecks)
     const place = () => box.evaluate((el) => el.getBoundingClientRect().top)
