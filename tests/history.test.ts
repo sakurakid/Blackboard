@@ -50,6 +50,7 @@ test('旧索引保留逐字备份，按任务懒读，草稿和切换不触碰�
   const { e, t, root, index, revision, legacy } = setup(ctx)
   t.runs.push(entry({ state: '失败', error: '上次失败' }))
   t.unread = 'test'
+  t.draft = '不应传输的后台草稿'
   t.archived = true
   e.sync(t)
   const other = e.newTask(t.pid, '另一项', '', '')
@@ -82,6 +83,9 @@ test('旧索引保留逐字备份，按任务懒读，草稿和切换不触碰�
   assert(!JSON.stringify(snapshot).includes('private material'))
   assert.deepEqual(sidebar.runs, [])
   assert.equal(sidebar.unread, t.unread)
+  assert.equal(sidebar.summary?.hasDraft, true)
+  assert(!JSON.stringify(sidebar).includes('不应传输的后台草稿'))
+  assert(lazy(older))
   assert(sidebar.archived)
   assert.equal(status(sidebar), '失败')
   assert.equal(sidebar.summary?.provider, 'claude')

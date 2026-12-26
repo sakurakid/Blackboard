@@ -141,6 +141,7 @@ export class History {
 
   summaryView(t: Task): Task {
     const summary = this.summary(t)
+    if (t.draft.trim()) summary.hasDraft = true
     // Keep the on-disk status for crash recovery if the file is restored.
     if (this.unreadable.has(t)) summary.status = '待核对'
     return { ...metadata(t), runs: [], summary }

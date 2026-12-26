@@ -1,0 +1,149 @@
+// Two conversations, one background completion, one failure. All replies are local.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { _electron } = require('playwright-core')
+const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+
+;(async () => {
+  const base = path.resolve('.local-data/checks')
+  fs.mkdirSync(base, { recursive: true })
+  const dir = fs.mkdtempSync(path.join(base, 'reading-'))
+  const screenshots = path.resolve('.local-data/screens')
+  fs.mkdirSync(screenshots, { recursive: true })
+  const cli = writeCli(
+    dir,
+    'codex',
+    `#!/usr/bin/env node
+if(process.argv.includes('--version')){console.log('fixture');process.exit()}
+const fs=require('node:fs')
+const raw=fs.readFileSync(0,'utf8')
+if(raw.includes('失败标记')) {
+  console.log(JSON.stringify({type:'turn.failed',error:{message:'login required'}}))
+  process.exit()
+}
+const third=raw.includes('再补一条')
+const delayed=raw.includes('继续补充')
+const text=third?'第三条也到了。':delayed?'这是最后一条新回复。':Array.from({length:70},(_,i)=>(i+1)+'. 记录讨论结论和下一步，保留位置供后续阅读。').join('\\n')
+function answer(){
+  if(delayed&&!fs.existsSync(__dirname+(third?'/third':'/go')))return setTimeout(answer,80)
+  console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))
+  console.log(JSON.stringify({type:'turn.completed'}))
+}
+answer()`,
+  )
+  const env = desktopEnv(dir)
+  const app = await _electron.launch({
+    args: env.DESK_APP ? [] : ['.'],
+    executablePath: env.DESK_APP,
+    env,
+    timeout: 25000,
+  })
+  const p = await app.firstWindow()
+  p.setDefaultTimeout(12000)
+  const errors = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  const shot = async (name) =>
+    p.screenshot({ path: path.join(screenshots, name + '.png'), scale: 'css' })
+  try {
+    const box = p.locator('.compose textarea')
+    const stream = p.locator('.stream')
+    const project = p.locator('.project button.grow')
+    const chat = (text) => p.locator('.tree .task').filter({ hasText: text })
+    const jump = p.locator('.jump-latest')
+    const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
+    const send = async (text) => {
+      await box.fill(text)
+      await box.press('Enter')
+    }
+    await p.locator('.start-choice').first().click()
+    await box.waitFor()
+    assert.equal((await state()).tools.codex.path, cli)
+    await send('阅读长回复')
+    await p.locator('.prose li').last().waitFor()
+    await p.waitForFunction(() => {
+      const el = document.querySelector('.stream')
+      return (
+        el.scrollHeight > el.clientHeight * 2 &&
+        el.scrollHeight - el.scrollTop - el.clientHeight < 3
+      )
+    })
+    await p.getByTitle('发送', { exact: true }).waitFor()
+    await send('继续补充')
+    await chat('阅读长回复').locator('.task-indicator').filter({ hasText: '执行中' }).waitFor()
+    await stream.evaluate((el) => {
+      el.scrollTop = 190
+    })
+    await jump.waitFor()
+    const previous = await stream.evaluate((el) => el.scrollTop)
+    await box.fill('长回复的下一条草稿')
+    await p.getByTitle('新建讨论', { exact: true }).click()
+    await p.locator('.tab').getByText('新对话').waitFor()
+    await project.click()
+    await p.locator('.project-counts .working-label').waitFor()
+    fs.writeFileSync(path.join(dir, 'go'), 'ok')
+    await p.locator('.project-counts .unread-dot').waitFor()
+    assert.equal(await p.locator('.project-counts small').count(), 0)
+    await project.click()
+    await chat('阅读长回复').locator('.unread-dot').waitFor()
+    await send('失败标记')
+    await chat('失败标记').locator('.task-indicator.red').waitFor()
+    await p
+      .getByText(/登录已失效/)
+      .first()
+      .waitFor()
+    await project.click()
+    await p.locator('.project-counts .gold').waitFor()
+    assert.equal(await p.locator('.project-counts .gold').textContent(), '1')
+    await project.click()
+    await chat('阅读长回复').click()
+    await p.getByText('这是最后一条新回复。', { exact: true }).waitFor()
+    await p.getByText('有新结果 · 回到底部', { exact: true }).waitFor()
+    assert.equal(await box.inputValue(), '长回复的下一条草稿')
+    assert(Math.abs((await stream.evaluate((el) => el.scrollTop)) - previous) < 3)
+    const snapshot = await state()
+    assert(snapshot.tasks.find((t) => t.id === snapshot.current).unread)
+    await shot('unread')
+    await jump.click()
+    await p.waitForFunction(() => {
+      const el = document.querySelector('.stream')
+      return el.scrollHeight - el.scrollTop - el.clientHeight < 3
+    })
+    await chat('阅读长回复').locator('.unread-dot').waitFor({ state: 'detached' })
+    await chat('失败标记').click()
+    await chat('阅读长回复').locator('.task-indicator').filter({ hasText: '草稿' }).waitFor()
+    const background = (await state()).tasks.find((t) => t.title === '阅读长回复')
+    assert.equal(background.draft, '')
+    assert(background.summary.hasDraft && !background.runs.length)
+    await chat('阅读长回复').click()
+    await send('再补一条')
+    await chat('阅读长回复').locator('.task-indicator').filter({ hasText: '执行中' }).waitFor()
+    await stream.evaluate((el) => {
+      el.scrollTop = 240
+    })
+    await jump.waitFor()
+    fs.writeFileSync(path.join(dir, 'third'), 'ok')
+    await p.getByText('第三条也到了。', { exact: true }).waitFor()
+    await p.getByText('有新结果 · 回到底部', { exact: true }).waitFor()
+    assert(Math.abs((await stream.evaluate((el) => el.scrollTop)) - 240) < 3)
+    await jump.click()
+    await chat('阅读长回复').locator('.unread-dot').waitFor({ state: 'detached' })
+    await box.fill('   ')
+    await chat('失败标记').click()
+    await chat('阅读长回复').locator('.task-indicator').waitFor({ state: 'detached' })
+    assert.deepEqual(errors, [])
+    console.log(
+      'Long conversation, read position, background state, collapsed totals and draft indicator OK',
+    )
+  } catch (e) {
+    await shot('reading-failure').catch(() => {})
+    throw e
+  } finally {
+    fs.writeFileSync(path.join(dir, 'third'), 'ok')
+    fs.writeFileSync(path.join(dir, 'go'), 'ok')
+    await app.close()
+  }
+})().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})

@@ -189,7 +189,7 @@ export function merging(t: Task) {
 }
 export type Task = {
   integration?: Integration
-  summary?: { status: string; provider: Provider; runs: number }
+  summary?: { status: string; provider: Provider; runs: number; hasDraft?: boolean }
   undo?: { id: string; group: string; files: string[] }
   restored?: { group: string; files: string[] }
   unread?: string

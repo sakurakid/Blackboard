@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
+import { taskIndicator } from '../src/renderer/task-indicator'
 import { RefreshQueue } from '../src/renderer/refresh'
 import { mayHaveMath, optionalModule } from '../src/renderer/formatting'
 
@@ -75,4 +76,20 @@ test('并行回复共享一次可选模块加载，失败不会永久锁住重�
   assert.equal(chunk.current(), 'ready')
   assert.equal(await chunk.get(), 'ready')
   assert.equal(attempts, 2)
+})
+
+test('每个任务只显示一个优先状态，失败不会被未读或草稿遮住', () => {
+  for (const state of ['失败', '测试失败', '待核对', '待写入', '已中断']) {
+    const mark = taskIndicator(state, true, true)
+    assert.equal(mark.text, state)
+    assert(mark.blocked && !mark.running)
+  }
+  for (const state of ['执行中', '测试中']) {
+    const mark = taskIndicator(state, true, true)
+    assert.equal(mark.text, state)
+    assert(mark.running && !mark.blocked)
+  }
+  assert.equal(taskIndicator('已回复', true, true).text, '已回复')
+  assert.equal(taskIndicator('已回复', false, true).text, '草稿')
+  assert.equal(taskIndicator('已回复', false, false).text, '')
 })

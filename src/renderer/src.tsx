@@ -1,4 +1,6 @@
 import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } from './branches'
+import { taskIndicator } from './task-indicator'
+import { useReadingPosition } from './reading-position'
 import { RefreshQueue } from './refresh'
 import { Mark, Starters, Welcome } from './start'
 import { Diff } from './review'
@@ -20,6 +22,7 @@ import {
   UserRound,
   FlaskConical,
   ArrowUp,
+  ArrowDown,
   ArrowRight,
   BookOpen,
   Check,
@@ -387,6 +390,7 @@ function App() {
   const t = db?.tasks.find((x) => x.id === db.current),
     d = db?.detail,
     p = db?.projects.find((x) => x.id === t?.pid)
+  const { paused, atEnd, latest } = useReadingPosition(stream, t?.id)
   const discussing = !!p?.discussion
   const sideOpen = right && (!discussing || discussionPanel)
   const activeTab = discussing && tab === '改动' ? '黑板' : tab
@@ -395,11 +399,11 @@ function App() {
     return size < 1024 ? size + ' B' : (size / 1024).toFixed(size < 10240 ? 1 : 0) + ' KB'
   }, [d?.context])
   useEffect(() => {
-    if (!t?.unread || modal) return
+    if (!t?.unread || modal || paused) return
     const { id, unread } = t
     let reading = false
     const read = () => {
-      if (reading || !document.hasFocus() || document.hidden) return
+      if (reading || !atEnd.current || !document.hasFocus() || document.hidden) return
       reading = true
       void window.desk
         .invoke({ action: 'read', id, version: unread })
@@ -421,7 +425,7 @@ function App() {
     read()
     window.addEventListener('focus', read)
     return () => window.removeEventListener('focus', read)
-  }, [t?.id, t?.unread, modal])
+  }, [t?.id, t?.unread, modal, paused, atEnd])
   const recipient = t?.provider
   const signedOut = recipient && db && current(db, recipient).info?.signedOut
   const toolMissing = !!(t && db && !db.tools[t.provider].version)
@@ -641,8 +645,10 @@ function App() {
       toolMissing
     )
       return
-    follow.current = true
-    if (await action('send', draft, d.contextKey)) input.current?.focus()
+    if (await action('send', draft, d.contextKey)) {
+      latest()
+      input.current?.focus()
+    }
   }
   function updateDraft(value: string) {
     editRevision.current++
@@ -662,37 +668,6 @@ function App() {
     })
     return true
   }
-  // Keep the latest reply visible as images load or the composer grows.
-  // Scrolling up to read an older message suspends following the conversation.
-  const follow = useRef(true)
-  React.useLayoutEffect(() => {
-    const el = stream.current
-    if (!el) return
-    follow.current = true
-    let pinnedAt = -1
-    const pin = () => {
-      if (!follow.current) return
-      el.style.overflowAnchor = 'none'
-      el.scrollTop = el.scrollHeight
-      pinnedAt = el.scrollTop
-    }
-    const track = () => {
-      // A second reply can grow before the scroll event from pin() arrives.
-      // Only a change of position means the reader has scrolled away.
-      if (follow.current && el.scrollTop === pinnedAt) return
-      follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 32
-      el.style.overflowAnchor = follow.current ? 'none' : ''
-    }
-    pin()
-    const observer = new ResizeObserver(pin)
-    observer.observe(el)
-    if (el.firstElementChild) observer.observe(el.firstElementChild)
-    el.addEventListener('scroll', track)
-    return () => {
-      el.removeEventListener('scroll', track)
-      observer.disconnect()
-    }
-  }, [t?.id])
   React.useLayoutEffect(() => {
     const node = document.querySelector('.tree .task.active')
     if (!node) return
@@ -795,10 +770,16 @@ function App() {
         )}
       </div>
     )
-  const live = (item: Task) =>
-    ['执行中', '测试中', '待写入', '失败', '测试失败', '已中断', '待核对'].includes(label(item))
-  const inFlight = (item: Task) => ['执行中', '测试中'].includes(label(item))
-  const attention = (item: Task) => !inFlight(item) && (item.unread || live(item))
+  const states = new Map(
+    db.tasks.map((item) => [
+      item,
+      taskIndicator(label(item), !!item.unread, item !== t && !!item.summary?.hasDraft),
+    ]),
+  )
+  const blocked = (item: Task) => states.get(item)!.blocked
+  const inFlight = (item: Task) => states.get(item)!.running
+  const live = (item: Task) => inFlight(item) || blocked(item)
+  const attention = (item: Task) => !inFlight(item) && (item.unread || blocked(item))
   const visibleTasks = db.tasks.filter((item) => !item.archived)
   const archived = db.tasks.length - visibleTasks.length
   const pendingCount = visibleTasks.filter(attention).length
@@ -812,15 +793,34 @@ function App() {
           ? visibleTasks.filter(attention)
           : visibleTasks
   const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const groups = db.projects.map((project) => {
-    const hidden = collapsed.includes(project.id) && !q && filter === '全部' && !searching
-    const items = shown.filter((item) => {
-      if (item.pid !== project.id) return false
-      const haystack = [item.title, item.branch, project.name].join(' ').toLowerCase()
-      return terms.every((word) => haystack.includes(word))
-    })
-    return { project, hidden, items }
-  })
+  const projects = new Map(
+    db.projects.map((project) => [
+      project.id,
+      {
+        project,
+        hidden: collapsed.includes(project.id) && !q && filter === '全部' && !searching,
+        items: [] as Task[],
+        issues: 0,
+        active: 0,
+        unread: false,
+      },
+    ]),
+  )
+  for (const item of shown) {
+    const group = projects.get(item.pid)
+    if (!group) continue
+    if (terms.length) {
+      const haystack = [item.title, item.branch, group.project.name].join(' ').toLowerCase()
+      if (!terms.every((word) => haystack.includes(word))) continue
+    }
+    group.items.push(item)
+    if (group.hidden) {
+      if (blocked(item)) group.issues++
+      if (inFlight(item)) group.active++
+      group.unread ||= !!item.unread
+    }
+  }
+  const groups = [...projects.values()]
   const results = searching || q ? groups.flatMap(({ items }) => items) : []
   const selectedRow = Math.min(cursor, results.length - 1)
   const highlighted = searching ? results[selectedRow]?.id : undefined
@@ -1074,12 +1074,13 @@ function App() {
                 暂无{filter}任务 · 查看全部
               </button>
             )}
-            {groups.map(({ project, hidden, items }, i) => {
+            {groups.map(({ project, hidden, items, issues, active, unread }, i) => {
               if (!items.length && (project.discussion || q || filter !== '全部')) return null
               return (
                 <section key={project.id}>
                   <div className="row project">
                     <button
+                      aria-expanded={!hidden}
                       title={project.discussion ? '自由讨论' : project.path}
                       className="grow"
                       onClick={() =>
@@ -1099,6 +1100,23 @@ function App() {
                         </i>
                       )}
                       <b className="ellipsis">{project.name}</b>
+                      {hidden && (
+                        <span className="project-counts">
+                          {!!issues && (
+                            <small className="gold" title={issues + ' 个任务需要处理'}>
+                              <CircleAlert />
+                              {issues}
+                            </small>
+                          )}
+                          {!!active && (
+                            <small className="working-label" title={active + ' 个任务进行中'}>
+                              <Loader />
+                              {active}
+                            </small>
+                          )}
+                          {unread && <span className="unread-dot" aria-label="有新结果" />}
+                        </span>
+                      )}
                     </button>
                     <button
                       title={'在 ' + project.name + ' 中新建任务'}
@@ -1124,14 +1142,12 @@ function App() {
                       >
                         <span className="row">
                           <span className="grow ellipsis">{item.title}</span>
-                          {item.unread ? (
+                          {item.unread && (
                             <span
                               className="unread-dot"
                               title="有新结果"
                               aria-label="有新结果"
                             />
-                          ) : (
-                            marks(item)
                           )}
                         </span>
                         <small className="row">
@@ -1146,7 +1162,11 @@ function App() {
                           <span className="grow ellipsis">
                             {project.discussion ? '无项目' : item.branch || '当前目录'}
                           </span>
-                          {live(item) ? label(item) : null}
+                          {states.get(item)?.text && (
+                            <span className={'task-indicator ' + states.get(item)!.tone}>
+                              {states.get(item)!.text}
+                            </span>
+                          )}
                         </small>
                       </button>
                     ))}
@@ -1386,6 +1406,12 @@ function App() {
               </div>
             </div>
             <div className="compose">
+              {paused && (
+                <button className="jump-latest" onClick={latest}>
+                  <ArrowDown />
+                  {t.unread ? '有新结果 · 回到底部' : '回到底部'}
+                </button>
+              )}
               {toolMissing ? (
                 <div className="row login-note">
                   <span className="grow">未找到 {names[t.provider]} CLI</span>
