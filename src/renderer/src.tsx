@@ -1,6 +1,7 @@
 import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } from './branches'
 import { compareLabel, directKey, reviewPrompt } from '../direct'
 import { ThreadFind, type FindHandle } from './thread-find'
+import { projectHints, projectLabel, searchText } from './project-labels'
 import { taskIndicator } from './task-indicator'
 import { useReadingPosition } from './reading-position'
 import { RefreshQueue } from './refresh'
@@ -132,11 +133,13 @@ function Modal({
   )
 }
 function Create({
+  hints,
   initial,
   db,
   act,
   finish,
 }: {
+  hints: ReadonlyMap<string, string>
   initial: string
   db: Snapshot
   act: Act
@@ -154,7 +157,7 @@ function Create({
             .filter((p) => !p.discussion)
             .map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name}
+                {projectLabel(p, hints)}
               </option>
             ))}
         </select>
@@ -314,7 +317,7 @@ function App() {
     [pid, setPid] = useState(''),
     [q, setQ] = useState(''),
     [searching, setSearching] = useState(false),
-    [cursor, setCursor] = useState(0),
+    [cursor, setCursor] = useState<number>(),
     [discussionPanel, setDiscussionPanel] = useState(false),
     [filter, setFilter] = useState('全部'),
     [undoRequest, setUndoRequest] = useState<{ task: string; id: string; file?: string }>(),
@@ -431,6 +434,13 @@ function App() {
     d = db?.detail,
     p = db?.projects.find((x) => x.id === t?.pid)
   const { paused, atEnd, latest } = useReadingPosition(stream, t?.id)
+  const hints = React.useMemo(() => projectHints(db?.projects ?? []), [db?.projects])
+  const projectName = p && projectLabel(p, hints)
+  const projectCheck = p && hints.has(p.id) && (
+    <p className="project-check" title={p.path}>
+      项目 · {projectName}
+    </p>
+  )
   const discussing = !!p?.discussion
   const sideOpen = right && (!discussing || discussionPanel)
   const activeTab = discussing && tab === '改动' ? '黑板' : tab
@@ -756,7 +766,7 @@ function App() {
 
       setLeft(true)
       if (innerWidth < 1100) setRight(false)
-      setCursor(0)
+      setCursor(undefined)
       setFilter('全部')
       requestAnimationFrame(() => {
         search.current?.focus()
@@ -843,7 +853,7 @@ function App() {
         : filter === '待处理'
           ? visibleTasks.filter(attention)
           : visibleTasks
-  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const terms = searchText(q.trim()).split(/\s+/).filter(Boolean)
   const projects = new Map(
     db.projects.map((project) => [
       project.id,
@@ -857,12 +867,20 @@ function App() {
       },
     ]),
   )
+  const pathOnly = new Set<Task>()
   for (const item of shown) {
     const group = projects.get(item.pid)
     if (!group) continue
     if (terms.length) {
-      const haystack = [item.title, item.branch, group.project.name].join(' ').toLowerCase()
-      if (!terms.every((word) => haystack.includes(word))) continue
+      const { project } = group
+      const text = searchText([item.title, item.branch, project.name].join(' '))
+      const missing = terms.filter((word) => !text.includes(word))
+      if (missing.length) {
+        if (!hints.has(project.id)) continue
+        const path = searchText(project.path)
+        if (!missing.every((word) => path.includes(word))) continue
+        pathOnly.add(item)
+      }
     }
     group.items.push(item)
     if (group.hidden) {
@@ -873,7 +891,14 @@ function App() {
   }
   const groups = [...projects.values()]
   const results = searching || q ? groups.flatMap(({ items }) => items) : []
-  const selectedRow = Math.min(cursor, results.length - 1)
+  // Preserve the default Enter target when another project only matches by its path.
+  const first = pathOnly.size
+    ? Math.max(
+        0,
+        results.findIndex((item) => !pathOnly.has(item)),
+      )
+    : 0
+  const selectedRow = Math.min(cursor ?? first, results.length - 1)
   const highlighted = searching ? results[selectedRow]?.id : undefined
   const marks = (item: Task) =>
     live(item) ? (
@@ -1064,19 +1089,19 @@ function App() {
                 aria-activedescendant={highlighted && 'task-' + highlighted}
                 onFocus={() => {
                   setSearching(true)
-                  setCursor(0)
+                  setCursor(undefined)
                 }}
                 onBlur={() => setSearching(false)}
                 onChange={(e) => {
                   setQ(e.target.value)
-                  setCursor(0)
+                  setCursor(undefined)
                 }}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey)
                     return
                   if (e.key === 'Escape') {
                     setQ('')
-                    setCursor(0)
+                    setCursor(undefined)
                     search.current?.blur()
                     input.current?.focus()
                   } else if (e.key === 'Enter' && highlighted) void choose(highlighted)
@@ -1158,7 +1183,14 @@ function App() {
                           {project.name.slice(0, 2).toUpperCase()}
                         </i>
                       )}
-                      <b className="ellipsis">{project.name}</b>
+                      {hints.has(project.id) ? (
+                        <span className="project-identity">
+                          <b className="ellipsis">{project.name}</b>
+                          <small className="ellipsis">{hints.get(project.id)}</small>
+                        </span>
+                      ) : (
+                        <b className="ellipsis">{project.name}</b>
+                      )}
                       {hidden && (
                         <span className="project-counts">
                           {!!issues && (
@@ -1178,7 +1210,7 @@ function App() {
                       )}
                     </button>
                     <button
-                      title={'在 ' + project.name + ' 中新建任务'}
+                      title={'在 ' + projectLabel(project, hints) + ' 中新建任务'}
                       onClick={() => (project.discussion ? newChat(true) : create(project.id))}
                     >
                       <Plus />
@@ -1341,7 +1373,7 @@ function App() {
                       <div>
                         <b>{t.title}</b>
                         <small className="row">
-                          {p.name} ·{' '}
+                          {projectName} ·{' '}
                           {discussing
                             ? '无项目 · 只读'
                             : t.branch
@@ -1724,7 +1756,9 @@ function App() {
                   </>
                 ) : (
                   <>
-                    <span className="ellipsis">{p.name}</span>
+                    <span className="ellipsis" title={p.path}>
+                      {projectName}
+                    </span>
                     {canChoose ? (
                       <button
                         className="grow branch-link"
@@ -1959,6 +1993,7 @@ function App() {
             t &&
             p && (
               <MergePrompt
+                projectCheck={projectCheck}
                 task={t}
                 project={p}
                 act={act}
@@ -1970,6 +2005,7 @@ function App() {
             )
           ) : pop.kind === 'undo' && undoRequest && t ? (
             <div className="undo-box">
+              {projectCheck}
               <b>{undoRequest.file ? '撤回此文件的本轮改动？' : '撤回最近一次写入？'}</b>
               <ul>
                 {(undoRequest.file ? [undoRequest.file] : (t.undo?.files ?? [])).map((file) => (
@@ -2003,7 +2039,7 @@ function App() {
           ) : pop.kind === 'more' && t ? (
             <div className="list">
               <small>
-                {p?.name} · {label(t)}
+                {projectName} · {label(t)}
               </small>
               {!discussing && <p>{t.dir}</p>}
               {canMerge && (
@@ -2119,6 +2155,7 @@ function App() {
           {warning}
           {modal === 'new' ? (
             <Create
+              hints={hints}
               initial={pid}
               db={db}
               act={act}
@@ -2242,6 +2279,7 @@ function App() {
                   review
                 ) : ['deliver', 'apply', 'close'].includes(modal) ? (
                   <>
+                    {projectCheck}
                     {modal === 'apply' ? (
                       <>
                         <div className="edit-tabs row">

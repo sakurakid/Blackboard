@@ -9,8 +9,10 @@ const { execFileSync } = require('node:child_process')
   const base = path.resolve('.local-data/checks')
   fs.mkdirSync(base, { recursive: true })
   const dir = fs.mkdtempSync(path.join(base, 'desktop-workflow-'))
-  const project = path.join(dir, 'project')
-  fs.mkdirSync(project)
+  const project = path.join(dir, '版本甲', 'project')
+  const other = path.join(dir, '版本乙', 'project')
+  fs.mkdirSync(project, { recursive: true })
+  fs.mkdirSync(other, { recursive: true })
   const git = (...args) =>
     execFileSync('git', ['-C', project, '-c', 'core.hooksPath=/dev/null', ...args], {
       stdio: 'pipe',
@@ -35,6 +37,7 @@ const { execFileSync } = require('node:child_process')
     `#!/usr/bin/env node
 if(process.argv.includes("--version")){console.log("fixture");process.exit(0)}
 const fs=require("fs"),s=fs.readFileSync(0,"utf8")
+if (s.includes('版本甲/project') || s.includes('版本乙/project')) process.exit(5)
 const again=s.endsWith('接着写说明')
 if(again)fs.writeFileSync('README.md','sum=3')
 const follow=!again && s.includes("继续核对")&&s.includes("diff --git a/one.mjs")
@@ -77,6 +80,12 @@ console.log(JSON.stringify({type:"turn.completed"}))
     assert.equal(await dialog.locator('.seg').count(), 0)
     await click('创建任务', dialog)
     await wait()
+    await pick([other])
+    await p.locator('.open-project').click()
+    await dialog.locator('input').first().waitFor()
+    await p.keyboard.press('Escape')
+    await wait()
+    await p.locator('.foot').getByText('版本甲/project').waitFor()
     const db = await state()
     assert.equal(db.tools.codex.path, bin)
     const t = db.tasks[0]
@@ -136,6 +145,7 @@ console.log(JSON.stringify({type:"turn.completed"}))
     await p.keyboard.press('Escape')
     assert.equal((await state()).tasks[0].seen.length, 0)
     await click('提交到分支')
+    await dialog.locator('.project-check').filter({ hasText: '版本甲/project' }).waitFor()
     await click('确认提交', dialog)
     await wait()
     assert.equal(git('rev-parse', 'main'), head)
@@ -147,6 +157,14 @@ console.log(JSON.stringify({type:"turn.completed"}))
         .count(),
       0,
     )
+    await p.getByTitle('任务详情').click()
+    await p.locator('.merge-trigger').click()
+    await p
+      .locator('.merge-prompt .project-check')
+      .filter({ hasText: '版本甲/project' })
+      .waitFor()
+    await p.keyboard.press('Escape')
+    assert.deepEqual(fs.readdirSync(other), [])
     const follow = async () => {
       // Both follow-ups return the same text. Wait for the new turn before
       // checking completion so the previous reply cannot satisfy this wait.

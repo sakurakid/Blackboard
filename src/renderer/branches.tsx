@@ -224,6 +224,7 @@ export function mergeInfo(t?: Task) {
 }
 
 export function MergePrompt({
+  projectCheck,
   notice,
   project,
   task,
@@ -238,6 +239,7 @@ export function MergePrompt({
   close: () => void
   blocked: boolean
   warning?: string
+  projectCheck?: React.ReactNode
   notice?: React.ReactNode
 }) {
   const [initial] = useState(() => ({
@@ -259,6 +261,7 @@ export function MergePrompt({
         <GitMerge />
         合并到本地分支
       </b>
+      {projectCheck}
       <div className="merge-path">
         <div className="row">
           <small>来源</small>

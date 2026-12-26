@@ -225,6 +225,15 @@ main .tab {
 .working-label {
   color: var(--mint);
 }
+.project-identity {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+.project-check {
+  overflow-wrap: anywhere;
+  color: var(--mint);
+}
 .project-counts {
   margin-left: auto;
   display: flex;

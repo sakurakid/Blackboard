@@ -25,9 +25,13 @@ console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',tex
 console.log(JSON.stringify({type:'turn.completed'}))
 `,
   )
-  const repos = ['frontend', 'server'].map((name) => {
+  const repos = [
+    'server-data/团队甲/客户端/frontend',
+    'server',
+    'server-data/团队乙/客户端/frontend',
+  ].map((name) => {
     const dir = path.join(root, name)
-    fs.mkdirSync(dir)
+    fs.mkdirSync(dir, { recursive: true })
     const git = (...args) =>
       execFileSync('git', ['-C', dir, '-c', 'core.hooksPath=/dev/null', ...args], {
         stdio: 'pipe',
@@ -144,6 +148,58 @@ console.log(JSON.stringify({type:'turn.completed'}))
     await p.keyboard.press(key + '+n')
     await p.locator('.tab').getByText('新对话').waitFor()
     assert.equal(await box.inputValue(), '')
+    await p.locator('.open-project').click()
+    const create = p.locator('dialog[open]')
+    await create.locator('input').first().fill('修改界面')
+    const select = create.locator('select').first()
+    assert.deepEqual(await select.locator('option').allTextContents(), [
+      '团队甲/客户端/frontend',
+      'server',
+      '团队乙/客户端/frontend',
+    ])
+    const selected = await select.inputValue()
+    await create.getByText('创建任务', { exact: true }).click()
+    await create.waitFor({ state: 'detached' })
+    await p.locator('.foot').getByText('团队乙/客户端/frontend').waitFor()
+    assert.deepEqual(await p.locator('.project-identity small').allTextContents(), [
+      '团队甲/客户端',
+      '团队乙/客户端',
+    ])
+    await box.fill('团队乙的草稿')
+    await jump('server')
+    const preferred = await snapshot()
+    assert.equal(
+      preferred.tasks.find((t) => t.id === preferred.current).pid,
+      preferred.projects.find((p) => p.name === 'server').id,
+    )
+    await jump('团队甲\\客户端 修改界面')
+    assert.equal(await box.inputValue(), '保留修改界面')
+    await p.locator('.foot').getByText('团队甲/客户端/frontend').waitFor()
+    await jump('团队乙/客户端/FrontEnd 界面')
+    assert.equal(await box.inputValue(), '团队乙的草稿')
+    const current = await snapshot()
+    assert.equal(current.tasks.find((t) => t.id === current.current).pid, selected)
+    assert.equal(current.projects.find((p) => p.id === selected).name, 'frontend')
+    assert(!current.detail.context.includes('团队乙/客户端/frontend'))
+    await shot('same-projects')
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].setSize(860, 600),
+    )
+    await p.waitForFunction(() => innerWidth < 900 && !document.querySelector('.side'))
+    await shot('same-narrow')
+    assert(
+      await p
+        .locator('.foot')
+        .getByText('团队乙/客户端/frontend')
+        .evaluate((el) => el.clientWidth >= 50),
+    )
+    assert(
+      await p
+        .locator('.project-identity small')
+        .evaluateAll(
+          (items) => items.length === 2 && items.every((el) => el.clientWidth >= 50),
+        ),
+    )
     await jump('读书')
     assert.equal(await box.inputValue(), '保留读书草稿')
     assert(!/界面|评审接口/.test((await snapshot()).detail.context))
@@ -151,7 +207,9 @@ console.log(JSON.stringify({type:'turn.completed'}))
     await p.locator('.side header').getByText('黑板').waitFor()
     assert(!/改动/.test(await p.locator('.side header').textContent()))
     assert.deepEqual(errors, [])
-    console.log('Standalone discussion, pasted image, shortcuts and two project drafts OK')
+    console.log(
+      'Standalone discussion, pasted image, shortcuts, duplicate project names and isolated drafts OK',
+    )
   } catch (e) {
     console.error(
       await p.evaluate(() => ({
