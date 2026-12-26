@@ -253,6 +253,13 @@ main .tab {
 .compose {
   position: relative;
 }
+.tools .send-note:not(:empty) {
+  color: var(--mint);
+  font-size: 12px;
+  white-space: nowrap;
+  flex: 1 0 auto;
+  padding-inline: 4px;
+}
 .tools .jump-latest {
   color: var(--mint);
   border-radius: 8px;

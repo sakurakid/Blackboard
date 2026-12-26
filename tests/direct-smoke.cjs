@@ -69,6 +69,46 @@ if (name === 'codex') {
 }
 `
 
+// Make the events share a JS turn. This exercises even a very fast machine:
+// the main process cannot deliver the reply between the selection and the key.
+async function earlyEnter(choice, mode = 'normal') {
+  const result = await choice.evaluate((el, mode) => {
+    el.focus()
+    if (el instanceof HTMLSelectElement) {
+      el.selectedIndex = 1 - el.selectedIndex
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+    } else el.click()
+    const input = document.querySelector('.compose textarea')
+    const focused = document.activeElement === input
+    const enter = (flags = {}) =>
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          bubbles: true,
+          cancelable: true,
+          key: 'Enter',
+          ...flags,
+        }),
+      )
+    const accepted = [
+      enter({ isComposing: true }),
+      enter({ keyCode: 229 }),
+      enter({ shiftKey: true }),
+      enter({ altKey: true }),
+      enter({ repeat: true }),
+    ]
+    if (mode !== 'filtered') accepted.push(enter())
+    if (mode === 'leave') document.querySelector('.compose .context-size').focus()
+    return { focused, accepted }
+  }, mode)
+  assert.ok(result.focused, 'The draft should accept input before the reply')
+  assert.deepEqual(
+    result.accepted,
+    mode === 'filtered'
+      ? [true, true, true, true, false]
+      : [true, true, true, true, false, false],
+  )
+}
+
 async function exercise(count) {
   const base = path.resolve('.local-data/checks')
   const screens = path.resolve('.local-data/screens')
@@ -101,6 +141,17 @@ async function exercise(count) {
     )
     await p.getByText('直接讨论', { exact: true }).first().click()
     const box = p.locator('.compose textarea')
+    const note = p.locator('.tools .send-note[role=status]')
+    const readyAgain = note.filter({ hasText: '未发送，核对后再按 Enter' })
+    const checkNote = async () => {
+      assert(
+        await note.evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth + 1 &&
+            el.parentElement.scrollWidth <= el.parentElement.clientWidth + 1,
+        ),
+      )
+    }
     const label = count === 2 ? '两家分别回答' : '三家分别回答'
     await p.locator('.starters').getByText(label).click()
     await p.locator('.direct-recipients').waitFor()
@@ -196,8 +247,23 @@ async function exercise(count) {
       await p.locator('#task-' + sample.current + '.active').waitFor()
       await box.fill('继续讨论，给出两个 Git 恢复方案。')
       await p.getByTitle('添加附件', { exact: true }).click()
-      await p.locator('.attachment-menu').getByText(label).click()
+      await earlyEnter(p.locator('.attachment-menu').getByText(label), 'leave')
       await p.locator('.direct-recipients').waitFor()
+      await readyAgain.waitFor()
+      await checkNote()
+      assert(await p.locator('.context-size').evaluate((el) => document.activeElement === el))
+      await box.focus()
+      await box.dispatchEvent('keydown', {
+        key: 'Enter',
+        repeat: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      await shot('early-compare')
+      const beforeSend = (await state()).tasks.find((x) => x.id === sample.current)
+      assert.equal(beforeSend.runs.length, 0)
+      assert.equal(await box.inputValue(), '继续讨论，给出两个 Git 恢复方案。')
+      assert.equal(beforeSend.draft, await box.inputValue())
       await box.press('Enter')
       const retry = p.getByText('重试未完成的步骤', { exact: true })
       await retry.waitFor()
@@ -335,6 +401,49 @@ async function exercise(count) {
         () =>
           document.querySelector('.compare-links').getBoundingClientRect().bottom <
           document.querySelector('.stream').getBoundingClientRect().top,
+      )
+      await p.locator('.send:not(.stopping)').waitFor()
+      const sample = await p.evaluate(() => window.desk.invoke({ action: 'sample' }))
+      await p.reload()
+      await p.locator('#task-' + sample.current + '.active').waitFor()
+      const testTask = sample.tasks.find((x) => x.id === sample.current)
+      const review = p.locator('.attachment-menu button').filter({ hasText: /审阅改动/ })
+      await p.getByTitle('添加附件', { exact: true }).click()
+      await earlyEnter(review, 'filtered')
+      const reviewer = p.getByLabel('审阅模型')
+      await reviewer.waitFor()
+      assert.equal(await note.textContent(), '')
+      const original = await reviewer.inputValue()
+      await earlyEnter(reviewer)
+      await readyAgain.waitFor()
+      assert.notEqual(await reviewer.inputValue(), original)
+      await checkNote()
+      await earlyEnter(p.getByTitle('取消本轮指定'))
+      await reviewer.waitFor({ state: 'hidden' })
+      await readyAgain.waitFor()
+      await checkNote()
+      assert.equal(await box.inputValue(), testTask.draft)
+      await shot('early-cancel')
+      await box.press('End')
+      await box.press('Shift+Enter')
+      assert((await box.inputValue()).includes('\n'))
+      assert.equal(await note.textContent(), '')
+      await box.fill('核对下最新的变化')
+      await p.getByTitle('添加附件', { exact: true }).click()
+      await review.waitFor()
+      // Make the menu's review revision stale in this disposable example.
+      const changed = path.join(testTask.dir, 'rotation.ts')
+      assert.match(fs.realpathSync(changed), /[\\/]smoke-\d+-[0-9a-f]+[\\/]/)
+      fs.appendFileSync(changed, '\n// changed externally\n')
+      await earlyEnter(review)
+      await p.locator('.error').filter({ hasText: '改动已变化' }).waitFor()
+      assert.equal(await note.textContent(), '')
+      assert.equal(await box.inputValue(), '核对下最新的变化')
+      assert.equal(await p.locator('.direct-recipients').count(), 0)
+      const rejected = (await state()).tasks.find((x) => x.id === sample.current)
+      assert(!rejected.direct && !rejected.runs.length)
+      console.log(
+        'Early Enter, IME, held key, reviewer change, cancellation and stale review OK',
       )
       assert.deepEqual(errors, [])
     }

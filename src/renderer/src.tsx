@@ -67,6 +67,7 @@ import {
   references,
   names,
   status,
+  type Command,
   type Provider,
   type Snapshot,
   type Task,
@@ -322,13 +323,15 @@ function App() {
     [left, setLeft] = useState(true),
     [right, setRight] = useState(innerWidth >= 1100),
     [collapsed, collapse] = useState<string[]>([]),
-    [busy, setBusy] = useState(false)
+    [busyAction, setBusyAction] = useState(''),
+    [unsent, setUnsent] = useState('')
+  const busy = !!busyAction
   const findThread = useRef<FindHandle>(null)
   const search = useRef<HTMLInputElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
     stream = useRef<HTMLDivElement>(null)
   const currentId = useRef(''),
-    pending = useRef(false)
+    pending = useRef<Command | null>(null)
   const [updates] = useState(() => new RefreshQueue(() => act({ action: 'get' })))
   const editRevision = useRef(0)
   const act: Act = async (c) => {
@@ -339,13 +342,25 @@ function App() {
     const before = editRevision.current
     if (lock) {
       updates.begin()
-      pending.current = true
-      setBusy(true)
+      pending.current = c
+      setBusyAction(c.action)
+      if (c.action === 'direct') {
+        // Let the user type immediately. A late reply must never steal focus back.
+        setUnsent('')
+        input.current?.focus({ preventScroll: true })
+      }
     }
     try {
       const snapshot = await window.desk.invoke(c)
       if (!snapshot) return
       if (!lock && !current(currentId.current)) {
+        updates.request()
+        return
+      }
+      if (
+        c.action === 'direct' &&
+        (pending.current !== c || c.id !== currentId.current || snapshot.current !== c.id)
+      ) {
         updates.request()
         return
       }
@@ -355,6 +370,7 @@ function App() {
         currentId.current !== snapshot.current ||
         ['send', 'sample', 'retry'].includes(c.action)
       ) {
+        setUnsent('')
         currentId.current = snapshot.current
         if (['quick', 'talk', 'new', 'sample', 'send', 'retry'].includes(c.action))
           setFilter('全部')
@@ -393,12 +409,13 @@ function App() {
     } catch (e) {
       if (!lock && !current(currentId.current)) return
       // A rejected mark often means the diff changed on disk. Re-read it before retrying.
+      if (c.action === 'direct') setUnsent('')
       if (c.action === 'mark') updates.request()
       setError((e as Error).message.replace(/^.*?Error: /, '').slice(0, 540))
     } finally {
       if (lock) {
-        pending.current = false
-        setBusy(false)
+        pending.current = null
+        setBusyAction('')
         updates.end()
       }
     }
@@ -494,14 +511,13 @@ function App() {
   const options = t && db ? shortcuts(db, t) : undefined
   const chooseDirect = async (reviewer?: Provider) => {
     if (!options || !t || (!reviewer && !options.compare)) return
-    const updated = await act({
+    await act({
       action: 'direct',
       id: t.id,
       value: reviewer ? 'review' : 'compare',
       recipients: reviewer ? [reviewer] : options.compare,
       version: reviewer ? options.revision : undefined,
     })
-    if (updated?.current === t.id) requestAnimationFrame(() => input.current?.focus())
   }
   const pictures = useImages(t?.id, act, setError, running, {
     discussion: discussing,
@@ -695,6 +711,12 @@ function App() {
     if (innerWidth < 1100) setLeft(false)
   }
   async function sendMessage() {
+    // A key press can arrive in the same event as the selection, before React
+    // commits the busy state. Do not queue a send against either set of recipients.
+    if (pending.current?.action === 'direct' || busyAction === 'direct') {
+      if (t && (draft.trim() || t.attachments?.length)) setUnsent(t.id)
+      return
+    }
     if (
       !t ||
       !d ||
@@ -722,6 +744,7 @@ function App() {
   }
   function updateDraft(value: string) {
     editRevision.current++
+    if (unsent) setUnsent('')
     setDraft(value)
     void window.desk
       .invoke({ action: 'draft', id: t?.id, value })
@@ -771,9 +794,9 @@ function App() {
       findThread.current.open()
       return
     }
-    if (cmd && e.key === 'Enter' && e.keyCode !== 229) {
+    if (cmd && e.key === 'Enter' && !e.shiftKey && !e.altKey && e.keyCode !== 229) {
       e.preventDefault()
-      void sendMessage()
+      if (!e.repeat) void sendMessage()
     }
     if (cmd && e.key === 'k') {
       e.preventDefault()
@@ -1545,6 +1568,7 @@ function App() {
                     {direct.kind === 'review' && options && options.reviewers.length > 1 ? (
                       <select
                         aria-label="审阅模型"
+                        disabled={busy}
                         value={direct.providers[0]}
                         onChange={(event) => chooseDirect(event.target.value as Provider)}
                       >
@@ -1563,9 +1587,8 @@ function App() {
                     <button
                       title="取消本轮指定"
                       aria-label="取消本轮指定"
-                      onClick={async () => {
-                        if (await action('direct', '')) input.current?.focus()
-                      }}
+                      disabled={busy}
+                      onClick={() => action('direct', '')}
                     >
                       <X />
                     </button>
@@ -1633,7 +1656,7 @@ function App() {
                     ) {
                       e.stopPropagation()
                       e.preventDefault()
-                      void sendMessage()
+                      if (!e.repeat) void sendMessage()
                     }
                   }}
                 />
@@ -1649,7 +1672,12 @@ function App() {
                       <span>{t.unread ? '有新结果 · 回到底部' : '回到底部'}</span>
                     </button>
                   )}
-                  <span className="grow" />
+                  <span className="send-note grow" role="status">
+                    {unsent === t.id &&
+                      (busyAction === 'direct'
+                        ? '未发送，正在确认接收者…'
+                        : '未发送，核对后再按 Enter')}
+                  </span>
                   {!direct && (
                     <button
                       disabled={running}
