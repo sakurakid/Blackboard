@@ -123,3 +123,53 @@ test('后台改名和归档保留未读、草稿与未加载的历史，另一�
   assert.equal(restored.draft, earlier.draft)
   assert.deepEqual(restored.runs, earlier.runs)
 })
+
+test('前往待处理前复核归档、运行和已读。保存失败不切任务也不清未读', (ctx) => {
+  const base = path.resolve('.local-data/checks')
+  fs.mkdirSync(base, { recursive: true })
+  const dir = fs.mkdtempSync(path.join(base, 'attention-select-'))
+  ctx.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const e = new Engine(dir)
+  e.handle({ action: 'talk' })
+  const other = e.db.tasks[0]
+  other.draft = '另一份草稿'
+  other.unread = 'v1'
+  e.handle({ action: 'talk' })
+  const current = e.db.tasks[0]
+  current.draft = '现有草稿'
+  e.save()
+  const select = () => e.handle({ action: 'select', id: other.id, value: 'attention' })
+  other.archived = true
+  assert.throws(select, /待处理任务已变化/)
+  delete other.archived
+  e.stops.set(other.id, () => {})
+  assert.throws(select, /待处理任务已变化/)
+  e.stops.delete(other.id)
+  delete other.unread
+  assert.throws(select, /待处理任务已变化/)
+  other.unread = 'v2'
+  const lock = () => {
+    const rename = fs.renameSync
+    return ctx.mock.method(fs, 'renameSync', (from: fs.PathLike, to: fs.PathLike) => {
+      if (to === e.file) throw Object.assign(Error('fixture'), { code: 'EBUSY' })
+      return rename(from, to)
+    })
+  }
+  const firstLock = lock()
+  assert.throws(select, /未切换任务.*占用/)
+  firstLock.mock.restore()
+  assert.equal(e.db.current, current.id)
+  assert.equal(e.snapshot().current, current.id)
+  assert.equal(new Engine(dir).db.current, current.id)
+  assert.equal(current.draft, '现有草稿')
+  assert.equal(other.unread, 'v2')
+  select()
+  assert.equal(e.db.current, other.id)
+  const secondLock = lock()
+  assert.throws(() => e.handle({ action: 'read', id: other.id, version: 'v2' }), /fixture/)
+  secondLock.mock.restore()
+  assert.equal(other.unread, 'v2')
+  assert.equal(new Engine(dir).db.tasks.find((t) => t.id === other.id)?.unread, 'v2')
+  e.handle({ action: 'read', id: other.id, version: 'v2' })
+  assert.equal(other.unread, undefined)
+})

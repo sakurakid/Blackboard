@@ -8,7 +8,7 @@ import {
   MessageCircle,
   Plus,
 } from 'lucide-react'
-import { names, status, type Project, type Task } from '../shared'
+import { names, needsAttention, status, type Project, type Task } from '../shared'
 import { projectLabel, searchText } from './project-labels'
 import { taskAgent, taskHints, titleOffsets, titleCut } from './sidebar-info'
 import { taskIndicator } from './task-indicator'
@@ -42,6 +42,7 @@ export function useTaskList(
   filter: string,
   searching: boolean,
   collapsed: string[],
+  selected?: string,
 ) {
   const rowHints = useMemo(() => taskHints(tasks ?? []), [tasks])
   const terms = useMemo(() => searchText(q.trim()).split(/\s+/).filter(Boolean), [q])
@@ -63,18 +64,24 @@ export function useTaskList(
     const blocked = (item: Task) => states.get(item.id)!.blocked
     const inFlight = (item: Task) => states.get(item.id)!.running
     const live = (item: Task) => inFlight(item) || blocked(item)
-    const attention = (item: Task) => !inFlight(item) && (item.unread || blocked(item))
+    const attention = (item: Task) => needsAttention(item, states.get(item.id)!)
     const visibleTasks = taskRows.filter((item) => !item.archived)
     const archived = taskRows.length - visibleTasks.length
     const pendingCount = visibleTasks.filter(attention).length
     const activeCount = visibleTasks.filter(inFlight).length
+    // Keep the selected row in place as its unread dot clears. It is no
+    // longer counted, and disappears when the user moves on.
+    const retained =
+      filter === '待处理' && t && t.id === selected && !t.archived && !attention(t)
+        ? t
+        : undefined
     const shown =
       filter === '已归档'
         ? taskRows.filter((x) => x.archived)
         : filter === '进行中'
           ? visibleTasks.filter(inFlight)
           : filter === '待处理'
-            ? visibleTasks.filter(attention)
+            ? visibleTasks.filter((item) => item === retained || attention(item))
             : t?.archived && !q
               ? taskRows.filter((item) => !item.archived || item === t)
               : visibleTasks
@@ -114,6 +121,16 @@ export function useTaskList(
       }
     }
     const groups = [...projects.values()]
+    const priority: string[] = []
+    const replies: string[] = []
+    if (pendingCount && !q && (filter === '待处理' || filter === '全部')) {
+      for (const group of groups)
+        for (const item of group.items) {
+          if (!attention(item)) continue
+          if (blocked(item)) priority.push(item.id)
+          else replies.push(item.id)
+        }
+    }
 
     return {
       groups,
@@ -125,6 +142,8 @@ export function useTaskList(
       shown,
       activeCount,
       pendingCount,
+      pendingIds: priority.concat(replies),
+      retained,
       archived,
       inFlight,
       live,
@@ -149,6 +168,7 @@ export function useTaskList(
     filter,
     searching,
     collapsed,
+    selected,
     terms,
     offsets,
     rowHints,
@@ -172,6 +192,7 @@ export const ProjectTasks = memo(function ProjectTasks({
     terms,
     offsets,
     rowHints,
+    retained,
     fixedGroups,
     t,
     filter,
@@ -253,6 +274,7 @@ export const ProjectTasks = memo(function ProjectTasks({
                   item.title,
                   item.unread && '有新结果',
                   info.text,
+                  item === retained && '当前',
                   archivedHere && '已归档',
                   branch,
                   who,
@@ -267,6 +289,7 @@ export const ProjectTasks = memo(function ProjectTasks({
                     title={item.title}
                     archived={!!item.archived}
                     archivedHere={archivedHere}
+                    retained={item === retained}
                     hint={hint}
                     detail={detail}
                     compared={!!compared}
@@ -293,6 +316,7 @@ export const ProjectTasks = memo(function ProjectTasks({
 type RowProps = ReturnType<typeof taskIndicator> &
   Pick<Task, 'id' | 'title' | 'archived'> & {
     archivedHere: boolean
+    retained: boolean
     hint: string
     detail: string
     compared: boolean
@@ -346,6 +370,7 @@ const TaskRow = memo(function TaskRow(props: RowProps) {
           compared={compared}
           unread={unread}
           archived={archivedHere}
+          retained={props.retained}
         />
         {hint && <small className="task-hint ellipsis">{hint}</small>}
       </button>

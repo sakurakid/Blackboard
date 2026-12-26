@@ -332,6 +332,8 @@ async function run() {
     await box.focus()
     await p.keyboard.press('Control+k')
     await p.keyboard.press('Control+Tab')
+    await p.keyboard.press('F8')
+    assert.equal(await p.locator('.next-task').count(), 0)
     await p.locator('.compose textarea:focus').waitFor()
     assert.equal(await note.inputValue(), '太长时保留全部内容')
     assert.equal(await p.locator('.task-switcher, .recent-tasks').count(), 0)

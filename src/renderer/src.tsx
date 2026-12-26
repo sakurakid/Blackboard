@@ -1,5 +1,7 @@
 import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } from './branches'
 import { compareLabel, directKey, reviewPrompt } from '../direct'
+import { nextAttention, refreshPass, visit, type AttentionPass } from './attention'
+import { AttentionBar } from './attention-bar'
 import { SaveNotice } from './save-notice'
 import { ThreadFind, type FindHandle } from './thread-find'
 import { projectHints, projectLabel } from './project-labels'
@@ -237,6 +239,7 @@ function App() {
     [cursor, setCursor] = useState<string | null>(),
     [recent, setRecent] = useState<readonly string[]>([]),
     [filter, setFilter] = useState('全部'),
+    [pass, setPass] = useState<AttentionPass>(),
     [undoRequest, setUndoRequest] = useState<{ task: string; id: string; file?: string }>(),
     [filePath, chooseFile] = useState<string>(),
     [sourceView, setSourceView] = useState(false),
@@ -318,8 +321,9 @@ function App() {
       ) {
         setUnsent('')
         currentId.current = snapshot.current
-        if (['quick', 'talk', 'new', 'sample', 'send', 'retry'].includes(c.action))
-          setFilter('全部')
+        if (['send', 'retry'].includes(c.action))
+          setFilter((current) => (current === '待处理' ? current : '全部'))
+        else if (['quick', 'talk', 'new', 'sample'].includes(c.action)) setFilter('全部')
         setDraft((old) =>
           (c.action === 'send' || c.action === 'retry') && old !== draft
             ? old
@@ -349,7 +353,7 @@ function App() {
       if (!lock && !current(currentId.current)) return
       // A rejected edit may mean the target changed. Refresh before the next attempt.
       if (c.action === 'direct') setUnsent('')
-      if (['mark', 'archive', 'rename'].includes(c.action)) updates.request()
+      if (['mark', 'archive', 'rename', 'select'].includes(c.action)) updates.request()
       setError((e as Error).message.replace(/^.*?Error: /, '').slice(0, 540))
     } finally {
       if (lock) {
@@ -648,14 +652,28 @@ function App() {
   }
   const action = (a: string, value?: string, version?: string) =>
     act({ action: a, id: t?.id, value, version })
-  const choose = async (id: string) => {
+  const choose = async (id: string, next = false) => {
     hide()
-    if (filter === '待处理' && db?.tasks.find((row) => row.id === id)?.unread) setFilter('全部')
-    const selected = await act({ action: 'select', id })
-    if (selected) {
-      setQ('')
-      requestAnimationFrame(() => input.current?.focus())
+    const selected = await act({ action: 'select', id, value: next ? 'attention' : undefined })
+    if (selected?.current !== id) return
+    if (next || filter === '待处理') {
+      const round =
+        next && nav.restart ? refreshPass(undefined, pendingIds) : q && pass ? pass : nav.round
+      setPass(visit(round, id, t?.id || ''))
     }
+    if (next) {
+      setLeft(true)
+      setFilter('待处理')
+    }
+    setQ('')
+    requestAnimationFrame(() => {
+      if (
+        currentId.current === id &&
+        document.hasFocus() &&
+        !document.querySelector('dialog[open],.float')
+      )
+        input.current?.focus()
+    })
     if (innerWidth < 1100) dismissCompactPanel()
   }
   const add = async () => {
@@ -756,6 +774,23 @@ function App() {
     )
       return
     const cmd = e.metaKey || e.ctrlKey
+    if (e.key === 'F8' && !cmd && !e.shiftKey && !e.altKey) {
+      if (
+        e.repeat ||
+        e.keyCode === 229 ||
+        !t ||
+        searching ||
+        q ||
+        !['全部', '待处理'].includes(filter) ||
+        document.querySelector('.line-editor,.thread-find') ||
+        (e.target !== input.current &&
+          (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable]'))
+      )
+        return
+      e.preventDefault()
+      advance()
+      return
+    }
     if (cmd && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f' && findThread.current) {
       e.preventDefault()
       findThread.current.open()
@@ -832,6 +867,7 @@ function App() {
     filter,
     searching,
     collapsed,
+    pass?.selected,
   )
   const commands = useTaskCommands({
     choose,
@@ -849,12 +885,48 @@ function App() {
     shown,
     activeCount,
     pendingCount,
+    pendingIds,
     archived,
     inFlight,
     live,
     terms,
     rowHints,
   } = list
+  const nav = React.useMemo(
+    () => nextAttention(pass, pendingIds, db?.current ?? ''),
+    [pass, pendingIds, db?.current],
+  )
+  React.useLayoutEffect(() => {
+    if (filter !== '待处理') {
+      if (pass) setPass(undefined)
+    } else if (!q && nav.round !== pass) setPass(nav.round)
+  }, [filter, q, nav.round, pass])
+  const steppingBlocked = busy || !!db?.saveIssue || pictures.uploading
+  function advance() {
+    if (
+      !t ||
+      t.id !== currentId.current ||
+      steppingBlocked ||
+      pending.current ||
+      q ||
+      modal ||
+      pop ||
+      document.hidden ||
+      !document.hasFocus() ||
+      document.querySelector('.float,dialog[open],.switch-backdrop')
+    )
+      return
+    if (document.querySelector('.line-editor')) {
+      setError('请先按 Esc 收起批注，再查看下一条')
+      return
+    }
+    if (!nav.next) {
+      setLeft(true)
+      setFilter('待处理')
+      return
+    }
+    void choose(nav.next, true)
+  }
   const recentRows = () => {
     const tasks = recentTasks(taskRows, projects, db?.current || '', recent)
     return tasks.map((task) => {
@@ -915,6 +987,17 @@ function App() {
       if (node.matches('.recent-tasks button:first-of-type')) {
         const tree = node.closest('.tree')
         if (tree) tree.scrollTop = 0
+      }
+      if (filter === '待处理' && !searching) {
+        const header = node.closest('section')?.querySelector('.project')
+        const tree = node.closest('.tree')
+        if (
+          header &&
+          tree &&
+          node.getBoundingClientRect().bottom - header.getBoundingClientRect().top <=
+            tree.clientHeight - 12
+        )
+          header.scrollIntoView({ block: 'nearest' })
       }
       node.scrollIntoView({ block: 'nearest' })
     }
@@ -1294,7 +1377,11 @@ function App() {
               <div className="seg row" role="group" aria-label="筛选任务">
                 {[
                   { name: '全部', count: undefined, title: '显示未归档任务' },
-                  { name: '待处理', count: pendingCount, title: '有新结果、失败或需要确认' },
+                  {
+                    name: '待处理',
+                    count: pendingCount,
+                    title: '有新结果、失败或需要确认 · F8 下一条',
+                  },
                   { name: '进行中', count: activeCount, title: '正在执行、测试或合并' },
                 ].map(({ name, count, title }) => (
                   <button
@@ -1314,6 +1401,15 @@ function App() {
               </div>
             </div>
           )}
+          {filter === '待处理' && !q && (
+            <AttentionBar
+              plan={nav}
+              count={pendingCount}
+              blocked={steppingBlocked}
+              advance={advance}
+              reset={() => setFilter('全部')}
+            />
+          )}
           <div className="tree grow" id="task-list">
             {q && !results.length && (filter === '全部' || shown.length > 0) && (
               <button
@@ -1326,7 +1422,7 @@ function App() {
                 无匹配任务 · 清除搜索
               </button>
             )}
-            {!shown.length && filter !== '全部' && (
+            {!shown.length && filter !== '全部' && (filter !== '待处理' || q) && (
               <button className="empty-list" onClick={() => setFilter('全部')}>
                 暂无{filter}任务 · 查看全部
               </button>

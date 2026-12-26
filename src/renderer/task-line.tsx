@@ -13,6 +13,7 @@ export function TaskLine({
   compared,
   unread,
   archived,
+  retained,
 }: {
   title: string
   split?: number
@@ -20,8 +21,9 @@ export function TaskLine({
   compared: boolean
   unread: boolean
   archived: boolean
+  retained: boolean
 }) {
-  const label = info.blocked ? info.text : archived ? '已归档' : ''
+  const label = info.blocked ? info.text : archived ? '已归档' : retained ? '当前' : ''
   const Status = info.running
     ? info.text === '测试中'
       ? FlaskConical

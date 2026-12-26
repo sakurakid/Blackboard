@@ -171,6 +171,8 @@ async function run() {
       await p.getByText(answer, { exact: true }).waitFor()
       assert((await db()).saveIssue)
       await box.fill(draft)
+      await box.press('F8')
+      assert.equal(await p.locator('.next-task').count(), 0)
       await box.press('Enter')
       assert.equal(await box.inputValue(), draft)
       assert(await p.locator('.send').isDisabled())

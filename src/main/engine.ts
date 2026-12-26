@@ -20,6 +20,8 @@ import {
   date,
   turnRoot,
   taskListVersion,
+  taskFlags,
+  needsAttention,
   merging,
   lastError,
   edits,
@@ -1220,16 +1222,36 @@ export class Engine {
         throw Error('自由讨论不关联项目，请先打开项目')
       if (a === 'location') return t.dir
       if (a === 'read') {
-        if (this.saveIssue) return 'saved'
+        if (this.saveIssue) throw Error('有记录尚未保存，已保留未读状态')
         if (db.current === id && t.unread && t.unread === version) {
           delete t.unread
-          this.save()
+          try {
+            this.save()
+          } catch (error) {
+            t.unread = version
+            throw error
+          }
         }
         return 'saved'
       }
       if (a === 'select') {
+        if (v === 'attention') {
+          this.checkStorage('next')
+          if (this.stops.has(t.id) || !needsAttention(t, taskFlags(this.taskSummary(t).status)))
+            throw Error('待处理任务已变化，请再试一次')
+        }
         void t.runs
+        const previous = db.current
         db.current = t.id
+        try {
+          const result = this.snapshot()
+          if (!this.saveIssue) this.save()
+          return result
+        } catch (error) {
+          db.current = previous
+          this.liveDetail = undefined
+          throw Error('未切换任务，' + saveReason(error) + '。请稍后重试。', { cause: error })
+        }
       } else if (a === 'stop') this.stops.get(t.id)?.()
       else {
         if (!['draft', 'attach', 'detach', 'single'].includes(a) && this.stops.has(t.id))

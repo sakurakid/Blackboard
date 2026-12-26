@@ -351,6 +351,18 @@ export function lastError(t: Task) {
       : []
   return latest.find((r) => r.state === '失败') || latest.find((r) => r.state === '已中断')
 }
+export function taskFlags(state: string) {
+  const failed = state === '失败' || state === '测试失败'
+  const blocked = failed || state === '待核对' || state === '待写入' || state === '已中断'
+  const running = state === '执行中' || state === '测试中'
+  return { failed, blocked, running }
+}
+export function needsAttention(
+  t: Pick<Task, 'archived' | 'unread'>,
+  flags: Pick<ReturnType<typeof taskFlags>, 'blocked' | 'running'>,
+) {
+  return !t.archived && !flags.running && (flags.blocked || !!t.unread)
+}
 export function status(t: Task) {
   if (t.summary) return t.summary.status
   if (merging(t)) return '执行中'

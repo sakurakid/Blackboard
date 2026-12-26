@@ -18,6 +18,8 @@
 
 参考 [Linear 的导航调整](https://linear.app/changelog/2026-03-12-ui-refresh)、[Zed 的项目分组](https://zed.dev/docs/ai/parallel-agents)和 [Orca 用户对分组状态的反馈](https://github.com/stablyai/orca/issues/23549)，项目与自由讨论分别用文件夹和对话图标。[执行、测试和草稿](previews/windows/running.png)共用任务左侧的固定位置。未读用蓝点，失败与待核对保留文字。普通行只显示标题，[相似标题](previews/windows/task-titles.png)优先显示差异或搜索命中，完全重名时补充分支或模型。悬停可看完整信息。筛选和搜索时展开结果，结束后恢复原有折叠状态。
 
+在「全部」或「待处理」按 F8 可以[接着看下一条](previews/windows/attention.png)。入口只在「待处理」筛选下显示，和键盘走同一条路径。淡紫底是当前项，蓝点是未读，失败和中断依旧显示文字。读到末尾后，让当前行留在原处并标明「当前」，换到下一条才收起。能放下项目名和当前项时，两者一起滚入可见区域。参考 [Codex 的窗口内导航](https://learn.chatgpt.com/docs/app/commands)和 [Orca 对等待和完成状态的区分](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/model/agents-sessions.mdx)。
+
 [右下角额度](previews/windows/quota-summary.png)借鉴 [Orca 状态栏](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/agents/usage-tracking.mdx)并排展示各家的做法。[窗口标注的反馈](https://github.com/stablyai/orca/issues/68408)指出同一百分比可能来自 5 小时或一周。这里把时段放在短横条前面，悬停可读完整含义，点开[详情](previews/windows/quota.png)按厂商查看账号、型号、各时段余量和重置时间。按 Esc 返回入口。
 
 ### 整理任务

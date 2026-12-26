@@ -7,6 +7,7 @@ const scenarios = [
   ['discussion-smoke'],
   ['saving-win'],
   ['sidebar-win'],
+  ['attention-win'],
   ['quota-win'],
   ['account-refresh-win'],
   ['partner-win'],

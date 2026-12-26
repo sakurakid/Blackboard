@@ -118,6 +118,31 @@ aside .brand {
   font-variant-numeric: tabular-nums;
   color: var(--blue);
 }
+.next-task {
+  flex: none;
+  margin: 5px 12px 0;
+  padding-left: 7px;
+  gap: 4px;
+  min-height: 29px;
+}
+.next-task small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.next-task button {
+  color: var(--blue);
+  font-size: 12.5px;
+  min-height: 28px;
+  padding: 4px 7px;
+}
+.next-task kbd {
+  color: var(--soft);
+  font-size: 11px;
+  background: #252735;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
 .tree {
   padding: 5px 4px 12px 12px;
   scrollbar-gutter: stable;
