@@ -110,6 +110,25 @@ test(
     for (let i = 0; i < 80 && active(); i++) await delay(25)
     assert(!active(), '孙进程没有随父进程退出')
     assert(child.stdin.destroyed && child.stdout.destroyed && child.stderr.destroyed)
-    fs.renameSync(dir, path.join(root, 'released'))
+    // Windows can briefly report EBUSY after the PID and pipes are gone.
+    // Test actual release, keeping the process assertions above independent.
+    const start = performance.now()
+    let attempts = 0
+    for (;;) {
+      try {
+        fs.renameSync(dir, path.join(root, 'released'))
+        break
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EBUSY') throw err
+        attempts++
+        await delay(20)
+        if (performance.now() - start >= 500) {
+          ctx.diagnostic('工作目录仍被占用，EBUSY ' + attempts + ' 次')
+          throw err
+        }
+      }
+    }
+    if (attempts)
+      ctx.diagnostic('EBUSY ' + attempts + ' 次，目录释放耗时 ' + Math.round(performance.now() - start) + ' ms')
   },
 )
