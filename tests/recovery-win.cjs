@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const { spawn, spawnSync } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const { setTimeout: delay } = require('node:timers/promises')
 const { _electron } = require('playwright-core')
@@ -95,6 +96,7 @@ async function run() {
     env,
     timeout: 25000,
   })
+  const initial = app.process()
   const p = await app.firstWindow()
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
@@ -110,6 +112,11 @@ async function run() {
         document.body.innerText.includes('工作进程') || !!document.querySelector('.reconnect'),
     )
   }
+  // This process belongs to the test runner, outside the app's job.
+  const sentinel = spawn(process.execPath, ['-e', 'setTimeout(()=>{},90000)'], {
+    windowsHide: true,
+    stdio: 'ignore',
+  })
   const release = () => fs.writeFileSync(file('release'), 'done')
   try {
     const data = path.dirname(await app.evaluate(({ app }) => app.getPath('userData')))
@@ -151,6 +158,9 @@ async function run() {
         invocations: text('invoked').length,
       }),
     )
+    await until(() => !live().some(Boolean), '工作进程退出后仍有 CLI 或孙进程', 1600)
+    assert.equal(sentinel.exitCode, null)
+    assert(!text('release'))
     await shot('midway')
     const reconnect = p.locator('.reconnect')
     await reconnect.waitFor()
@@ -273,13 +283,122 @@ async function run() {
         drivers: live(),
       }),
     )
+    const guard = path.join(path.dirname(worker), 'Blackboard.Job.exe')
+    const bytes = fs.readFileSync(guard)
+    const before = fs.readFileSync(index)
+    assert.equal(await p.evaluate(() => window.desk.savedText()), undefined)
+    await fail()
+    const view = p.locator('.saved-text pre')
+    try {
+      // This private copy has already saved a task. Reject the binary
+      // even when its size is unchanged, and don't touch the saved index.
+      const changed = Buffer.from(bytes)
+      changed[changed.length - 1] ^= 1
+      fs.writeFileSync(guard, changed)
+      await reconnect.click()
+      await view.waitFor()
+      assert.match(await view.textContent(), /载入后可以继续编辑/)
+      assert.match(await view.textContent(), /整理周末阅读计划/)
+      assert.match(await p.locator('.offline h1').innerText(), /保护未就绪/)
+      assert.match(await p.locator('.offline p').first().innerText(), /版本不一致/)
+      assert.equal(await p.locator('.compose').count(), 0)
+      await assert.rejects(state(), /工作进程不可用/)
+      assert.deepEqual(fs.readFileSync(index), before)
+      assert.equal(await p.locator('.offline-copy').count(), 1)
+      await shot('blocked')
+    } finally {
+      fs.writeFileSync(guard, bytes)
+    }
+    await reconnect.click()
+    await box.waitFor()
+    assert.equal(await box.inputValue(), '载入后可以继续编辑')
+    assert.equal(text('invoked'), 'x')
+    await app.close()
+
+    // An early EOF before the acknowledgement must make no assignment.
+    const handshake = spawnSync(guard, [], {
+      input: nonce + '\n',
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 3000,
+    })
+    assert.equal(handshake.status, 2)
+    assert.equal(handshake.stdout.trim(), 'ready ' + nonce)
+
+    // First launch without the component: no calls, no empty state
+    // written. Repair the copy, then explicitly request a fresh start.
+    fs.renameSync(guard, guard + '.away')
+    const fresh = await _electron.launch({
+      executablePath: path.join(windows, 'Blackboard.exe'),
+      env,
+      timeout: 25000,
+    })
+    const child = fresh.process()
+    try {
+      const page = await fresh.firstWindow()
+      page.setDefaultTimeout(9000)
+      await page.getByText('后台保护未就绪', { exact: false }).first().waitFor()
+      const first = path.dirname(await fresh.evaluate(({ app }) => app.getPath('userData')))
+      assert.equal(path.dirname(first), file('.local-data'))
+      assert(!fs.existsSync(path.join(first, 'state.json')))
+      assert.equal(text('invoked'), 'x')
+      fs.renameSync(guard + '.away', guard)
+      await page.locator('.reconnect').click()
+      await page.locator('.start-choice').first().click()
+      const composer = page.locator('.compose textarea')
+      await composer.waitFor()
+      fs.unlinkSync(file('release'))
+      await composer.fill('整理周末阅读计划')
+      await composer.press('Enter')
+      await until(
+        () => text('invoked') === 'xx' && live().every(Boolean),
+        '未启动新的模拟 CLI 及后代',
+      )
+      const exe = path.join(windows, 'Blackboard.exe')
+      assert.equal(await fresh.evaluate(() => process.execPath), exe)
+      fs.writeFileSync(file('active-worker'), logs().at(-1))
+      assert(observe(file('active-worker')))
+      const started = Date.now()
+      // Windows Playwright may return a cmd wrapper. Have this exact
+      // temporary Electron main process terminate itself, never the wrapper.
+      const closed = fresh.waitForEvent('close', { timeout: 7500 })
+      await fresh.evaluate((_, expected) => {
+        if (process.execPath !== expected || process.env.DESK_TEST !== '1')
+          throw Error('非临时测试程序')
+        setImmediate(() => process.kill(process.pid, 'SIGKILL'))
+      }, exe)
+      await closed
+      await until(
+        () => !observe(file('active-worker')) && !live().some(Boolean),
+        '主进程退出后工作进程或命令仍未结束',
+        3000,
+      )
+      assert.equal(sentinel.exitCode, null)
+      assert(!text('release'))
+      console.log(
+        'Job verified',
+        JSON.stringify({
+          mainExitMs: Date.now() - started,
+          drivers: live(),
+          sentinel: true,
+          readOnly: true,
+          noAck: true,
+          missing: true,
+          mismatch: true,
+        }),
+      )
+    } finally {
+      release()
+      if (child.exitCode === null && !child.killed) await fresh.close().catch(() => {})
+    }
     assert.deepEqual(errors, [])
   } catch (err) {
     await shot('error').catch(() => {})
     throw err
   } finally {
     release()
-    await app.close()
+    if (sentinel.exitCode === null) sentinel.kill()
+    if (initial.exitCode === null) await app.close()
     await until(() => !live().some(Boolean), '模拟进程没有退出')
     inventory(src)
   }

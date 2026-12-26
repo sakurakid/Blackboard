@@ -1,6 +1,7 @@
 .offline {
   display: grid;
-  min-height: 100vh;
+  height: 100vh;
+  overflow-y: auto;
   place-items: center;
   padding: 32px;
   color: var(--soft);
@@ -43,6 +44,13 @@
   overflow-wrap: anywhere;
   overflow: auto;
   max-height: 36vh;
+}
+.saved-text select {
+  min-width: 0;
+  width: 0;
+  color: var(--text);
+  background: var(--surface);
+  padding: 5px;
 }
 .offline .reconnect {
   margin-right: 6px;

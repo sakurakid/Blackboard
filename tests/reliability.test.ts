@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { redact } from '../src/main/providers'
 import { Engine } from '../src/main/engine'
+import { savedText } from '../src/main/history'
 import { commandOutput, executables } from '../src/main/commands'
 import { questionOnly } from '../src/main/task-context'
 import { type Run } from '../src/shared'
@@ -339,6 +340,70 @@ test('未改动的 Windows 构建允许轮换，含用户文件或变更的目�
   assert(!managed(root, false))
 })
 
+test('保护未就绪时仅读取所选对话，旧版索引也不迁移，不导出隐藏上下文', (ctx) => {
+  const dir = temp(ctx)
+  const file = path.join(dir, 'state.json')
+  assert.deepEqual(savedText(file, '保护未就绪'), { reason: '保护未就绪', items: [], text: '' })
+  const state = {
+    projects: [{ id: 'p', name: '计划' }],
+    current: '2',
+    tasks: ['1', '2'].map((id) => ({
+      id,
+      pid: 'p',
+      title: '任务' + id,
+      draft: '草稿' + id,
+      board: '记录' + id,
+      runs: [
+        {
+          id: 'u',
+          state: '已完成',
+          dispatch: { id: 'd', message: '问题' + id },
+          answer: '答复' + id,
+          provider: 'codex',
+          context: '隐藏的上下文',
+          prompt: '内部指令',
+        },
+        {
+          id: 'v',
+          state: '已完成',
+          dispatch: { id: 'd', message: '问题' + id },
+          answer: '补充' + id,
+          provider: 'google',
+          prompt: '另一个内部指令',
+        },
+      ],
+    })),
+  }
+  const raw = JSON.stringify(state)
+  fs.writeFileSync(file, raw)
+  const saved = savedText(file, '保护未就绪')
+  assert.equal(saved.current, '2')
+  assert.equal(saved.items.length, 2)
+  assert.match(saved.text, /草稿2[\s\S]*记录2[\s\S]*问题2[\s\S]*答复2[\s\S]*补充2/)
+  assert(!/答复1|隐藏|指令/.test(saved.text))
+  assert.equal(saved.text.split('问题2').length, 2)
+  assert.match(savedText(file, '', '1').text, /答复1/)
+  assert.deepEqual(fs.readdirSync(dir), ['state.json'])
+  assert.equal(fs.readFileSync(file, 'utf8'), raw)
+})
+
+test('保护未就绪时损坏的历史保留草稿，索引损坏能区分于空任务', (ctx) => {
+  const dir = temp(ctx)
+  const file = path.join(dir, 'state.json')
+  const task = {
+    id: '1',
+    title: '保留',
+    draft: '后续要求',
+    history: { runs: 1, digest: '0'.repeat(64), status: '已完成', provider: 'codex' },
+  }
+  fs.writeFileSync(file, JSON.stringify({ historyVersion: 1, projects: [], tasks: [task] }))
+  const result = savedText(file, '未就绪')
+  assert.match(result.text, /后续要求[\s\S]*无法读取这份对话/)
+  fs.writeFileSync(file, '{')
+  assert.match(savedText(file, '未就绪').text, /无法读取任务列表/)
+  assert.equal(fs.readFileSync(file, 'utf8'), '{')
+})
+
 test('便携版发行清单拒绝构建前混入的杂文件、凭据及个人内容', (ctx) => {
   const { allowed, inventory } = require('../scripts/portable.cjs')
   for (const name of [
@@ -346,6 +411,9 @@ test('便携版发行清单拒绝构建前混入的杂文件、凭据及个人�
     '.local-data/desktop/state.json',
     'resources/app/.git/config',
     'resources/app/out/main/token.txt',
+    'resources/app/out/main/Blackboard.Job.exe.bak',
+    'resources/app/out/main/Blackboard.Job.ps1',
+    'resources/app/out/main/other.exe',
     'locales/../test.pak',
     'resources/app/out/renderer/assets/user.js',
     'resources/app/out/renderer/assets/index-x.js.map',
@@ -353,6 +421,7 @@ test('便携版发行清单拒绝构建前混入的杂文件、凭据及个人�
   ])
     assert(!allowed(name), name)
   assert(allowed('resources/app/out/renderer/assets/index-M_0-1.js'))
+  assert(allowed('resources/app/out/main/Blackboard.Job.exe'))
   assert(allowed('locales/zh-CN.pak'))
   const root = temp(ctx)
   fs.mkdirSync(path.join(root, 'resources/app'), { recursive: true })

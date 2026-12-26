@@ -318,6 +318,12 @@ export type Snapshot = State & {
 export type OutputResult =
   | { kind: 'opened' | 'revealed' }
   | { kind: 'text' | 'image'; name: string; content: string; relative?: string }
+export type OfflineText = {
+  reason: string
+  items: { id: string; label: string }[]
+  current?: string
+  text: string
+}
 export type Command = {
   source?: AnswerSource
   knownRuns?: string
@@ -345,6 +351,7 @@ declare global {
       runContext: (task: string, step: string) => Promise<string>
       inspect: () => Promise<RunView>
       image: (key: string) => Promise<string>
+      savedText: (id?: string) => Promise<OfflineText | undefined>
       pendingText: () => Promise<string>
       invoke: (c: Command) => Promise<Snapshot | null>
       onResultClick: (fn: (id: string) => void) => () => void

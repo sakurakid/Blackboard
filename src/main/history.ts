@@ -1,8 +1,17 @@
 import { isUtf8 } from 'node:buffer'
 import fs from 'node:fs'
 import path from 'node:path'
-import { providers, status, type Task, type Run, type State, type Snapshot } from '../shared'
+import {
+  providers,
+  status,
+  type Task,
+  type Run,
+  type State,
+  type Snapshot,
+  type OfflineText,
+} from '../shared'
 import { atomic, hash } from './workspace'
+import { sender } from '../partner'
 
 // Historical contexts include repeated thread logs, references and diffs.
 // Keep those exact bytes on the worker until the user inspects one step.
@@ -83,7 +92,7 @@ export class History {
     return path.join(dir, 'runs-' + digest + '.json')
   }
 
-  load(): State | undefined {
+  load(readOnly = false): State | undefined {
     if (!fs.lstatSync(this.file, { throwIfNoEntry: false })) return undefined
     const raw = read(this.file)
     const state = parse(raw)
@@ -118,8 +127,11 @@ export class History {
       if (!ref.runs) t.runs = []
       else this.defer(t, ref)
     }
-    if (!historyVersion && tasks.length)
-      create(path.join(path.dirname(this.file), 'state-before-history-' + hash(raw) + '.json'), raw)
+    if (!readOnly && !historyVersion && tasks.length)
+      create(
+        path.join(path.dirname(this.file), 'state-before-history-' + hash(raw) + '.json'),
+        raw,
+      )
     delete state.historyVersion
     return state
   }
@@ -272,4 +284,44 @@ export class History {
       }
     }
   }
+}
+
+// With command execution blocked, read only the selected task. Do not run
+// migration, probe tools, read project files or expose the private CLI context.
+export function savedText(file: string, reason: string, id?: string): OfflineText {
+  const result: OfflineText = { reason, items: [], text: '' }
+  try {
+    const state = new History(file).load(true)
+    if (!state) return result
+    const projects = new Map(state.projects.map((p) => [p.id, p.name]))
+    result.items = state.tasks.map((t) => ({
+      id: t.id,
+      label: [projects.get(t.pid), t.title || '未命名任务'].filter(Boolean).join(' · '),
+    }))
+    const task = state.tasks.find((t) => t.id === (id ?? state.current)) ?? state.tasks[0]
+    if (!task) return result
+    result.current = task.id
+    const lines: string[] = []
+    if (task.draft) lines.push('已保存的草稿\n' + task.draft)
+    if (task.board) lines.push('小黑板\n' + task.board)
+    try {
+      const prompts = new Set<string>()
+      for (const run of task.runs) {
+        if (!run.dispatch || !prompts.has(run.dispatch.id)) {
+          if (run.dispatch) prompts.add(run.dispatch.id)
+          lines.push('提问\n' + (run.dispatch?.message ?? run.prompt))
+        }
+        if (run.answer)
+          lines.push(
+            sender(run) + (run.state === '已完成' ? '' : ' · 未完成') + '\n' + run.answer,
+          )
+      }
+    } catch {
+      lines.push('无法读取这份对话，请检查任务历史或恢复备份。')
+    }
+    result.text = lines.join('\n\n')
+  } catch {
+    result.text = '无法读取任务列表，请检查记录文件或恢复备份。'
+  }
+  return result
 }

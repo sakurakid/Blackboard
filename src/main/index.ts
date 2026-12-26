@@ -1,4 +1,5 @@
 import { loadImage } from './images'
+import { savedText } from './history'
 import { presentOutput, type OutputTarget } from './outputs'
 import {
   app,
@@ -46,6 +47,9 @@ let worker: Electron.UtilityProcess | undefined,
   generation = 0,
   disconnected = false,
   reconnecting: Promise<unknown> | undefined
+const stateFile = path.join(data, 'state.json')
+let blocked = ''
+let hadState = fs.existsSync(stateFile)
 const panels = new Map<string, BrowserWindow>()
 // Follow the same turn even if its initial worker fails and a new attempt replaces it.
 const panelRoots = new WeakMap<BrowserWindow, string>()
@@ -89,12 +93,19 @@ function startWorker(recovering = false) {
       serviceName: 'Blackboard tasks',
     },
   )
+  blocked = ''
   worker = child
   // Snapshots and transient progress share one ordered worker port. Compare
   // against the last snapshot at delivery, never a selection captured at launch.
   let selected = ''
-  child.on('message', ({ key, value, error, result, progress }) => {
-    if (worker !== child || (disconnected && !key)) return
+  child.on('message', ({ key, value, error, result, progress, blocked: problem }) => {
+    if (worker !== child) return
+    if (problem) {
+      blocked = problem
+      child.kill()
+      return
+    }
+    if (blocked || (disconnected && !key)) return
     if (result) return showResult(result)
     if (!key) {
       // All durable changes and unknown owners still refresh every window.
@@ -109,7 +120,10 @@ function startWorker(recovering = false) {
       }
       return
     }
-    if (!error && typeof value?.current === 'string') selected = value.current
+    if (!error && typeof value?.current === 'string') {
+      selected = value.current
+      hadState = true
+    }
     const p = waits.get(key)
     waits.delete(key)
     if (error) p?.reject(new Error(error))
@@ -150,7 +164,8 @@ async function call(c: Request) {
 // An old control must never start a fresh worker. Only the main window can
 // explicitly load the persisted snapshot. A failed attempt stays disconnected.
 async function recover() {
-  const child = startWorker(true)
+  // Only a first launch blocked before Engine.open can start with no index.
+  const child = startWorker(hadState || !blocked)
   try {
     const snapshot = await post(child, { action: 'get' })
     if (worker !== child || quitting) throw Error('工作进程不可用')
@@ -316,6 +331,8 @@ ipcMain.handle('desk', async (e, c: Command) => {
     typeof c.action !== 'string'
   )
     throw Error('无效的请求')
+  if (c.action === 'savedText')
+    return disconnected && blocked && !quitting ? savedText(stateFile, blocked, c.id) : undefined
   if (c.action === 'reconnect') return reconnect()
   const check = requireConnected(e, c.action)
   if (c.action === 'openRun' && c.id && /^[a-f0-9-]{36}$/.test(c.id)) {

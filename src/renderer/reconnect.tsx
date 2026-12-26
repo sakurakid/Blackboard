@@ -1,4 +1,5 @@
-import React, { useState, useRef } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
+import type { OfflineText } from '../shared'
 import { CircleAlert, RefreshCw, Copy } from 'lucide-react'
 import './reconnect.css'
 
@@ -24,6 +25,19 @@ export function Reconnect({ text, reload }: { text: string; reload: () => Promis
   const pending = useRef(false)
   const [loading, setLoading] = useState(false)
   const [failed, fail] = useState(false)
+  const [saved, setSaved] = useState<OfflineText>()
+  const view = useRef(0)
+  async function load(id?: string) {
+    const seq = ++view.current
+    const item = await window.desk.savedText(id).catch(() => undefined)
+    if (seq === view.current) setSaved(item)
+  }
+  useEffect(() => {
+    void load()
+    return () => {
+      view.current++
+    }
+  }, [])
   async function retry() {
     if (pending.current) return
     pending.current = true
@@ -32,6 +46,7 @@ export function Reconnect({ text, reload }: { text: string; reload: () => Promis
     try {
       await reload()
     } catch {
+      await load(saved?.current)
       fail(true)
     } finally {
       setLoading(false)
@@ -43,10 +58,14 @@ export function Reconnect({ text, reload }: { text: string; reload: () => Promis
       <section>
         <h1>
           <CircleAlert className="gold" />
-          工作进程已断开
+          {saved ? '后台保护未就绪' : '工作进程已断开'}
         </h1>
-        <p>上次操作的结果还不能确认。旧命令可能仍在运行，请先核对现场。</p>
-        {text && (
+        <p>
+          {saved
+            ? saved.reason + '已暂停命令。'
+            : '上次操作的结果还不能确认，请先核对已写入的文件或其他操作。'}
+        </p>
+        {text && !saved?.text.includes(text) && (
           <div className="offline-copy">
             <div className="row">
               <strong className="grow">断开前的文字</strong>
@@ -55,7 +74,33 @@ export function Reconnect({ text, reload }: { text: string; reload: () => Promis
             <pre tabIndex={0}>{text}</pre>
           </div>
         )}
-        {failed && (
+        {saved && (!!saved.items.length || !!saved.text) && (
+          <div className="offline-copy saved-text">
+            <div className="row">
+              <strong>已保存 · 只读</strong>
+              {!!saved.items.length && (
+                <select
+                  aria-label="查看已保存的任务"
+                  disabled={loading}
+                  className="grow"
+                  value={saved.current}
+                  onChange={(e) => void load(e.currentTarget.value)}
+                >
+                  {saved.items.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {!!saved.text && <CopyText key={saved.current} text={saved.text} />}
+            </div>
+            <pre key={saved.current} tabIndex={0}>
+              {saved.text || '没有已保存的文字'}
+            </pre>
+          </div>
+        )}
+        {failed && !saved && (
           <p className="red" role="alert">
             载入失败。请检查记录文件和磁盘权限，再试一次。
           </p>

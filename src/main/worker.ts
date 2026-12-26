@@ -1,20 +1,30 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { desktopSnapshot } from './history'
 import { Engine } from './engine'
+import { protectWorker } from './worker-job'
 import { drainStops } from './commands'
 import { resolveOutput } from './outputs'
 import { hash, proposalKey } from './workspace'
 const port = process.parentPort
 let closing = false
 let visible = process.argv[3] !== 'hidden'
-const ready = Engine.open(
-  process.argv[2],
-  (progress) => {
-    if (!closing) port.postMessage({ refresh: true, progress })
-  },
-  process.env.DESK_TEST !== '1' || process.env.DESK_TEST_ACCOUNTS === '1',
-  process.argv[4] === 'recover',
-)
+async function openWorker() {
+  try {
+    await protectWorker()
+  } catch (e) {
+    port.postMessage({ blocked: e instanceof Error ? e.message : 'Windows 进程保护未启动。' })
+    throw e
+  }
+  return Engine.open(
+    process.argv[2],
+    (progress) => {
+      if (!closing) port.postMessage({ refresh: true, progress })
+    },
+    process.env.DESK_TEST !== '1' || process.env.DESK_TEST_ACCOUNTS === '1',
+    process.argv[4] === 'recover',
+  )
+}
+const ready = openWorker()
 void ready
   .then((engine) => {
     engine.onResult = (id, label) => {

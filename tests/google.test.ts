@@ -34,10 +34,13 @@ test('型号和 CLI 参数分离，保留 Codex 顺序，Gemini 系列内按推�
 test('旧任务迁移到三家 CLI，Google 仅接受清单里的 ID，隔离输入，重启后保留选择', async () => {
   const parent = path.resolve('.local-data/checks')
   fs.mkdirSync(parent, { recursive: true })
-  const dir = fs.mkdtempSync(path.join(parent, 'upgrade-'))
+  // The log path contains request IDs and may itself contain 429.
+  const dir = fs.mkdtempSync(path.join(parent, 'upgrade-429-'))
   const old = new Engine(dir)
   old.handle({ action: 'sample' })
   const saved = JSON.parse(fs.readFileSync(old.file, 'utf8'))
+  const marker = 'only-on-stdin-7XKQ'
+  saved.tasks[0].draft += '\n' + marker
   delete saved.tools.google
   fs.writeFileSync(old.file, JSON.stringify(saved))
   const e = new Engine(dir)
@@ -49,7 +52,8 @@ test('旧任务迁移到三家 CLI，Google 仅接受清单里的 ID，隔离输
     `#!/usr/bin/env node
     if(process.argv.includes('--version')){console.log('fixture');process.exit(0)}
     const data=JSON.parse(require('fs').readFileSync(0,'utf8'))
-    if(data.event!=='user'||!data.message.content.includes('429')||process.argv.join(' ').includes('429')||!process.argv.includes('gemini-Exact'))process.exit(2)
+    const marker = ${JSON.stringify(marker)}
+    if(data.event!=='user'||!data.message.content.includes('429')||!data.message.content.includes(marker)||process.argv.join(' ').includes(marker)||!process.argv.includes('gemini-Exact'))process.exit(2)
     console.log(JSON.stringify({event:'result',result:{status:'SUCCESS',response:'verified'}}))
   `,
   )

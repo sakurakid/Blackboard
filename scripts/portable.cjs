@@ -38,6 +38,7 @@ const runtime = new Set([
 function allowed(file) {
   return (
     runtime.has(file) ||
+    file === 'resources/app/out/main/Blackboard.Job.exe' ||
     /^locales\/[\w-]+\.pak$/.test(file) ||
     /^resources\/app\/out\/main\/chunks\/outputs-[\w-]+\.js$/.test(file) ||
     /^resources\/app\/out\/renderer\/assets\/(?:index|markdown|math)-[\w-]+\.(?:js|css)$/.test(
@@ -84,6 +85,7 @@ const guide = [
   '',
   '首次使用',
   '1. 把整个 Blackboard 文件夹解压到可写的位置。请勿在 ZIP 内直接运行。',
+  '   若提示后台保护未就绪，请检查解压是否完整及系统的 .NET Framework 4.x 与应用限制。',
   '2. 双击 Blackboard.exe。点「体验本地示例」可离线试用，无需模型账号。',
   '3. 发送消息前请安装并登录至少一个支持的 CLI。小黑板沿用本机 Codex、Claude Code 或 Antigravity。',
   '4. 点「直接讨论」即可聊天。打开 Git 项目后可分工开发、测试、审阅改动并提交到本地分支。',
@@ -102,6 +104,8 @@ function release(previous) {
   if (fs.existsSync(target) || fs.existsSync(checksum))
     throw Error('同版本文件已存在，未覆盖 ' + name)
   const items = inventory(app)
+  if (!items.some((x) => x.entry === productName + '/resources/app/out/main/Blackboard.Job.exe'))
+    throw Error('缺少 Windows 进程保护组件，请重新构建')
   const metadata = JSON.parse(
     fs.readFileSync(path.join(app, 'resources/app/package.json'), 'utf8'),
   )
