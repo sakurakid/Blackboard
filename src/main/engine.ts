@@ -829,6 +829,7 @@ export class Engine {
       'export function rotate(pool: Pool) {\n  const now = Date.now()\n  const ready = pool.available(now)\n  return ready.at(0) ?? null\n}\n',
     )
     t.board = '并发请求遇到 429 时，跳过还在冷却的账号。所有账号都在冷却时返回空值。'
+    t.sample = true
     t.ref = 'rotation.ts'
     t.draft = '请检查这次改动还有哪些边界情况。'
     activity(t, '本地示例写入 rotation.ts，未调用模型')
@@ -1668,9 +1669,10 @@ export class Engine {
               throw Error('任务、草稿或接收者已变化，请核对后重新发送审查')
             return this.send(t, version, { reviewKey: expectedDirect })
           case 'send':
+            if (desktop && t.id !== db.current) throw Error('任务已切换，请核对后重新发送')
             if (expectedDirect !== directKey(t.direct))
               throw Error('接收模型已变化，请核对后重新发送')
-            if (v && v !== t.draft) throw Error('草稿有变化，请重新发送')
+            if ((desktop || v) && v !== t.draft) throw Error('草稿有变化，请重新发送')
             return this.send(t, version)
           case 'discard':
             if (!t.proposal) throw Error('没有待处理建议')

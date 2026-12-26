@@ -96,12 +96,9 @@ export function shortcuts(db: Snapshot, task: Task) {
 }
 
 export function TaskLogo({ task }: { task: Task }) {
-  const { compared, provider } = taskAgent(task)
-  return compared ? (
+  return taskAgent(task).compared ? (
     <UsersRound className="compared" role="img" aria-label="分别回答" />
-  ) : (
-    <Logo p={provider} />
-  )
+  ) : null
 }
 
 export function FollowUp({

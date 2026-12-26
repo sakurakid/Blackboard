@@ -10,7 +10,7 @@ async function verifyProjectStart(p, check, resize, state) {
   assert.equal(await header.innerText(), project.name)
   assert.equal(await header.getAttribute('title'), project.path)
   assert.match(await greeting.textContent(), /main/)
-  assert.equal(await p.locator('.foot').getByText(project.name).count(), 0)
+  assert.equal(await p.locator('main header').getByText(project.name).count(), 0)
   assert.equal(await p.locator('.intro').count(), 0)
   const targets = [
     '.project-greeting h1',
@@ -99,7 +99,7 @@ async function verifyReadOnly(p, app, dir, shot, resize) {
   assert.equal(await label.textContent(), name)
   assert.match(await p.locator('.foot').innerText(), /只读目录/)
   assert.equal((await p.locator('main').innerText()).match(/只读/g)?.length, 1)
-  assert.equal(await p.locator('.foot .lucide-git-branch').count(), 0)
+  assert.equal(await p.locator('main header .lucide-git-branch').count(), 0)
   assert.equal(await p.locator('.branch-link,.access-select').count(), 0)
   assert.equal(await p.getByText('代码评审', { exact: true }).count(), 0)
   await shot('project-readonly')
@@ -135,7 +135,7 @@ async function verifyReadOnly(p, app, dir, shot, resize) {
       top: read('.project-greeting h1').top,
       head: read('main header').bottom,
       box: read('.box').top,
-      bottom: read('.foot').bottom,
+      bottom: read('.box').bottom,
       end: read('.usage').top,
       width: read('.project-greeting h1').width,
       main: read('main').width,
@@ -160,7 +160,7 @@ async function verifyReadOnly(p, app, dir, shot, resize) {
   assert.equal(fs.readFileSync(sent, 'utf8'), 'once')
   assert.equal(await p.locator('.project-greeting').count(), 0)
   assert.equal(await box.inputValue(), '')
-  assert.equal(await p.locator('.foot').getByText(name).count(), 1)
+  assert.equal(await p.locator('main header').getByText(name).count(), 1)
   assert.deepEqual(fs.readdirSync(folder).sort(), files.map((f) => path.basename(f)).sort())
 }
 module.exports = { verifyProjectStart, verifyReadOnly }

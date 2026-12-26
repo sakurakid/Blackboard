@@ -8,11 +8,6 @@
   color: var(--accent);
   background: var(--selected);
 }
-@container (max-width: 445px) {
-  .tools .context-size span {
-    display: none;
-  }
-}
 .usage-panel.context-panel {
   display: flex;
   flex-direction: column;

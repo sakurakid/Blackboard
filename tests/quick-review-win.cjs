@@ -42,8 +42,18 @@ async function run() {
   for (const key of ['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR']) env[key] = dir
   delete env.ANTHROPIC_BASE_URL
   env.DESK_TEST_ACCOUNTS = '1'
+  const scale = process.argv.includes('--scale')
+    ? 1.25
+    : process.argv.includes('--150')
+      ? 1.5
+      : process.argv.includes('--100')
+        ? 1
+        : 0
   const app = await _electron.launch({
-    args: env.DESK_APP ? [] : ['.'],
+    args: [
+      ...(env.DESK_APP ? [] : ['.']),
+      ...(scale ? ['--force-device-scale-factor=' + scale] : []),
+    ],
     executablePath: env.DESK_APP,
     env,
     timeout: 25000,
@@ -89,8 +99,47 @@ async function run() {
       assert(width + 1 >= required, JSON.stringify(metrics))
     return metrics
   }
+  const workspace = async () => {
+    const layout = await p.evaluate(() => {
+      const rect = (query) => document.querySelector(query).getBoundingClientRect()
+      const read = rect('.reading')
+      const stream = rect('.stream')
+      const edit = rect('.box')
+      const bar = rect('.work-summary')
+      const access = rect('.access-select')
+      return {
+        dpi: devicePixelRatio,
+        width: innerWidth,
+        height: innerHeight,
+        stream: stream.height,
+        bar: bar.height,
+        editor: edit.height,
+        left: Math.abs(edit.left - read.left),
+        right: Math.abs(edit.right - read.right),
+        permission:
+          access.height >= 24 &&
+          access.left >= edit.left &&
+          access.right <= edit.right &&
+          access.top > edit.top &&
+          access.bottom < edit.bottom,
+        clear:
+          stream.bottom <= bar.top &&
+          bar.bottom <= edit.top &&
+          edit.bottom <= rect('.usage').top,
+      }
+    })
+    console.log('Workspace layout', JSON.stringify(layout))
+    assert(layout.permission && layout.clear)
+    assert(layout.left <= 1 && layout.right <= 1)
+    assert(layout.bar <= 36 && layout.editor <= 102)
+    assert(layout.stream >= 280)
+    assert.equal(await p.locator('main .change-count').count(), 1)
+    assert.equal(await p.locator('main header .stats,main header .header-changes').count(), 0)
+    await fit()
+  }
   try {
     p.setDefaultTimeout(12500)
+    if (scale) assert.equal(await p.evaluate(() => devicePixelRatio), scale)
     await p.locator('.start-choice').first().waitFor()
     const db = await invoke('sample')
     assert.deepEqual(
@@ -104,10 +153,26 @@ async function run() {
     assert.equal(await send.count(), 0)
     await choose('Claude')
     await box.fill('编写升级说明，升级时必须保留用户配置。')
+    await p.evaluate(() => {
+      const main = document.querySelector('main')
+      const record = () => {
+        window.observedWidths.push(main.clientWidth)
+      }
+      window.observedWidths = []
+      record()
+      window.widthObserver = new ResizeObserver(record)
+      window.widthObserver.observe(main)
+    })
     await box.press('Enter')
     await p.getByText('新版已验证', { exact: false }).first().waitFor()
     await p.getByRole('button', { name: '换人审查' }).waitFor()
     assert.equal(read('calls'), 'claude\n')
+    const widths = await p.evaluate(() => {
+      window.widthObserver.disconnect()
+      return [...window.observedWidths, document.querySelector('main').clientWidth]
+    })
+    assert.equal(new Set(widths).size, 1, JSON.stringify(widths))
+    assert.equal(await p.locator('.side').count(), 0)
     await resize(860, 600)
     await shot('author')
     await choose('Google')
@@ -116,9 +181,32 @@ async function run() {
     assert.equal(await p.locator('.direct-recipients,.pair-recipients').count(), 0)
     assert.equal(read('calls'), 'claude\n')
     assert.match(await send.getAttribute('title'), /Google.*Gemini/)
-    await fit()
+    await workspace()
     await shot('small')
+    const agency = p.getByRole('button', { name: '自动协作', exact: true })
+    await agency.focus()
+    await p.keyboard.press('Tab')
+    assert.equal(await p.locator('.access-select:focus').count(), 1)
+    await p.getByTitle('查看全部改动').click()
+    await p.locator('.side .filetitle').waitFor()
+    await workspace()
+    await shot('diff-small')
+    const side = p.locator('.side')
+    assert.equal(await side.locator('.file-label').count(), 1)
+    assert.equal(await side.locator('.file-label').getAttribute('title'), '升级说明.md')
+    assert.match(await side.locator('.viewer').innerText(), /新增.*相对/s)
+    await side.getByTitle('撤回此文件本轮改动').click()
+    await p.getByText('撤回此文件的本轮改动？').waitFor()
+    await p.keyboard.press('Escape')
+    await side.locator('.added .line-number').last().click()
+    await side.getByLabel('行批注').fill('未确认的备注')
+    await side.locator('.filetitle .file-note-dot').waitFor()
+    await side.getByTitle('取消批注').click()
+    await side.locator('.file-note-dot').waitFor({ state: 'detached' })
+    assert.equal(await box.inputValue(), '')
+    await p.getByTitle('收起右栏').click()
     await resize(1280, 860)
+    await workspace()
     await shot('ready')
     await send.click()
     await p.getByText('升级会覆盖用户配置。', { exact: false }).first().waitFor()
@@ -142,6 +230,7 @@ async function run() {
       .waitFor()
     await p.keyboard.press('Escape')
     await p.locator('dialog[open]').waitFor({ state: 'hidden' })
+    await workspace()
     await shot('answer')
     await resize(860, 600)
     await box.fill('再核对一下恢复步骤')

@@ -45,13 +45,7 @@
   width: 13px;
   height: 13px;
 }
-.foot .branch-link {
-  width: 0;
-  justify-content: start;
-  padding: 4px;
-  color: #b6b7c1;
-}
-.foot .branch-link svg.lucide:last-child {
+main header .branch-link svg.lucide:last-child {
   width: 12px;
 }
 .convert-branch,

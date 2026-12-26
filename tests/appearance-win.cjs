@@ -74,7 +74,7 @@ function inspect(selectors) {
     .map((el) => el.title || el.textContent)
   const overflow = Array.from(
     document.querySelectorAll(
-      '.tools,.foot,.box,.usage,.quota-entry,.home-head,.starters,.project,.tab,.find,.sidebar-actions,.filters .seg,.task,.preferences,.preferences [role=tabpanel]',
+      '.tools,.foot,.box,.work-summary,.delivery,.project-path,.usage,.quota-entry,.home-head,.starters,.project,.tab,.find,.sidebar-actions,.filters .seg,.task,.preferences,.preferences [role=tabpanel]',
     ),
   )
     .filter((el) => el.scrollWidth > el.clientWidth + 1)
@@ -98,7 +98,13 @@ async function run() {
     ? path.resolve('.local-data/screens')
     : undefined
   if (output) fs.mkdirSync(output, { recursive: true })
-  const scale = process.argv.includes('--scale') ? 1.25 : process.argv.includes('--100') ? 1 : 0
+  const scale = process.argv.includes('--150')
+    ? 1.5
+    : process.argv.includes('--scale')
+      ? 1.25
+      : process.argv.includes('--100')
+        ? 1
+        : 0
   const app = await _electron.launch({
     args: scale ? ['--force-device-scale-factor=' + scale] : [],
     executablePath: path.resolve('dist/windows/Blackboard.exe'),
@@ -232,12 +238,29 @@ async function run() {
     assert(fs.existsSync(path.join(dir, 'sent')))
     await p.evaluate(() => window.desk.invoke({ action: 'sample' }))
     await p.reload()
+    await p.getByTitle('查看全部改动').waitFor()
+    assert.equal(await p.locator('.side').count(), 0)
+    await check(
+      'workspace-clean',
+      '.project-path',
+      '.change-count',
+      '.commit-work',
+      '.access-select',
+    )
+    await p.getByTitle('查看全部改动').click()
     await p.locator('.filetitle').waitFor()
+    assert.equal(await p.locator('.side .change-list').count(), 0)
+    assert.equal(await p.locator('.side .file-label').count(), 1)
+    assert.equal(await p.locator('.file-label').first().getAttribute('title'), 'rotation.ts')
+    assert.match(await p.locator('.side .viewer').innerText(), /修改.*相对/s)
+    assert.match(await p.locator('.intro').innerText(), /本地示例.*尚未调用模型/)
     const projectChecks = [
+      '.project-path',
+      '.change-count',
       '.commit-work',
       '.send-review',
       '.intro p',
-      '.file.active',
+      '.filetitle .file-label',
       '.task.active',
       '.access-select',
       '.foot button',

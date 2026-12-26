@@ -212,18 +212,6 @@ article.turn:first-of-type {
 .receipt button.test-link {
   margin: 0;
 }
-.foot button.agency {
-  gap: 5px;
-  margin-right: 4px;
-  padding-inline: 3px;
-  color: #b6b7c1;
-}
-.foot .agency:after {
-  content: '';
-  height: 12px;
-  border-right: 1px solid #404046;
-  margin-left: 6px;
-}
 .send.stopping {
   background: #ffc0c2;
   color: #331621;

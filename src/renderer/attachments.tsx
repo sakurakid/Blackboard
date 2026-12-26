@@ -101,7 +101,8 @@ export function useImages(
       e.preventDefault()
       close()
       const input = e.currentTarget.querySelector('textarea')
-      if (input && files.every((f) => f.type.startsWith('image/'))) {
+      if (!input || input.readOnly) return
+      if (files.every((f) => f.type.startsWith('image/'))) {
         input.focus()
         insertCaption(input, e.clipboardData)
       }
@@ -123,7 +124,9 @@ export function useImages(
       if (!e.dataTransfer.types.includes('Files')) return
       e.preventDefault()
       close()
-      e.currentTarget.querySelector('textarea')?.focus()
+      const input = e.currentTarget.querySelector('textarea')
+      if (!input || input.readOnly) return
+      input.focus()
       void add([...e.dataTransfer.files])
     },
   }

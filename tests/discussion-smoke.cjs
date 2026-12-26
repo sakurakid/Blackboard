@@ -75,7 +75,7 @@ console.log(JSON.stringify({type:'turn.completed'}))
     await p.keyboard.press(key + '+n')
     await focusBox()
     assert.equal(
-      await p.locator('.side, .access-select, .branch-link, .foot .lucide-git-branch').count(),
+      await p.locator('.side, .access-select, .branch-link, main header .lucide-git-branch').count(),
       0,
     )
     await p.keyboard.press('Control+Tab')

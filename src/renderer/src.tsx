@@ -24,7 +24,7 @@ import {
   type SavedRuns,
 } from './refresh'
 import { Mark, ProjectGreeting, Starters, Welcome } from './start'
-import { Diff, FileLabel, ChangeList, OlderNotes } from './review'
+import { Diff, FileLabel, ChangeList, ChangeKind, FileNote, OlderNotes } from './review'
 import { ReviewNotes } from './review-notes'
 import { canWrite, restrictEdits } from '../intent'
 import { OutputLink } from './outputs'
@@ -229,6 +229,10 @@ function SentContext({ task, step }: { task: string; step: string }) {
   return <pre className="document">{text || '当时没有附加资料'}</pre>
 }
 
+function changesTask(action: string) {
+  return ['new', 'quick', 'sample', 'talk', 'select'].includes(action)
+}
+
 function App() {
   const commitVersion = useRef('')
   const [noteBook] = useState(() => new ReviewNotes())
@@ -279,9 +283,14 @@ function App() {
     if (c.action === 'fetch' || c.action === 'probe') setError('')
     const current = updates.capture(currentId.current)
     const before = editRevision.current
+    // A switch can finish between a paste and Enter. Freeze the outgoing DOM
+    // node before IPC, including the gap before React commits its busy state.
+    const outgoing = changesTask(c.action) ? input.current : null
+    const from = currentId.current
     if (lock) {
       updates.begin()
       pending.current = c
+      if (outgoing) outgoing.readOnly = true
       setBusyAction(c.action)
       if (c.action === 'model') setUnsent('')
       if (c.action === 'direct') {
@@ -345,7 +354,7 @@ function App() {
         if (!sent) chooseFile(noteBook.lastFile(snapshot.current))
         setSourceView(false)
 
-        if (['new', 'quick', 'sample', 'talk', 'select'].includes(c.action)) {
+        if (changesTask(c.action)) {
           setQ('')
           if (chosen) collapse((ids) => ids.filter((id) => id !== chosen.pid))
           if (c.action === 'new') requestAnimationFrame(() => input.current?.focus())
@@ -370,6 +379,9 @@ function App() {
       setError((e as Error).message.replace(/^.*?Error: /, '').slice(0, 540))
     } finally {
       if (lock && issued === session.current.generation) {
+        // A successful switch replaces the textarea (keyed by task). Only
+        // unlock this one on failure or when reusing the same empty task.
+        if (outgoing && currentId.current === from) outgoing.readOnly = false
         pending.current = null
         setBusyAction('')
         updates.end()
@@ -784,7 +796,11 @@ function App() {
     setFilter('全部')
     requestAnimationFrame(() => input.current?.focus())
   }
+  function editingCurrentTask() {
+    return !!t && t.id === currentId.current && !!input.current && !input.current.readOnly
+  }
   async function sendMessage(review = false) {
+    if (!editingCurrentTask() || input.current?.value !== draft.replace(/\r\n?/g, '\n')) return
     // A key press can arrive in the same event as the selection, before React
     // commits the busy state. Do not queue a send against either set of recipients.
     if (
@@ -831,7 +847,12 @@ function App() {
     }
   }
   function updateDraft(value: string) {
-    if (session.current.offline || generation !== session.current.generation) return
+    if (
+      session.current.offline ||
+      generation !== session.current.generation ||
+      !editingCurrentTask()
+    )
+      return
     editRevision.current++
     if (unsent) setUnsent('')
     setDraft(value)
@@ -1241,6 +1262,9 @@ function App() {
       <div className="row filetitle">
         <FileCode2 />
         <FileLabel path={f?.path || ''} />
+        {files.length === 1 &&
+          !mergedView &&
+          taskNotes.some((note) => note.file === f.path) && <FileNote />}
         {t && !mergedView && !t.closed && f && f.kind !== 'D' && (
           <OutputLink
             id={t.id}
@@ -1305,11 +1329,15 @@ function App() {
     if (!t || !d || t.closed || t.commit || executing || t.proposal || !files.length)
       return null
     return (
-      <div className="result">
+      <div className="result work-summary">
         <div className="row delivery">
-          <button className="grow" onClick={() => panel('改动')} title="查看全部改动">
+          <button
+            className="grow change-count"
+            onClick={() => reopenPanel('改动')}
+            title="查看全部改动"
+          >
             <FileDiff />
-            {files.length} 个文件 {stats}
+            {files.length} 个文件 {stats} <ChevronRight />
           </button>
           {openPage}
           {testButton}
@@ -1604,17 +1632,38 @@ function App() {
                 <PanelLeft />
               </button>
             )}
-            <div className="tab row" title={t?.title}>
-              {t ? <TaskLogo task={t} /> : <Layers />}
-              <span className="ellipsis">{t?.title || '开始'}</span>
+            <div className="tab" title={t?.title}>
+              <div className="row tab-title">
+                {t ? <TaskLogo task={t} /> : <Layers />}
+                <span className="ellipsis">{t?.title || '开始'}</span>
+              </div>
+              {t && p && !discussing && !projectStart && (
+                <div className="row project-path">
+                  <span className="ellipsis" title={p.path}>
+                    {projectName}
+                  </span>
+                  {t.branch && (
+                    <span className="row branch-name" title={t.branch}>
+                      <GitBranch />
+                      <span className="ellipsis">{t.branch}</span>
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
+            <span className="grow" />
             <button
               title={t && !discussing ? '在当前项目新建对话' : '新建讨论'}
               onClick={() => newChat()}
             >
               <Plus />
             </button>
-            <span className="grow" />
+            {discussing && !left && (
+              <button onClick={add}>
+                <FolderOpen />
+                打开项目
+              </button>
+            )}
             {t && (
               <>
                 {t.archived && (
@@ -1628,21 +1677,45 @@ function App() {
                     恢复任务
                   </button>
                 )}
-                {live(t) && !running && (
+                {live(t) && !running && !(testButton && label(t) === '测试失败') && (
                   <small className="row">
                     {marks(t)}
                     {label(t)}
                   </small>
                 )}
-                {!sideOpen && files.length > 0 && !discussing && (
-                  <button
-                    className="header-changes"
-                    title="查看文件改动"
-                    onClick={() => reopenPanel('改动')}
-                  >
-                    <FileDiff />
-                    改动 {files.length}
-                  </button>
+                {!discussing && (
+                  <>
+                    {canChoose && (
+                      <button
+                        className="branch-link"
+                        title="选择工作分支"
+                        disabled={running || busy}
+                        onClick={(e) =>
+                          pop?.kind === 'convert'
+                            ? hide()
+                            : openBranch(e.currentTarget, 'convert')
+                        }
+                      >
+                        <GitBranch />
+                        <span className="ellipsis">选择工作分支</span>
+                        <ChevronDown />
+                      </button>
+                    )}
+                    {projectStart && t.branch && (
+                      <span className="row branch-name" title={t.branch}>
+                        <GitBranch />
+                        <span className="ellipsis">{t.branch}</span>
+                      </span>
+                    )}
+                    <button
+                      disabled={t.closed}
+                      onClick={() => action('reveal')}
+                      aria-label="打开工作目录"
+                      title={'打开工作目录 · ' + t.dir}
+                    >
+                      <FolderOpen />
+                    </button>
+                  </>
                 )}
                 <button title="任务详情" onClick={picker('more')}>
                   <MoreHorizontal />
@@ -1707,24 +1780,15 @@ function App() {
                 )}
                 {!t.runs.length && !starting && (
                   <div className="intro">
-                    <div className="row">
-                      <span className="mark">
-                        {discussing ? <MessagesSquare /> : <GitBranch />}
-                      </span>
-                      <div>
-                        <b>{t.title}</b>
-                        <small className="row">
-                          {projectName} ·{' '}
-                          {discussing
-                            ? '无项目 · 只读'
-                            : t.branch
-                              ? '独立工作树'
-                              : p.base
-                                ? '开发时新建工作分支'
-                                : '只读目录'}
-                        </small>
-                      </div>
-                    </div>
+                    {t.sample ? (
+                      <small className="row intro-heading">
+                        <FileCode2 /> 本地示例 · 尚未调用模型
+                      </small>
+                    ) : t.board ? (
+                      <small className="row intro-heading">
+                        <BookOpen /> 任务说明
+                      </small>
+                    ) : null}
                     <p>
                       {t.board ||
                         (discussing
@@ -1734,9 +1798,6 @@ function App() {
                             : '使用 + 引用文件，或粘贴图片提问。当前目录没有可用的 Git 分支。')}
                     </p>
                     {starters}
-                    {p.name.endsWith('· 示例') && (
-                      <small>本地示例 · 改动由示例生成，尚未调用模型</small>
-                    )}
                   </div>
                 )}
                 <Turns
@@ -1821,7 +1882,6 @@ function App() {
                     </div>
                   </div>
                 )}
-                {controls()}
                 <MergeStatus
                   task={t}
                   inspect={comparable ? () => showRevision(false) : undefined}
@@ -1865,6 +1925,13 @@ function App() {
               </div>
             </div>
             <div className="compose">
+              {controls()}
+              {((pageInFooter && openPage) || (projectStart && testButton)) && (
+                <div className="row project-links">
+                  {pageInFooter && openPage}
+                  {projectStart && testButton}
+                </div>
+              )}
               {toolMissing ? (
                 <div className="row login-note">
                   <span className="grow">
@@ -2003,6 +2070,7 @@ function App() {
                   key={t.id}
                   autoFocus={!modal}
                   aria-label="消息草稿"
+                  readOnly={changesTask(busyAction)}
                   ref={input}
                   value={draft}
                   maxLength={40000}
@@ -2031,6 +2099,11 @@ function App() {
                   }
                   onChange={(e) => updateDraft(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.currentTarget.readOnly && e.key === 'Enter') {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      return
+                    }
                     if (
                       e.key === 'Enter' &&
                       !e.shiftKey &&
@@ -2074,8 +2147,70 @@ function App() {
                     <Layers />
                     <span>上下文</span>
                   </button>
+                  <div className="foot row">
+                    {direct ? (
+                      <>
+                        <span>
+                          {direct.kind === 'pair' ? '执行可写 · 复核只读' : '本轮只读'}
+                        </span>
+                        {direct.source && !sourceIssue && d.selectedExcerpt && (
+                          <span className="ellipsis">原问题或回答有省略</span>
+                        )}
+                        {direct.kind === 'review' && (
+                          <span className="ellipsis" title={d.diffNote}>
+                            {direct.revision !== options?.revision
+                              ? '改动已变化，请重新选择审阅'
+                              : d.reviewBasis?.count === 0
+                                ? '未附原始要求 · ' + d.diffSummary
+                                : d.reviewBasis?.clipped
+                                  ? '要求有省略 · ' + d.diffSummary
+                                  : d.diffSummary}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          className="agency"
+                          aria-pressed={!t.single}
+                          aria-label={t.single ? '仅当前模型' : '自动协作'}
+                          disabled={running}
+                          title={
+                            t.single
+                              ? '仅使用当前模型，点击恢复自动协作'
+                              : '参与模型可收到本轮消息、图片与任务资料。修改时还可读写项目、运行测试。点击仅使用当前模型'
+                          }
+                          onClick={() => action('single', t.single ? 'no' : 'yes')}
+                        >
+                          {t.single ? <UserRound /> : <UsersRound />}
+                          <span>{t.single ? '仅当前模型' : '自动协作'}</span>
+                        </button>
+                        {p.git && p.base ? (
+                          <select
+                            aria-label="本轮权限"
+                            className={
+                              'access-select' + (canWrite(draft, t.access) ? ' allowed' : '')
+                            }
+                            disabled={running || busy}
+                            title="自动判断，模糊请求只读。可锁定只读，或仅本轮允许在独立工作树中修改。"
+                            value={t.access || 'auto'}
+                            onChange={(e) => action('access', e.target.value)}
+                          >
+                            <option value="auto">自动 · {writable ? '可写' : '只读'}</option>
+                            <option value="read">锁定只读</option>
+                            <option value="write">
+                              {restrictEdits(draft) ? '本轮只读（原文限制）' : '本轮可写'}
+                            </option>
+                          </select>
+                        ) : (
+                          <span>{discussing || t.branch ? '只读' : '只读目录'}</span>
+                        )}
+                      </>
+                    )}
+                  </div>
                   {paused && (
                     <button
+                      aria-label={t.unread ? '有新结果 · 回到底部' : '回到底部'}
                       className={'jump-latest' + (t.unread ? ' new-result' : '')}
                       title={t.unread ? '有新结果 · 回到底部' : '回到底部'}
                       onClick={latest}
@@ -2158,113 +2293,6 @@ function App() {
                   </button>
                 </div>
               </div>
-              <div className="foot row">
-                {direct ? (
-                  <>
-                    <span>{direct.kind === 'pair' ? '执行可写 · 复核只读' : '本轮只读'}</span>
-                    {direct.source && !sourceIssue && d.selectedExcerpt && (
-                      <span className="ellipsis">原问题或回答有省略</span>
-                    )}
-                    {direct.kind === 'review' && (
-                      <span className="ellipsis" title={d.diffNote}>
-                        {direct.revision !== options?.revision
-                          ? '改动已变化，请重新选择审阅'
-                          : d.reviewBasis?.count === 0
-                            ? '未附原始要求 · ' + d.diffSummary
-                            : d.reviewBasis?.clipped
-                              ? '要求有省略 · ' + d.diffSummary
-                              : d.diffSummary}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <button
-                      className="agency"
-                      disabled={running}
-                      title={
-                        t.single
-                          ? '仅使用当前模型，点击恢复自动协作'
-                          : '参与模型可收到本轮消息、图片与任务资料。修改时还可读写项目、运行测试。点击仅使用当前模型'
-                      }
-                      onClick={() => action('single', t.single ? 'no' : 'yes')}
-                    >
-                      {t.single ? <UserRound /> : <UsersRound />}
-                      {t.single ? '仅当前模型' : '自动协作'}
-                    </button>
-                    {p.git && p.base ? (
-                      <select
-                        aria-label="本轮权限"
-                        className={
-                          'access-select' + (canWrite(draft, t.access) ? ' allowed' : '')
-                        }
-                        disabled={running || busy}
-                        title="自动判断，模糊请求只读。可锁定只读，或仅本轮允许在独立工作树中修改。"
-                        value={t.access || 'auto'}
-                        onChange={(e) => action('access', e.target.value)}
-                      >
-                        <option value="auto">自动 · {writable ? '可写' : '只读'}</option>
-                        <option value="read">锁定只读</option>
-                        <option value="write">
-                          {restrictEdits(draft) ? '本轮只读（原文限制）' : '本轮可写'}
-                        </option>
-                      </select>
-                    ) : (
-                      <span>{discussing || t.branch ? '只读' : '只读目录'}</span>
-                    )}
-                  </>
-                )}
-                {discussing ? (
-                  <>
-                    <span className="grow">· 无项目</span>
-                    {!left && (
-                      <button onClick={add}>
-                        <FolderOpen />
-                        打开项目
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    {!projectStart && (
-                      <span className="ellipsis" title={p.path}>
-                        {projectName}
-                      </span>
-                    )}
-                    {canChoose ? (
-                      <button
-                        className="grow branch-link"
-                        title="选择工作分支"
-                        disabled={running || busy}
-                        onClick={(e) =>
-                          pop?.kind === 'convert'
-                            ? hide()
-                            : openBranch(e.currentTarget, 'convert')
-                        }
-                      >
-                        <GitBranch />
-                        <span className="ellipsis">选择工作分支</span>
-                        <ChevronDown />
-                      </button>
-                    ) : t.branch ? (
-                      <>
-                        <GitBranch />
-                        <span className="grow ellipsis" title={t.branch}>
-                          {t.branch}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="grow" />
-                    )}
-                    {projectStart && testButton}
-                    {pageInFooter && openPage}
-                    <button disabled={t.closed} onClick={() => action('reveal')} title={t.dir}>
-                      <FolderOpen />
-                      工作目录
-                    </button>
-                  </>
-                )}
-              </div>
               {starting && <div className="quick-prompts">{starters}</div>}
             </div>
           </>
@@ -2282,7 +2310,7 @@ function App() {
                   onClick={() => panel(n)}
                 >
                   {[<FileDiff />, <BookOpen />, <Clock3 />][i]}
-                  {n} {i === 0 ? files.length : ''}
+                  {n} {i === 0 && files.length > 1 ? files.length : ''}
                 </button>
               ),
             )}
@@ -2320,13 +2348,11 @@ function App() {
                     {history
                       ? (mergedView ? '已合并 · ' : integrated ? '任务提交 · ' : '已提交 · ') +
                         revision?.slice(0, 8) +
-                        ' · ' +
-                        files.length +
-                        ' 个文件 · 只读'
+                        ' · 只读'
                       : t.commit
                         ? '提交后新增的工作树改动 · 未提交'
                         : t.branch
-                          ? '工作树改动 · ' + files.length + ' 个文件'
+                          ? '工作树改动'
                           : '目录现有改动 · 只读'}
                   </span>
                   {!!reviewed?.length && (
@@ -2355,7 +2381,7 @@ function App() {
                 {!mergedView && olderNotes.length > 0 && (
                   <OlderNotes key={t.id} notes={olderNotes} book={noteBook} />
                 )}
-                {f && (
+                {f && files.length > 1 && (
                   <ChangeList
                     files={files}
                     active={f.path}
@@ -2378,6 +2404,7 @@ function App() {
                 ) : (
                   <>
                     <div className="row viewer">
+                      {files.length === 1 && <ChangeKind file={f} />}
                       <span
                         className="grow ellipsis"
                         title={history ? previous + ' → ' + revision : t.head}

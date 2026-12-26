@@ -146,6 +146,7 @@ async function run() {
     }
     const project = performance.now()
     await p.getByText('体验本地示例', { exact: true }).click()
+    await p.getByTitle('查看全部改动').click()
     await p.locator('.filetitle').waitFor()
     const projectMs = Math.round(performance.now() - project)
     const projectMiB = await memory()

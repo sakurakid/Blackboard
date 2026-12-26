@@ -21,7 +21,8 @@ function suggestion(
 }
 
 // Use the same accepted snapshot as the thread. Remember only explicit choices,
-// never the whole task, its replies or automatic hints from the last visit.
+// never the whole task or its replies. A hint can pick a tab for the first
+// click, but a model starting work must never resize the conversation.
 export function usePanels(
   task: Task | undefined,
   discussion: boolean,
@@ -36,7 +37,7 @@ export function usePanels(
   const choice = id ? choices.get(id) : undefined
   const suggested = suggestion(task, discussion, changes, executing)
   const activeTab = choice?.tab ?? suggested ?? (discussion ? '黑板' : '改动')
-  const sideOpen = !!id && (choice?.open ?? !!suggested) && (!compact || front === id)
+  const sideOpen = !!id && !!choice?.open && (!compact || front === id)
   const left = showTasks && !(compact && sideOpen)
 
   function remember(open: boolean, tab?: Tab) {
@@ -50,7 +51,7 @@ export function usePanels(
   }
 
   function panel(tab?: Tab) {
-    remember(true, tab)
+    remember(true, tab ?? activeTab)
     if (compact) setFront(id)
   }
   function closePanel() {

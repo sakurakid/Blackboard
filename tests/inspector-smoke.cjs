@@ -95,6 +95,12 @@ else {
     await p.locator('button.retry-step').waitFor()
     assert.equal(await p.locator('dialog[open]').count(), 0)
     const step = p.locator('.substep').first()
+    assert.equal(
+      await p.locator('.side').count(),
+      0,
+      'A failure should not take over the workspace',
+    )
+    await p.getByTitle('改动与黑板').click()
     await step.waitFor({ timeout: 5000 })
     assert.match(await active.textContent(), /进展/)
     assert.match(await step.getAttribute('title'), /按住 Alt/)

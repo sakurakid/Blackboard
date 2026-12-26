@@ -89,6 +89,8 @@ async function run() {
     }
     assert.equal(await p.locator('.side').count(), 0)
     await toOther()
+    assert.equal(await p.locator('.side').count(), 0)
+    await p.getByTitle('改动与黑板').click()
     await p.locator('.side header button').filter({ hasText: '黑板' }).click()
     const board = p.locator('.side header [aria-pressed=true]')
     await box.fill('前台任务的草稿')

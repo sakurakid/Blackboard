@@ -42,6 +42,26 @@ test('桌面连续输入一次保存、退出立即落盘，其他操作见到�
   e.flushDrafts()
   assert.equal(new Engine(root).db.tasks[0].draft, t.draft)
 })
+test('桌面切换任务立即保存旧稿，拒绝迟来的旧发送和正文不符的发送', async (ctx) => {
+  const { e, t, root } = setup(ctx)
+  const original = t.id
+  await e.request({ action: 'draft', id: original, value: '甲的草稿' })
+  await e.request({ action: 'talk' })
+  const next = e.db.current
+  assert.notEqual(original, next)
+  await e.request({ action: 'draft', id: next, value: '乙的草稿' })
+  await e.request({ action: 'select', id: original })
+  const stored = new Engine(root)
+  assert.equal(stored.db.current, original)
+  assert.equal(stored.db.tasks.find((row) => row.id === next)?.draft, '乙的草稿')
+  await assert.rejects(e.request({ action: 'send', id: next, value: '乙的草稿' }), /任务已切换/)
+  for (const value of ['', '不同的内容']) {
+    await assert.rejects(e.request({ action: 'send', id: original, value }), /草稿有变化/)
+  }
+  assert.equal(t.draft, '甲的草稿')
+  assert.equal(e.db.tasks.find((row) => row.id === next)?.draft, '乙的草稿')
+  assert(e.db.tasks.every((row) => row.runs.length === 0))
+})
 test('任务重命名，黑板结论在日志截断后保留、不会重复或覆盖外部修订，仅提示规则文件', (ctx) => {
   const { root, e, t, doTask } = setup(ctx)
   doTask('rename', '持久的接口约定')

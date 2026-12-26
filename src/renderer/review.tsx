@@ -13,6 +13,25 @@ export function FileLabel({ path }: { path: string }) {
   )
 }
 
+export function FileNote() {
+  return (
+    <span
+      className="file-note-dot"
+      role="img"
+      aria-label="有未加入草稿的批注"
+      title="有未加入草稿的批注"
+    />
+  )
+}
+
+export function ChangeKind({ file }: { file: Change }) {
+  return (
+    <small className={file.kind === 'A' ? 'green' : 'gold'}>
+      {{ A: '新增', M: '修改', D: '删除', '?': '待核对' }[file.kind]}
+    </small>
+  )
+}
+
 export const ChangeList = React.memo(function ChangeList({
   files,
   active,
@@ -77,14 +96,7 @@ export const ChangeList = React.memo(function ChangeList({
             <FileCode2 className="blue" />
           )}
           <FileLabel path={x.path} />
-          {noted.has(x.path) && (
-            <span
-              className="file-note-dot"
-              role="img"
-              aria-label="有未加入草稿的批注"
-              title="有未加入草稿的批注"
-            />
-          )}
+          {noted.has(x.path) && <FileNote />}
           {x.omitted ? (
             <small>大文件</small>
           ) : /\.(?:png|jpe?g|webp|gif)$/i.test(x.path) ? (
@@ -95,9 +107,7 @@ export const ChangeList = React.memo(function ChangeList({
               <span className="stats red">−{x.minus}</span>
             </>
           )}
-          <small className={x.kind === 'A' ? 'green' : 'gold'}>
-            {{ A: '新增', M: '修改', D: '删除', '?': '待核对' }[x.kind]}
-          </small>
+          <ChangeKind file={x} />
         </button>
       ))}
     </div>

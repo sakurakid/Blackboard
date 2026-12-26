@@ -50,6 +50,7 @@ const { _electron } = require('playwright-core'),
         await shot('welcome')
         await click('体验本地示例')
       }
+      await title('查看全部改动')
       await p.locator('.filetitle').waitFor()
       await shot('desk')
       assert(
@@ -197,7 +198,7 @@ const { _electron } = require('playwright-core'),
         0,
       )
       await p
-        .locator('.foot')
+        .locator('main header')
         .getByText(/task\//)
         .waitFor()
       assert.equal(await p.locator('.compose textarea').inputValue(), '保持这份草稿')
@@ -205,6 +206,7 @@ const { _electron } = require('playwright-core'),
       await click('保留分支并清理')
       await click('确认结束')
       await p.locator('.tree .task').filter({ hasText: '修复 429' }).first().click()
+      await title('查看全部改动')
       await p.locator('.filetitle').waitFor()
 
       assert.equal(errors.length, 0)

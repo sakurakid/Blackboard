@@ -13,6 +13,7 @@ const scenarios = [
   ['account-refresh-win'],
   ['partner-win'],
   ['reading-smoke'],
+  ['switch-edit-win'],
   ['direct-smoke'],
   ['workflow-smoke'],
   ['review-win', '--smoke'],
