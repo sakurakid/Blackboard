@@ -30,4 +30,7 @@ for (const test of [
   const args = [path.join(__dirname, test + '.cjs')]
   if (test === 'review-win') args.push('--smoke')
   execFileSync(process.execPath, args, { env, stdio: 'inherit' })
+  if (test === 'review-win') {
+    execFileSync(process.execPath, [...args, '--files'], { env, stdio: 'inherit' })
+  }
 }

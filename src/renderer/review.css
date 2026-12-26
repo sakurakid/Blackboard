@@ -68,39 +68,95 @@
   color: #adaeb5;
   padding-left: 12px;
 }
+.review-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.review-panel > .path,
+.review-panel > .viewer,
+.review-panel > .caption,
+.review-panel > .filetitle {
+  flex: none;
+}
+.review-panel > .caption {
+  padding-block: 4px;
+  margin: 2px 0;
+}
+.change-list {
+  flex: none;
+  max-height: clamp(108px, 22vh, 216px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 2px;
+}
+.change-list .file.active {
+  background: #243331;
+  box-shadow: inset 2px 0 var(--mint);
+}
+.change-list .file:focus-visible {
+  outline-offset: -2px;
+}
+.review-panel .viewer {
+  margin-top: 4px;
+  padding-block: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.review-panel .viewer button {
+  padding: 4px 6px;
+}
+.review-panel > .filetitle {
+  padding: 6px 12px;
+  gap: 4px;
+  background: #191c1f;
+}
+.review-panel .filetitle .file-label small {
+  display: block;
+}
+.review-panel > .diff {
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+  background-color: #181b1e;
+}
+.review-panel > .pad,
+.review-panel > .gold {
+  max-height: 24%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 .diff .line-number {
-  padding: 0;
+  flex: none;
+  display: block;
+  text-align: right;
+  padding: 0 9px 0 3px;
   min-width: 37px;
   min-height: 0;
   border-radius: 0;
   position: relative;
   font: inherit;
-  color: inherit;
+  color: #8e8e8e;
   background: transparent;
 }
-.diff .line-number span {
-  display: block;
-  width: auto;
-  min-width: 37px;
+/* Create one affordance on the active row, not an SVG subtree on every line. */
+.can-note > div:is(:hover, :focus-within, .selected-line) .line-number {
+  color: transparent;
 }
-.line-number svg.lucide {
+.can-note > div:is(:hover, :focus-within, .selected-line) .line-number::after {
+  content: '+';
   position: absolute;
   right: 6px;
   top: 50%;
   transform: translateY(-50%);
   width: 17px;
   height: 17px;
-  padding: 1px;
+  font: 16px/16px 'Segoe UI', sans-serif;
+  text-align: center;
   background: #377ad7;
   color: white;
   border-radius: 4px;
-  opacity: 0;
-}
-.can-note > div:is(:hover, :focus-within, .selected-line) .line-number svg {
-  opacity: 1;
-}
-.can-note > div:is(:hover, :focus-within, .selected-line) .line-number span {
-  opacity: 0;
 }
 .diff .selected-line {
   box-shadow: inset 3px 0 #76adfb;

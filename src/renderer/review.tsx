@@ -1,5 +1,97 @@
 import React, { useState } from 'react'
-import { Plus, X } from 'lucide-react'
+import { Check, FileCode2, X } from 'lucide-react'
+import type { Change } from '../shared'
+
+export function FileLabel({ path }: { path: string }) {
+  const split = path.lastIndexOf('/')
+  return (
+    <span className="grow file-label" title={path}>
+      <span className="ellipsis">{path.slice(split + 1)}</span>
+      {split > 0 && <small className="ellipsis">{path.slice(0, split)}</small>}
+    </span>
+  )
+}
+
+export const ChangeList = React.memo(function ChangeList({
+  files,
+  active,
+  history,
+  seen,
+  select,
+}: {
+  files: Change[]
+  active: string
+  history: boolean
+  seen: string[]
+  select: (path: string) => void
+}) {
+  const list = React.useRef<HTMLDivElement>(null)
+  const current = files.findIndex((x) => x.path === active)
+  React.useLayoutEffect(() => {
+    const node = list.current?.querySelector<HTMLElement>('.file.active')
+    if (!node) return
+    const reveal = () => node.scrollIntoView({ block: 'nearest' })
+    reveal()
+    window.addEventListener('resize', reveal)
+    return () => window.removeEventListener('resize', reveal)
+  }, [active, current])
+  return (
+    <div
+      ref={list}
+      className="change-list"
+      role="group"
+      aria-label="变更文件"
+      onKeyDown={(e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing)
+          return
+        const row = (
+          {
+            ArrowUp: (current + files.length - 1) % files.length,
+            ArrowDown: (current + 1) % files.length,
+            Home: 0,
+            End: files.length - 1,
+          } as Record<string, number>
+        )[e.key]
+        if (typeof row !== 'number') return
+        e.preventDefault()
+        select(files[row].path)
+        e.currentTarget
+          .querySelectorAll<HTMLButtonElement>('.file')
+          [row]?.focus({ preventScroll: true })
+      }}
+    >
+      {files.map((x, i) => (
+        <button
+          className={'file ' + (i === current ? 'active' : '')}
+          key={x.path}
+          aria-current={i === current ? 'true' : undefined}
+          tabIndex={i === current ? 0 : -1}
+          onClick={() => select(x.path)}
+        >
+          <FileCode2 className="blue" />
+          <FileLabel path={x.path} />
+          {x.omitted ? (
+            <small>大文件</small>
+          ) : /\.(?:png|jpe?g|webp|gif)$/i.test(x.path) ? (
+            <small>图片</small>
+          ) : (
+            <>
+              <span className="stats green">+{x.plus}</span>
+              <span className="stats red">−{x.minus}</span>
+            </>
+          )}
+          {history || seen.includes(x.key) ? (
+            <Check className="green" />
+          ) : (
+            <small className={x.kind === 'A' ? 'green' : 'gold'}>
+              {{ A: '新增', M: '修改', D: '删除', '?': '待核对' }[x.kind]}
+            </small>
+          )}
+        </button>
+      ))}
+    </div>
+  )
+})
 
 type Line = { index: number; label: string; number: number }
 type Append = (instruction: string) => boolean
@@ -171,6 +263,7 @@ const DiffLines = React.memo(function DiffLines({ diff, omitted, file, append }:
                 <button
                   className="line-number"
                   title={'批注' + label}
+                  aria-label={'批注' + label}
                   aria-expanded={selected}
                   onClick={() => {
                     if (selected) {
@@ -185,8 +278,7 @@ const DiffLines = React.memo(function DiffLines({ diff, omitted, file, append }:
                     setError('')
                   }}
                 >
-                  <span>{n}</span>
-                  <Plus />
+                  {n}
                 </button>
               ) : (
                 <span>{n || ''}</span>

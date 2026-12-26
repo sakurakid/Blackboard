@@ -9,6 +9,7 @@ const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
 const { measureInput } = require('./input-samples.cjs')
 const { setTimeout: wait } = require('node:timers/promises')
 
+const files = process.argv.includes('--files') ? require('./review-files.cjs') : undefined
 const smoke = process.argv.includes('--smoke')
 const rows = smoke ? 24 : 768
 const primary = '主逻辑.ts'
@@ -102,8 +103,14 @@ async function run() {
     const edit = (n) => fs.writeFileSync(path.join(t.dir, primary), source(n))
     edit(1)
     fs.writeFileSync(path.join(t.dir, other), 'export const title = 2\n')
+    if (files) files.fillChanges(t.dir)
     const refresh = p.getByTitle('刷新改动')
     await refresh.click()
+    if (files) {
+      await files.checkFiles(app, p, t)
+      assert.deepEqual(errors, [])
+      return
+    }
     const file = (name) => p.locator('.file').filter({ hasText: name })
     await file(primary).click()
     const diff = p.locator('.side .diff')

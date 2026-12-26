@@ -6,7 +6,7 @@ import { taskIndicator } from './task-indicator'
 import { useReadingPosition } from './reading-position'
 import { RefreshQueue } from './refresh'
 import { Mark, Starters, Welcome } from './start'
-import { Diff } from './review'
+import { Diff, FileLabel, ChangeList } from './review'
 import { canWrite, restrictEdits } from '../intent'
 import { OutputLink } from './outputs'
 import { Board, Resume, Rename, shortcuts } from './collaboration'
@@ -28,7 +28,6 @@ import {
   ArrowDown,
   ArrowRight,
   BookOpen,
-  Check,
   ChevronDown,
   ChevronRight,
   Circle,
@@ -96,15 +95,6 @@ function testCounts(output = '') {
   return total && passed ? passed + '/' + total : ''
 }
 const mac = navigator.platform.includes('Mac')
-function FileLabel({ path }: { path: string }) {
-  const split = path.lastIndexOf('/')
-  return (
-    <span className="grow file-label" title={path}>
-      <span className="ellipsis">{path.slice(split + 1)}</span>
-      {split > 0 && <small className="ellipsis">{path.slice(0, split)}</small>}
-    </span>
-  )
-}
 function Modal({
   title,
   children,
@@ -321,7 +311,7 @@ function App() {
     [discussionPanel, setDiscussionPanel] = useState(false),
     [filter, setFilter] = useState('全部'),
     [undoRequest, setUndoRequest] = useState<{ task: string; id: string; file?: string }>(),
-    [idx, setIdx] = useState(0),
+    [filePath, chooseFile] = useState<string>(),
     [sourceView, setSourceView] = useState(false),
     [editIndex, setEditIndex] = useState(0),
     [tab, setTab] = useState('改动'),
@@ -381,7 +371,7 @@ function App() {
                 ? '进展'
                 : '改动',
           )
-        setIdx(0)
+        if (c.action !== 'send' && c.action !== 'retry') chooseFile(undefined)
         setSourceView(false)
 
         if (['new', 'quick', 'sample', 'talk', 'select'].includes(c.action)) {
@@ -590,13 +580,21 @@ function App() {
   const comparable = !!(history && integrated?.before && integrated.commit && d?.integrated)
   const mergedView = comparable && !sourceView
   const files = (mergedView ? d?.integrated : history ? d?.committed : d?.changes) || [],
-    f = files[idx] || files[0]
+    f = files.find((x) => x.path === filePath) || files[0]
+  const idx = files.indexOf(f)
+  const stepFile = (offset: number) => {
+    if (files.length) chooseFile(files[(idx + files.length + offset) % files.length].path)
+  }
   const revision = mergedView ? integrated?.commit : t?.commit
   const previous = mergedView ? integrated?.before : t?.head
   useEffect(() => {
     setSourceView(false)
-    setIdx(0)
   }, [integrated?.commit, t?.id])
+  // Keep the same path when a refresh inserts files earlier in the list.
+  // If it disappears, pin the fallback instead of jumping back on a later edit.
+  React.useLayoutEffect(() => {
+    if (filePath !== f?.path) chooseFile(f?.path)
+  }, [filePath, f?.path])
 
   const testChanges = files.filter((f) =>
     /(?:^|\/)(?:package\.json|go\.mod|Cargo\.toml|pyproject\.toml|pytest\.ini|(?:vitest|jest|playwright)\.config\.\w+|(?:test|tests|__tests__|spec)\/.*|test_.*|.*\.(?:spec|test)\.\w+|.*_test\.\w+|.*Test\.java)$/i.test(
@@ -790,12 +788,14 @@ function App() {
     }
     if (
       !['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName) &&
-      tab === '改动' &&
+      sideOpen &&
+      activeTab === '改动' &&
+      !(e.target as HTMLElement).closest('.diff, .change-list') &&
       files.length &&
       ['ArrowDown', 'ArrowUp'].includes(e.key)
     ) {
       e.preventDefault()
-      setIdx((idx + files.length + (e.key === 'ArrowDown' ? 1 : -1)) % files.length)
+      stepFile(e.key === 'ArrowDown' ? 1 : -1)
     }
   })
   useEffect(() => {
@@ -912,7 +912,7 @@ function App() {
     f && /\.(?:png|jpe?g|webp|gif)$/i.test(f.path) && f.kind !== 'D' && f.kind !== '?'
   function showRevision(source: boolean) {
     setSourceView(source && comparable)
-    setIdx(0)
+    chooseFile(undefined)
     panel('改动')
   }
   const canMerge = !!(t?.commit && t.branch && !integrated)
@@ -1820,7 +1820,7 @@ function App() {
               <PanelRight />
             </button>
           </header>
-          <div className="sidebody">
+          <div className={'sidebody' + (activeTab === '改动' && f ? ' review-panel' : '')}>
             {activeTab === '改动' ? (
               <>
                 <div className="row path">
@@ -1878,33 +1878,15 @@ function App() {
                   )}
                 </div>
                 {d.warning && <p className="gold">{d.warning}</p>}
-                {files.map((x, i) => (
-                  <button
-                    className={'file ' + (f === x ? 'active' : '')}
-                    key={x.path}
-                    onClick={() => setIdx(i)}
-                  >
-                    <FileCode2 className="blue" />
-                    <FileLabel path={x.path} />
-                    {x.omitted ? (
-                      <small>大文件</small>
-                    ) : /\.(?:png|jpe?g|webp|gif)$/i.test(x.path) ? (
-                      <small>图片</small>
-                    ) : (
-                      <>
-                        <span className="stats green">+{x.plus}</span>
-                        <span className="stats red">−{x.minus}</span>
-                      </>
-                    )}
-                    {history || t.seen.includes(x.key) ? (
-                      <Check className="green" />
-                    ) : (
-                      <small className={x.kind === 'A' ? 'green' : 'gold'}>
-                        {{ A: '新增', M: '修改', D: '删除', '?': '待核对' }[x.kind]}
-                      </small>
-                    )}
-                  </button>
-                ))}
+                {f && (
+                  <ChangeList
+                    files={files}
+                    active={f.path}
+                    seen={t.seen}
+                    history={history}
+                    select={chooseFile}
+                  />
+                )}
                 {!f ? (
                   <div className="center quiet">
                     <FileDiff size={26} />
@@ -1919,24 +1901,29 @@ function App() {
                 ) : (
                   <>
                     <div className="row viewer">
-                      <span className="grow">
+                      <span
+                        className="grow ellipsis"
+                        title={history ? previous + ' → ' + revision : t.head}
+                      >
                         {history
                           ? previous?.slice(0, 8) + ' → ' + revision?.slice(0, 8)
                           : t.branch && !t.commit
                             ? '相对 ' + t.head.slice(0, 8)
                             : '相对 HEAD'}
                       </span>
-                      <button
-                        onClick={() =>
-                          setIdx((files.indexOf(f) - 1 + files.length) % files.length)
-                        }
-                      >
-                        <ChevronRight style={{ transform: 'rotate(180deg)' }} />
-                      </button>
-                      {files.indexOf(f) + 1}/{files.length}
-                      <button onClick={() => setIdx((files.indexOf(f) + 1) % files.length)}>
-                        <ChevronRight />
-                      </button>
+                      {files.length > 1 && (
+                        <>
+                          <button title="上一个文件" onClick={() => stepFile(-1)}>
+                            <ChevronRight style={{ transform: 'rotate(180deg)' }} />
+                          </button>
+                          <span>
+                            {idx + 1}/{files.length}
+                          </span>
+                          <button title="下一个文件" onClick={() => stepFile(1)}>
+                            <ChevronRight />
+                          </button>
+                        </>
+                      )}
                     </div>
                     {changes}
                   </>
@@ -2027,7 +2014,7 @@ function App() {
                   onClick={async () => {
                     hide()
                     const result = await action('undo', undoRequest.file, undoRequest.id)
-                    if (result) setIdx(0)
+                    if (result) chooseFile(undefined)
                   }}
                 >
                   确认撤回

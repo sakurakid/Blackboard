@@ -1,0 +1,132 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+
+function fillChanges(dir) {
+  for (let i = 1; i <= 78; i++) {
+    const part = path.join(dir, 'module-' + String(i).padStart(2, '0'))
+    fs.mkdirSync(part)
+    fs.writeFileSync(
+      path.join(part, 'index.ts'),
+      Array.from(
+        { length: 70 },
+        (_, j) => 'export const price' + j + ' = ' + (i * 100 + j) + '\n',
+      ).join(''),
+    )
+  }
+}
+async function checkFiles(app, p, task) {
+  const shot = async (name) => {
+    const dir = path.resolve('.local-data/screens')
+    fs.mkdirSync(dir, { recursive: true })
+    await p.screenshot({ path: path.join(dir, name + '.png'), scale: 'css' })
+  }
+  const active = p.locator('.side .file.active')
+  const preview = p.locator('.side .diff')
+  const box = p.locator('.compose textarea')
+  const file = (n) => p.locator('.side .file').filter({ hasText: 'module-' + n })
+  const metrics = () =>
+    p.evaluate(() => {
+      const view = document.querySelector('.side .diff')
+      const rect = view.getBoundingClientRect()
+      const focus = document.querySelector('.side .file.active').getBoundingClientRect()
+      const first = view.querySelector('.added').getBoundingClientRect()
+      return {
+        files: document.querySelectorAll('.side .file').length,
+        height: innerHeight,
+        start: Math.round(rect.top),
+        visible: Math.round(Math.max(0, Math.min(innerHeight, rect.bottom) - rect.top)),
+        firstRow: Math.round(first.top),
+        current: Math.round(focus.top),
+      }
+    })
+  await p.waitForFunction(() => document.querySelectorAll('.side .file').length === 80)
+  await preview.waitFor()
+  await box.fill('保留前台草稿')
+  const initial = await metrics()
+  console.log('80 files', JSON.stringify(initial))
+  await shot('review-list')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(860, 600))
+  await p.waitForFunction(() => innerWidth < 900)
+  await p.getByTitle('改动与黑板').click()
+  await preview.waitFor()
+  const small = await metrics()
+  console.log('860x600', JSON.stringify(small))
+  await shot('review-list-small')
+  assert(
+    initial.visible > 200 && small.visible > 175 && small.firstRow < small.height - 36,
+    '文件清单遮住了代码',
+  )
+  const list = p.getByRole('group', { name: '变更文件' })
+  const inView = async () => {
+    const [row, bounds] = await Promise.all([active.boundingBox(), list.boundingBox()])
+    assert(
+      row.y >= bounds.y - 1 && row.y + row.height <= bounds.y + bounds.height + 1,
+      '选中项滚出文件清单',
+    )
+  }
+  const check = async (num) => {
+    const group = 'module-' + num
+    await active.filter({ hasText: group }).waitFor()
+    await p.locator('.filetitle').filter({ hasText: group }).waitFor()
+    await inView()
+  }
+  await check('01')
+  await active.focus()
+  await p.keyboard.press('End')
+  await p.locator('.file.active').filter({ hasText: '辅助.ts' }).waitFor()
+  await inView()
+  await p.keyboard.press('Home')
+  await check('01')
+  await p.keyboard.press('ArrowDown')
+  await check('02')
+  assert(await active.evaluate((el) => el === document.activeElement))
+  await file('73').click()
+  await check('73')
+  await preview.evaluate((el) => {
+    el.scrollTop = 525
+  })
+  assert((await preview.evaluate((el) => el.scrollTop)) > 400)
+  await p.getByTitle('下一个文件').click()
+  await check('74')
+  assert.equal(await preview.evaluate((el) => el.scrollTop), 0)
+  await p.getByTitle('上一个文件').click()
+  await check('73')
+  const line = preview.getByRole('button', { name: '批注第 3 行', exact: true })
+  await p.mouse.move(3, 3)
+  const x = await line.boundingBox()
+  await line.focus()
+  const plus = () => line.evaluate((el) => getComputedStyle(el, '::after').content)
+  assert.match(await plus(), /\+/)
+  assert.deepEqual(await line.boundingBox(), x)
+  await line.hover()
+  assert.match(await plus(), /\+/)
+  assert.deepEqual(await line.boundingBox(), x)
+  await line.click()
+  const note = preview.getByLabel('行批注')
+  await note.fill('这一条属于第 73 份文件')
+  const rename = (a, b) =>
+    fs.renameSync(path.join(task.dir, 'module-' + a), path.join(task.dir, 'module-' + b))
+  // Move a test-only directory earlier in the sort. The selected path and
+  // editor still exist, so both must survive an unrelated file changing.
+  rename('77', '00')
+  await p.getByTitle('刷新改动').click()
+  await file('00').waitFor()
+  await check('73')
+  assert.equal(await note.inputValue(), '这一条属于第 73 份文件')
+  await note.press('Control+Enter')
+  await note.waitFor({ state: 'detached' })
+  const expected = '保留前台草稿\n请修改 module-73/index.ts:3，这一条属于第 73 份文件'
+  assert.equal(await box.inputValue(), expected)
+  rename('73', '79')
+  await p.getByTitle('刷新改动').click()
+  await file('79').waitFor()
+  await check('00')
+  assert.equal(await note.count(), 0)
+  assert.equal(await box.inputValue(), expected)
+  await p.locator('.viewer').getByText('1/80', { exact: true }).waitFor()
+  assert(await p.locator('.sidebody').evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
+  assert(await p.locator('.filetitle').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  console.log('80 changes: navigation, focus, preview, refresh, fallback and annotation OK')
+}
+module.exports = { fillChanges, checkFiles }
