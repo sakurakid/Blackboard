@@ -94,7 +94,8 @@ const { _electron } = require('playwright-core'),
       const trigger = await p.locator('.tools .model').boundingBox()
       const menu = await p.locator('.float').boundingBox()
       assert(
-        Math.abs(trigger.x + trigger.width - menu.x - menu.width) < 2 &&
+        Math.abs(trigger.x - menu.x) < 2 &&
+          menu.x + menu.width <= (await p.evaluate(() => window.innerWidth)) - 9 &&
           Math.abs(trigger.y - 8 - menu.y - menu.height) < 2,
         'model menu not anchored',
       )

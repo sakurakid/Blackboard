@@ -44,6 +44,14 @@ async function runWindows(cases = []) {
     }
     assert.equal(inventory(copy), expected, '测试期间程序副本被改动')
     assert.equal(inventory(original), expected, '测试期间交付目录被改动')
+    if (process.argv.includes('--capture')) {
+      const output = fs.mkdtempSync(path.resolve(__dirname, '../.local-data/ui-'))
+      require('../scripts/copy-tree.cjs').copyTree(
+        path.join(target, '.local-data/screens'),
+        output,
+      )
+      console.log('UI captures', output)
+    }
   })
   console.log(
     'Verified Windows suite',

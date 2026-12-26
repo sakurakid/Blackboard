@@ -1,47 +1,4 @@
 /* Conversation */
-:root {
-  --line: #323235;
-  --dim: #aaaab1;
-  --text: #efeff0;
-}
-main {
-  background: #151516;
-}
-main header {
-  background: #171718;
-}
-aside {
-  background: #1e1e20;
-  border-color: #343436;
-}
-.side {
-  background: #19191b;
-  border-color: #343436;
-}
-.side header {
-  background: #1c1c1e;
-}
-.tab {
-  background: #27272a;
-  border: 1px solid #333337;
-}
-.side header button.active,
-.task.active {
-  background: #303033;
-}
-.find label {
-  background: #29292c;
-}
-.task.active {
-  box-shadow: inset 0 0 0 1px #39393c;
-}
-.task {
-  padding: 10px 12px;
-  font-size: 13px;
-}
-.task small {
-  font-size: 11.5px;
-}
 .stream {
   padding-top: 12px;
   padding-bottom: 10px;
@@ -75,7 +32,7 @@ aside {
   white-space: normal;
   font-size: 14.5px;
   line-height: 1.76;
-  color: #dfdfe2;
+  color: #e2e3eb;
 }
 .answer .row {
   font-size: 13px;
@@ -119,21 +76,23 @@ aside {
 .prose pre,
 .prose code {
   font:
-    12.5px/1.7 Menlo,
+    13px/1.7 ui-monospace,
+    Menlo,
+    Consolas,
     monospace;
 }
 .prose pre {
   padding: 13px 16px;
   border-radius: 10px;
   border: 1px solid #353539;
-  background: #101012;
+  background: #0d0e12;
   overflow: auto;
 }
 .prose :not(pre) > code {
   background: #ffffff10;
   padding: 2px 5px;
   border-radius: 5px;
-  color: #e5d8bf;
+  color: #cebfff;
 }
 .prose blockquote {
   padding-left: 12px;
@@ -202,36 +161,8 @@ article.continuation {
 .commit-files > div {
   padding: 4px;
 }
-.box {
-  position: relative;
-  border-color: #414145;
-  background: #212123;
-  box-shadow: 0 3px 16px #0002;
-}
-.box:focus-within {
-  border-color: #62626a;
-}
-.box textarea {
-  font-size: 14px;
-  line-height: 1.65;
-  padding-top: 12px;
-  field-sizing: content;
-  min-height: 64px;
-  max-height: 24vh;
-  height: auto;
-}
 .box textarea::placeholder {
-  color: #92929b;
-}
-.box .tools {
-  padding: 6px 10px 9px;
-}
-.box .tools button:not(.send) {
-  padding-inline: 5px;
-}
-.box button.send {
-  width: 30px;
-  height: 30px;
+  color: var(--dim);
 }
 .dispatch {
   margin: 3px 13px 4px;
@@ -279,8 +210,8 @@ article.continuation {
   top: -6px;
   right: -6px;
   border-radius: 50%;
-  height: 19px;
-  width: 19px;
+  height: 24px;
+  width: 24px;
   padding: 0;
   background: #323238;
   border: 1px solid #606069;

@@ -148,7 +148,8 @@ function Meters({ account: a }: { account: Profile }) {
       ))}
       {!a.native && (
         <small>
-          {a.manual ? '手动记录' : 'CLI 返回'} · {new Date(a.updated!).toLocaleTimeString('zh-CN')}
+          {a.manual ? '手动记录' : 'CLI 返回'} ·{' '}
+          {new Date(a.updated!).toLocaleTimeString('zh-CN')}
         </small>
       )}
     </>
@@ -179,12 +180,10 @@ export function Floating({
           10,
           Math.min(
             innerWidth - panel.offsetWidth - 10,
-            anchor.matches('.tools .model,.tools button[title="查看下轮上下文"],main header button')
-              ? r.right - panel.offsetWidth
-              : r.left,
+            anchor.matches('main header button') ? r.right - panel.offsetWidth : r.left,
           ),
         ) + 'px'
-      if (anchor.closest('.usage')) panel.style.left = '12px'
+      if (anchor.closest('aside .usage')) panel.style.left = '12px'
       panel.style.top = (up ? r.top - panel.offsetHeight - 8 : r.bottom + 8) + 'px'
     }
     const observer = new ResizeObserver(update)

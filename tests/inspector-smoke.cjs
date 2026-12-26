@@ -53,13 +53,68 @@ else {
     const box = p.locator('.compose textarea')
     assert.equal((await db()).tools.claude.path, claude)
     assert.equal((await db()).tools.codex.path, codex)
-    await box.fill('列出两项')
-    await box.press('Enter')
+    // Deliberately coalesce all refreshes while the fixture hands off and
+    // fails. The first dispatched snapshot rendered must be the final one.
+    await app.evaluate(({ BrowserWindow }) => {
+      const web = BrowserWindow.getAllWindows()[0].webContents
+      const send = web.send
+      web.send = function (channel, ...args) {
+        if (channel === 'refresh') return
+        return send.call(this, channel, ...args)
+      }
+      web.resumeRefresh = () => {
+        web.send = send
+        delete web.resumeRefresh
+        web.send('refresh')
+      }
+    })
+    const active = p.locator('.side header button.active')
+    assert.match(await active.textContent(), /改动/)
+    await p.evaluate(async () => {
+      const state = await window.desk.invoke({ action: 'get' })
+      await window.desk.invoke({ action: 'draft', id: state.current, value: '列出两项' })
+      await window.desk.invoke({
+        action: 'send',
+        id: state.current,
+        value: '列出两项',
+        version: state.detail.contextKey,
+      })
+    })
+    await p.waitForFunction(
+      async () => {
+        const state = await window.desk.invoke({ action: 'get' })
+        return state.tasks[0].runs.some((r) => r.dispatch && r.state === '失败')
+      },
+      null,
+      { polling: 60 },
+    )
+    assert.equal(await p.locator('.question').count(), 0, 'Intermediate refresh leaked')
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].webContents.resumeRefresh(),
+    )
     await p.locator('button.retry-step').waitFor()
     assert.equal(await p.locator('dialog[open]').count(), 0)
-    const opening = app.waitForEvent('window', { timeout: 7000 })
-    await p.locator('.substep').first().click()
-    const panel = await opening
+    const step = p.locator('.substep').first()
+    await step.waitFor({ timeout: 5000 })
+    assert.match(await active.textContent(), /进展/)
+    assert.match(await step.getAttribute('title'), /按住 Alt/)
+    await p.locator('.side header button').filter({ hasText: '改动' }).click()
+    for (const value of ['核对手动选择', '列出两项']) {
+      await p.evaluate(async (value) => {
+        const state = await window.desk.invoke({ action: 'get' })
+        await window.desk.invoke({ action: 'rename', id: state.current, value })
+      }, value)
+      await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0].webContents.send('refresh'),
+      )
+      await p.locator('.tab').getByText(value, { exact: true }).waitFor()
+      assert.match(await active.textContent(), /改动/)
+    }
+    await p.locator('.side header button').filter({ hasText: '进展' }).click()
+    const [panel] = await Promise.all([
+      app.waitForEvent('window', { timeout: 7000 }),
+      step.click(),
+    ])
     await panel.locator('.inspect-body .answer .gold').waitFor({ timeout: 5500 })
     const before = (await db()).tasks[0]
     const failed = before.runs.find((r) => r.state === '失败')

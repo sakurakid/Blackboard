@@ -1,0 +1,242 @@
+// Validate rendered controls in the packaged Windows app, using only local fixtures.
+const { _electron } = require('playwright-core')
+const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+const fs = require('node:fs')
+const path = require('node:path')
+const assert = require('node:assert/strict')
+
+const sample = '团队的读书分享会，怎么让每个人都有机会参与？'
+const answer =
+  '可以试试 **轮流主持**。每次只读一章，让第一次参加的人也能跟上。\n\n' +
+  '1. 会前每人写下一个问题。\n2. 先两人交流，再把分歧带回小组。\n3. 最后留五分钟，选出下次的主持人。'
+const cli = [
+  '#!/usr/bin/env node',
+  'const fs = require("node:fs")',
+  'if (process.argv.includes("--version")) { console.log("fixture"); process.exit() }',
+  'if (!process.argv.includes("read-only") || !fs.readFileSync(0,"utf8").includes(' +
+    JSON.stringify(sample) +
+    ')) process.exit(1)',
+  'fs.writeFileSync(require("node:path").join(__dirname, "sent"), "once", {flag: "wx"})',
+  'console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:' +
+    JSON.stringify(answer) +
+    '}}))',
+  'console.log(JSON.stringify({type:"turn.completed"}))',
+].join('\n')
+
+// Effective text contrast for the UI's solid and translucent surfaces. This
+// checks selected foregrounds only, not icons, images or general conformance.
+function inspect(selectors) {
+  const channels = (color) => color.match(/[.\d]+/g).map(Number)
+  function light(rgb) {
+    const [r, g, b] = rgb
+      .map((c) => c / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  function background(el) {
+    if (!el) return [0, 0, 0]
+    const [r, g, b, a = 1] = channels(getComputedStyle(el).backgroundColor)
+    const under = a === 1 ? [] : background(el.parentElement)
+    return a === 1 ? [r, g, b] : [r, g, b].map((c, i) => c * a + under[i] * (1 - a))
+  }
+  const contrast = selectors.map((selector) => {
+    const el = document.querySelector(selector)
+    if (!el || !el.getClientRects().length) throw Error('Missing text ' + selector)
+    const fg = light(channels(getComputedStyle(el).color))
+    const bg = light(background(el))
+    return [selector, (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)]
+  })
+  const controls = Array.from(
+    document.querySelectorAll('main button,aside button, .foot select'),
+  ).filter((el) => !el.disabled && el.getClientRects().length)
+  const bounds = controls.map((el) => el.getBoundingClientRect())
+  const bad = controls
+    .filter((el, i) => {
+      const { width, height, left, top, right, bottom } = bounds[i]
+      return (
+        Math.min(width, height) < 23.99 ||
+        left < 0 ||
+        top < 0 ||
+        right > innerWidth + 1 ||
+        bottom > innerHeight + 1
+      )
+    })
+    .map((el) => el.title || el.innerText)
+  const overflow = Array.from(
+    document.querySelectorAll(
+      '.tools,.foot,.box,.usage,.home-head,.starters,.project,.tab,.find,.task',
+    ),
+  )
+    .filter((el) => el.scrollWidth > el.clientWidth + 1)
+    .map((el) => el.className)
+  return {
+    contrast,
+    bad,
+    overflow,
+    count: controls.length,
+    width: innerWidth,
+    height: innerHeight,
+  }
+}
+
+async function run() {
+  const checks = path.resolve('.local-data/checks')
+  fs.mkdirSync(checks, { recursive: true })
+  const dir = fs.mkdtempSync(path.join(checks, 'appearance-'))
+  for (const name of ['codex', 'claude', 'agy']) writeCli(dir, name, cli)
+  const output = process.argv.includes('--capture')
+    ? path.resolve('.local-data/screens')
+    : undefined
+  if (output) fs.mkdirSync(output, { recursive: true })
+  const scale = process.argv.includes('--scale') ? 1.25 : process.argv.includes('--100') ? 1 : 0
+  const app = await _electron.launch({
+    args: scale ? ['--force-device-scale-factor=' + scale] : [],
+    executablePath: path.resolve('dist/windows/Blackboard.exe'),
+    env: desktopEnv(dir),
+    timeout: 25000,
+  })
+  try {
+    const p = await app.firstWindow()
+    if (scale) assert.equal(await p.evaluate(() => devicePixelRatio), scale)
+    const errors = []
+    p.setDefaultTimeout(9000)
+    p.on('pageerror', (e) => errors.push(e.message))
+    const box = p.locator('.box textarea')
+    const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
+    const shot = async (name) => {
+      if (output) {
+        await p.mouse.move(1, 1)
+        await p.waitForTimeout(180)
+        await p.screenshot({ path: path.join(output, name + '.png'), scale: 'css' })
+      }
+    }
+    const check = async (name, ...selectors) => {
+      const result = await p.evaluate(inspect, selectors)
+      const minimum = Math.min(...result.contrast.map((x) => x[1]))
+      console.log(
+        'UI',
+        name,
+        result.width,
+        result.height,
+        result.count,
+        'controls, minimum contrast',
+        minimum.toFixed(2),
+      )
+      await shot(name)
+      assert.deepEqual(result.overflow, [], name + ' horizontal overflow ' + result.overflow)
+      assert.deepEqual(result.bad, [], name + ' unreachable or small controls ' + result.bad)
+      assert(minimum >= 4.5, JSON.stringify(result.contrast))
+    }
+    const resize = async (w, h) => {
+      await app.evaluate(
+        ({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h),
+        [w, h],
+      )
+      await p.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))),
+          ),
+      )
+    }
+    await p.locator('.home-head').waitFor()
+    await check('start', '.welcome h1', '.welcome p', '.example', '.primary', '.open-project')
+    await p.locator('.start-choice').first().focus()
+    await p.keyboard.press('Tab')
+    console.log(
+      'Keyboard focus',
+      await p.locator('.open-project').evaluate((el) => ({
+        visible: el.matches(':focus-visible'),
+        outline: getComputedStyle(el).outlineWidth,
+        scale: devicePixelRatio,
+      })),
+    )
+    assert(
+      await p
+        .locator('.open-project')
+        .evaluate(
+          (el) =>
+            el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth) >= 2,
+        ),
+    )
+    await p.getByTitle('账号与剩余额度', { exact: true }).click()
+    await p.locator('.float').waitFor()
+    assert(
+      await p.locator('.float').evaluate((el) => {
+        const b = el.getBoundingClientRect()
+        return b.top > 0 && b.bottom < innerHeight && b.right <= innerWidth
+      }),
+    )
+    await p.keyboard.press('Escape')
+    await resize(860, 600)
+    await check('start-small', '.start-choice', '.example')
+    assert.equal((await state()).tasks.length, 0)
+    await p.locator('.start-choice').first().click()
+    await p.locator('.starting textarea:focus').waitFor()
+    const initial = await state()
+    assert.equal(initial.tasks.length, 1)
+    await p.keyboard.press('Control+n')
+    await p.locator('.starting textarea:focus').waitFor()
+    assert.equal((await state()).current, initial.current)
+    const emptyChecks = [
+      '.greeting h1',
+      '.task.active',
+      '.task.active small',
+      '.talk',
+      '.starters button',
+      '.model',
+    ]
+    await check('draft-small', ...emptyChecks)
+    await p.getByTitle('切换模型', { exact: true }).click()
+    await p.locator('.model-picker').waitFor()
+    assert(
+      await p.locator('.float').evaluate((el) => {
+        const b = el.getBoundingClientRect()
+        return b.top >= 8 && b.bottom <= innerHeight - 8 && b.right < innerWidth
+      }),
+    )
+    await p.keyboard.press('Escape')
+    await resize(1380, 880)
+    await check('draft', ...emptyChecks)
+    const place = () => box.evaluate((el) => el.getBoundingClientRect().top)
+    const before = await place()
+    await p.getByText('讨论方案', { exact: true }).click()
+    assert.match(await box.inputValue(), /先讨论方案/)
+    assert(Math.abs((await place()) - before) < 2, 'Entering a short draft moved the editor')
+    assert.equal((await state()).tasks[0].runs.length, 0)
+    assert(!fs.existsSync(path.join(dir, 'sent')))
+    await box.fill(sample)
+    await check('compose', '.send', '.model', '.context-size span')
+    await box.press('Enter')
+    await p.locator('.answer .prose ol').waitFor()
+    assert(
+      (await place()) > before + 40,
+      'The sent conversation should move the editor to the bottom',
+    )
+    await check('conversation', '.question', '.answer', '.message .by b', '.task.active')
+    assert(fs.existsSync(path.join(dir, 'sent')))
+    await p.evaluate(() => window.desk.invoke({ action: 'sample' }))
+    await p.reload()
+    await p.locator('.filetitle').waitFor()
+    const projectChecks = [
+      '.primary',
+      '.intro p',
+      '.file.active',
+      '.task.active',
+      '.access-select',
+      '.foot button',
+      '.added code',
+      '.removed code',
+    ]
+    await check('workspace', ...projectChecks)
+    await resize(860, 600)
+    await check('workspace-small', '.task.active', '.access-select', '.primary')
+    assert.deepEqual(errors, [])
+  } finally {
+    await app.close()
+  }
+}
+run().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

@@ -3,6 +3,7 @@ const { runWindows } = require('./windows-path-smoke.cjs')
 
 runWindows([
   ['smoke'],
+  ['appearance-win', ...(process.argv.includes('--capture') ? ['--capture'] : [])],
   ['discussion-smoke'],
   ['reading-smoke'],
   ['direct-smoke'],

@@ -380,7 +380,7 @@ function App() {
             : snapshot.tasks.find((t) => t.id === snapshot.current)?.draft || '',
         )
         const chosen = snapshot.tasks.find((x) => x.id === snapshot.current)
-        if (c.action !== 'send')
+        if (c.action !== 'send' && c.action !== 'retry')
           setTab(
             chosen?.commit || (chosen?.runs.at(-1)?.native && chosen.changeCount)
               ? '改动'
@@ -492,6 +492,7 @@ function App() {
   const recipient = !direct && t?.provider
   const signedOut = recipient && db && current(db, recipient).info?.signedOut
   const toolMissing = !!(!direct && t && db && !db.tools[t.provider].version)
+  const needsModel = recipient === 'google' && !t?.modelId
   const writable = canWrite(draft)
   const hasMessage = !!draft.trim() || !!t?.attachments?.length || direct?.kind === 'review'
   const r = t?.runs.at(-1),
@@ -502,12 +503,23 @@ function App() {
     stopLabel = integrating ? '停止合并' : testing ? '停止测试' : '停止执行'
   const filesChanged = !!d?.changes.length
   const contextRun = modal ? t?.runs.find((x) => x.id === modal) : undefined
+  // A fast handoff can finish before the first progress refresh. Derive one
+  // destination per phase from the snapshot, including a failure with no diff.
+  // A refresh of the same phase must leave a manually selected panel alone.
+  const phaseTab =
+    r?.dispatch || r?.native
+      ? executing
+        ? '进展'
+        : filesChanged
+          ? '改动'
+          : r.dispatch
+            ? '进展'
+            : undefined
+      : undefined
+  const phaseId = r?.dispatch?.id ?? (r?.native ? r.id : undefined)
   useEffect(() => {
-    if (executing && (r?.dispatch || r?.native))
-      setTab((old) => (old === '黑板' ? old : '进展'))
-    else if (!executing && (r?.native || r?.dispatch) && filesChanged)
-      setTab((old) => (old === '黑板' ? old : '改动'))
-  }, [r?.dispatch?.id, r?.native, executing, filesChanged])
+    if (phaseTab) setTab((old) => (old === '黑板' ? old : phaseTab))
+  }, [phaseId, phaseTab])
   const options = t && db ? shortcuts(db, t) : undefined
   const chooseDirect = async (reviewer?: Provider) => {
     if (!options || !t || (!reviewer && !options.compare)) return
@@ -726,6 +738,7 @@ function App() {
       pictures.uploading ||
       t.proposal ||
       signedOut ||
+      needsModel ||
       toolMissing
     )
       return
@@ -798,7 +811,7 @@ function App() {
       e.preventDefault()
       if (!e.repeat) void sendMessage()
     }
-    if (cmd && e.key === 'k') {
+    if (cmd && e.key === 'k' && (t || db?.projects.length)) {
       e.preventDefault()
 
       setLeft(true)
@@ -1097,15 +1110,40 @@ function App() {
       </div>
     )
   }
+  const home = !t && !db.projects.length && !db.tasks.length
+  const starting =
+    discussing && t?.untitled && !t.runs.length && !t.board && !t.closed && !t.proposal
+  const brand = (
+    <>
+      <Mark />
+      <b className="grow brand">
+        小黑板 <small>Blackboard</small>
+      </b>
+    </>
+  )
+  const starters = t && p && !hasMessage && !t.closed && (
+    <Starters
+      discussion={discussing || !p.git}
+      compare={
+        !direct && options?.compare
+          ? {
+              label: compareLabel(options.compare.length),
+              run: () => chooseDirect(),
+            }
+          : undefined
+      }
+      fill={(text) => {
+        updateDraft(text)
+        input.current?.focus()
+      }}
+    />
+  )
   return (
     <div className={'app ' + (mac ? 'mac' : '')}>
-      {left && (
+      {left && !home && (
         <aside>
           <header className="row">
-            <Mark />
-            <b className="grow brand">
-              小黑板 <small>Blackboard</small>
-            </b>
+            {brand}
             <button title="收起任务栏" onClick={() => setLeft(false)}>
               <PanelLeft />
             </button>
@@ -1197,7 +1235,7 @@ function App() {
                 暂无{filter}任务 · 查看全部
               </button>
             )}
-            {groups.map(({ project, hidden, items, issues, active, unread }, i) => {
+            {groups.map(({ project, hidden, items, issues, active, unread }) => {
               if (!items.length && (project.discussion || q || filter !== '全部')) return null
               return (
                 <section key={project.id}>
@@ -1215,13 +1253,7 @@ function App() {
                       }
                     >
                       {hidden ? <ChevronRight /> : <ChevronDown />}
-                      {project.discussion ? (
-                        <MessagesSquare />
-                      ) : (
-                        <i className={'color' + (i % 3)}>
-                          {project.name.slice(0, 2).toUpperCase()}
-                        </i>
-                      )}
+                      {project.discussion ? <MessagesSquare /> : <FolderOpen />}
                       {hints.has(project.id) ? (
                         <span className="project-identity">
                           <b className="ellipsis">{project.name}</b>
@@ -1259,6 +1291,8 @@ function App() {
                     items.map((item) => (
                       <button
                         id={'task-' + item.id}
+                        aria-current={item === t ? 'true' : undefined}
+                        title={item.title + (item.branch ? ' · ' + item.branch : '')}
                         className={
                           'task ' +
                           (item === t ? 'active' : '') +
@@ -1281,10 +1315,10 @@ function App() {
                           )}
                         </span>
                         <small className="row">
-                          <TaskLogo task={item} />
-                          <span className="grow ellipsis">
-                            {project.discussion ? '无项目' : item.branch || '当前目录'}
-                          </span>
+                          <TaskLogo
+                            task={item}
+                            detail={project.discussion ? 'model' : 'branch'}
+                          />
                           {states.get(item)?.text && (
                             <span className={'task-indicator ' + states.get(item)!.tone}>
                               {states.get(item)!.text}
@@ -1305,10 +1339,12 @@ function App() {
                 已归档 {archived}
               </button>
             )}
-            <button className="open-project" onClick={add}>
-              <FolderPlus />
-              打开项目
-            </button>
+            {t && (
+              <button className="open-project" onClick={add}>
+                <FolderPlus />
+                打开项目
+              </button>
+            )}
           </div>
           <div className="usage row">
             <button title="设置" onClick={() => show('prefs')}>
@@ -1320,64 +1356,80 @@ function App() {
           </div>
         </aside>
       )}
-      <main>
-        <header className="row">
-          {!left && (
-            <button
-              title="展开任务栏"
-              onClick={() => {
-                setLeft(true)
-
-                if (innerWidth < 1100) setRight(false)
-              }}
-            >
-              <PanelLeft />
-            </button>
-          )}
-          <div className="tab row">
-            {t ? <TaskLogo task={t} /> : <Layers />}
-            <span className="ellipsis">{t?.title || '开始'}</span>
-          </div>
-          <button
-            title={t && !discussing ? '在当前项目新建对话' : '新建讨论'}
-            onClick={() => newChat()}
-          >
-            <Plus />
-          </button>
-          <span className="grow" />
-          {t && (
-            <>
-              {t.archived && (
-                <button
-                  title="归档任务仍保留工作目录，点此恢复"
-                  onClick={async () => {
-                    if (await action('archive', 'no')) setFilter('全部')
-                  }}
-                >
-                  <ArchiveRestore />
-                  恢复任务
-                </button>
-              )}
-              {live(t) && !running && (
-                <small className="row">
-                  {marks(t)}
-                  {label(t)}
-                </small>
-              )}
-              <button title="任务详情" onClick={picker('more')}>
-                <MoreHorizontal />
+      <main className={starting ? 'starting' : undefined}>
+        {home ? (
+          <header className="home-head row">
+            {brand}
+            <div className="usage row">
+              <button title="账号与剩余额度" onClick={picker('usage')}>
+                <Layers />
+                模型与额度
               </button>
-            </>
-          )}
-          {!sideOpen && t && (
+              <button title="设置" onClick={() => show('prefs')}>
+                <Settings2 />
+                设置
+              </button>
+            </div>
+          </header>
+        ) : (
+          <header className="row">
+            {!left && (
+              <button
+                title="展开任务栏"
+                onClick={() => {
+                  setLeft(true)
+
+                  if (innerWidth < 1100) setRight(false)
+                }}
+              >
+                <PanelLeft />
+              </button>
+            )}
+            <div className="tab row" title={t?.title}>
+              {t ? <TaskLogo task={t} /> : <Layers />}
+              <span className="ellipsis">{t?.title || '开始'}</span>
+            </div>
             <button
-              title={discussing ? '黑板与进展' : '改动与黑板'}
-              onClick={() => panel(activeTab)}
+              title={t && !discussing ? '在当前项目新建对话' : '新建讨论'}
+              onClick={() => newChat()}
             >
-              <PanelRight />
+              <Plus />
             </button>
-          )}
-        </header>
+            <span className="grow" />
+            {t && (
+              <>
+                {t.archived && (
+                  <button
+                    title="归档任务仍保留工作目录，点此恢复"
+                    onClick={async () => {
+                      if (await action('archive', 'no')) setFilter('全部')
+                    }}
+                  >
+                    <ArchiveRestore />
+                    恢复任务
+                  </button>
+                )}
+                {live(t) && !running && (
+                  <small className="row">
+                    {marks(t)}
+                    {label(t)}
+                  </small>
+                )}
+                <button title="任务详情" onClick={picker('more')}>
+                  <MoreHorizontal />
+                </button>
+              </>
+            )}
+            {!sideOpen && t && (
+              <button
+                title={discussing ? '黑板与进展' : '改动与黑板'}
+                onClick={() => panel(activeTab)}
+              >
+                <PanelRight />
+              </button>
+            )}
+          </header>
+        )}
         {!modal && warning}
         {!t || !p || !d ? (
           <Welcome
@@ -1392,7 +1444,13 @@ function App() {
             <div className="stream grow" ref={stream}>
               <div className="reading">
                 {d.warning && <p className="gold">{d.warning}</p>}
-                {!t.runs.length && (
+                {starting && (
+                  <div className="greeting">
+                    <Mark />
+                    <h1>想聊点什么？</h1>
+                  </div>
+                )}
+                {!t.runs.length && !starting && (
                   <div className="intro">
                     <div className="row">
                       <span className="mark">
@@ -1420,23 +1478,7 @@ function App() {
                             ? '提问、评审或直接说要改什么。可以粘贴截图，也可以点名让多个模型一起做。'
                             : '使用 + 引用文件，或粘贴图片提问。当前目录没有可用的 Git 分支。')}
                     </p>
-                    {!hasMessage && !t.closed && (
-                      <Starters
-                        discussion={discussing || !p.git}
-                        compare={
-                          !direct && options?.compare
-                            ? {
-                                label: compareLabel(options.compare.length),
-                                run: () => chooseDirect(),
-                              }
-                            : undefined
-                        }
-                        fill={(text) => {
-                          updateDraft(text)
-                          input.current?.focus()
-                        }}
-                      />
-                    )}
+                    {starters}
                     {p.name.endsWith('· 示例') && (
                       <small>本地示例 · 改动由示例生成，尚未调用模型</small>
                     )}
@@ -1540,6 +1582,11 @@ function App() {
                   <button onClick={picker('model')}>换模型</button>
                   <button onClick={() => show('prefs')}>配置方法</button>
                 </div>
+              ) : needsModel && !signedOut ? (
+                <div className="row login-note">
+                  <span className="grow">还未选择 Gemini 型号</span>
+                  <button onClick={picker('model')}>选择型号</button>
+                </div>
               ) : (
                 signedOut && (
                   <div className="row login-note">
@@ -1627,6 +1674,7 @@ function App() {
                 <textarea
                   key={t.id}
                   autoFocus={!modal}
+                  aria-label="消息草稿"
                   ref={input}
                   value={draft}
                   maxLength={40000}
@@ -1662,22 +1710,6 @@ function App() {
                 />
                 <div className="row tools">
                   {pictures.button}
-                  {paused && (
-                    <button
-                      className={'jump-latest' + (t.unread ? ' new-result' : '')}
-                      title={t.unread ? '有新结果 · 回到底部' : '回到底部'}
-                      onClick={latest}
-                    >
-                      <ArrowDown />
-                      <span>{t.unread ? '有新结果 · 回到底部' : '回到底部'}</span>
-                    </button>
-                  )}
-                  <span className="send-note grow" role="status">
-                    {unsent === t.id &&
-                      (busyAction === 'direct'
-                        ? '未发送，正在确认接收者…'
-                        : '未发送，核对后再按 Enter')}
-                  </span>
                   {!direct && (
                     <button
                       disabled={running}
@@ -1703,6 +1735,22 @@ function App() {
                     <Layers />
                     <span>{contextSize}</span>
                   </button>
+                  {paused && (
+                    <button
+                      className={'jump-latest' + (t.unread ? ' new-result' : '')}
+                      title={t.unread ? '有新结果 · 回到底部' : '回到底部'}
+                      onClick={latest}
+                    >
+                      <ArrowDown />
+                      <span>{t.unread ? '有新结果 · 回到底部' : '回到底部'}</span>
+                    </button>
+                  )}
+                  <span className="send-note grow" role="status">
+                    {unsent === t.id &&
+                      (busyAction === 'direct'
+                        ? '未发送，正在确认接收者…'
+                        : '未发送，核对后再按 Enter')}
+                  </span>
                   <button
                     className={'send' + (running ? ' stopping' : '')}
                     title={running ? stopLabel : '发送'}
@@ -1713,6 +1761,7 @@ function App() {
                         (pictures.uploading ||
                           !!t.proposal ||
                           signedOut ||
+                          needsModel ||
                           toolMissing ||
                           !hasMessage))
                     }
@@ -1822,6 +1871,7 @@ function App() {
                   </>
                 )}
               </div>
+              {starting && <div className="quick-prompts">{starters}</div>}
             </div>
           </>
         )}

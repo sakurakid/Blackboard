@@ -74,6 +74,49 @@ async function run() {
       for (const url of urls) if (url.endsWith('.js')) seen.add(url.split('/').pop())
       return Array.from(seen).sort()
     }
+    // Playwright's visible wait includes its polling interval. Record the
+    // renderer clock too, starting at the actual Enter event. This observer is
+    // injected by the benchmark only and disconnects on the first match.
+    async function measureReply(input, selector) {
+      await p.evaluate((selector) => {
+        document.addEventListener(
+          'keydown',
+          () => {
+            const start = performance.now()
+            window.replyFrame = new Promise((resolve) => {
+              const timeout = setTimeout(() => {
+                observer.disconnect()
+                resolve(null)
+              }, 10000)
+              const observer = new MutationObserver(() => {
+                if (!document.querySelector(selector)) return
+                observer.disconnect()
+                const inserted = performance.now()
+                requestAnimationFrame(() => {
+                  clearTimeout(timeout)
+                  resolve({
+                    dom: Math.round(inserted - start),
+                    frame: Math.round(performance.now() - start),
+                  })
+                })
+              })
+              observer.observe(document.querySelector('.stream'), {
+                childList: true,
+                subtree: true,
+              })
+            })
+          },
+          { capture: true, once: true },
+        )
+      }, selector)
+      const before = performance.now()
+      await input.press('Enter')
+      await p.locator(selector).first().waitFor()
+      const elapsed = Math.round(performance.now() - before)
+      const frame = await p.evaluate(() => window.replyFrame)
+      assert(frame && frame.dom >= 0 && frame.frame >= frame.dom)
+      return { ...frame, elapsed }
+    }
     await p.locator('.open-project').waitFor()
     const startMs = Math.round(performance.now() - t)
     const idleMiB = await memory()
@@ -110,18 +153,12 @@ async function run() {
     await p.getByText('整理要点', { exact: true }).waitFor()
     const input = p.locator('.compose textarea')
     await input.fill('请列出表格')
-    const before = performance.now()
-    await input.press('Enter')
-    await p.locator('.answer .prose table').waitFor()
-    const tableMs = Math.round(performance.now() - before)
+    const table = await measureReply(input, '.answer .prose table')
     const gfm = await modules()
     assert.match(await p.locator('.prose table').textContent(), /\$20/)
     await p.getByTitle('发送', { exact: true }).waitFor()
     await input.fill('请计算公式')
-    const second = performance.now()
-    await input.press('Enter')
-    await p.locator('.answer .prose math').first().waitFor()
-    const formulaMs = Math.round(performance.now() - second)
+    const formula = await measureReply(input, '.answer .prose math')
     const full = await modules()
     assert(!boot.some((f) => /^(math|markdown)-/.test(f)), '首屏不应加载排版模块')
     assert(
@@ -140,8 +177,12 @@ async function run() {
       idleMiB,
       projectMs,
       projectMiB,
-      tableMs,
-      formulaMs,
+      tableMs: table.elapsed,
+      tableDomMs: table.dom,
+      tableFrameMs: table.frame,
+      formulaMs: formula.elapsed,
+      formulaDomMs: formula.dom,
+      formulaFrameMs: formula.frame,
       usedMiB,
       boot,
       gfm,

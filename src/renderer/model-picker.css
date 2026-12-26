@@ -1,6 +1,4 @@
 .float:has(.model-picker) {
-  background: #232325;
-  border-color: #49494c;
   overflow: hidden;
 }
 .models.model-picker {
@@ -23,13 +21,13 @@
 .model-picker .rail-list {
   width: 152px;
   overflow: auto;
-  background: #1e1e20;
+  background: var(--panel);
   border-color: var(--line);
 }
 .model-picker .rail-list .collaboration-choice {
   margin-top: 5px;
   padding-top: 5px;
-  border-top: 1px solid #38383b;
+  border-top: 1px solid var(--line);
 }
 .models.model-picker .collaboration-choice button {
   padding: 6px 8px;
@@ -56,7 +54,7 @@
   padding-block: 7px;
 }
 .model-picker .selected-model {
-  background: #343437;
+  background: var(--selected);
   border-radius: 8px;
   margin-bottom: 3px;
 }
@@ -100,7 +98,7 @@
   padding: 7px 10px;
 }
 .model-picker .tuning-choice[aria-pressed='true'] {
-  background: #353538;
+  background: var(--selected);
   color: #fff;
 }
 .models.model-picker .model-footer {

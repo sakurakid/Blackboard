@@ -43,19 +43,31 @@ export function shortcuts(db: Snapshot, task: Task) {
   }
 }
 
-export function TaskLogo({ task }: { task: Task }) {
+export function TaskLogo({ task, detail }: { task: Task; detail?: 'branch' | 'model' }) {
   const last = task.runs.at(-1)
-  if (task.summary?.compared || last?.dispatch?.direct?.kind === 'compare')
-    return <UsersRound className="compared" role="img" aria-label="分别回答" />
+  const compared = task.summary?.compared || last?.dispatch?.direct?.kind === 'compare'
+  const provider =
+    task.summary?.provider ||
+    last?.dispatch?.planner?.provider ||
+    last?.provider ||
+    task.provider
   return (
-    <Logo
-      p={
-        task.summary?.provider ||
-        last?.dispatch?.planner?.provider ||
-        last?.provider ||
-        task.provider
-      }
-    />
+    <>
+      {compared ? (
+        <UsersRound className="compared" role="img" aria-label="分别回答" />
+      ) : (
+        <Logo p={provider} />
+      )}
+      {detail && (
+        <span className="grow ellipsis">
+          {detail === 'branch'
+            ? task.branch || '当前目录'
+            : compared
+              ? '分别回答'
+              : names[provider]}
+        </span>
+      )}
+    </>
   )
 }
 

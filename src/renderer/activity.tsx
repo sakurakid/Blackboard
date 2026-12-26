@@ -17,6 +17,11 @@ import { names, type Task, type Run } from '../shared'
 import { Logo } from './pickers'
 import './progress.css'
 
+const stepHint =
+  '在子窗口查看 · 按住 ' +
+  (navigator.platform.includes('Mac') ? 'Option' : 'Alt') +
+  ' 点击定位回复'
+
 const snippet = (text: string) =>
   text
     .replace(/[*#\x60]/g, '')
@@ -135,11 +140,7 @@ function Turn({
       </span>
       <button
         className="moment-title"
-        title={
-          !team && first.native
-            ? [prompt, phase, '在子窗口查看 · 按住 Option 点击定位回复'].join('\n')
-            : prompt
-        }
+        title={!team && first.native ? [prompt, phase, stepHint].join('\n') : prompt}
         aria-expanded={team ? expanded : undefined}
         onClick={(event) =>
           team
@@ -234,7 +235,7 @@ function Turn({
                         r && (event.altKey ? jump(r.id) : window.desk.openRun(r.id))
                       }
                       title={[
-                        r ? '在子窗口查看 · 按住 Option 点击定位回复' : '',
+                        r ? stepHint : '',
                         instruction,
                         step.files?.length ? '计划修改 ' + step.files.join('、') : '',
                         r?.native ? label : '',

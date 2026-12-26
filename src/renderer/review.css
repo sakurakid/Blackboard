@@ -93,8 +93,8 @@
   padding-block: 2px;
 }
 .change-list .file.active {
-  background: #243331;
-  box-shadow: inset 2px 0 var(--mint);
+  background: var(--selected);
+  box-shadow: inset 2px 0 var(--accent);
 }
 .change-list .file:focus-visible {
   outline-offset: -2px;
@@ -112,7 +112,7 @@
 }
 .review-count,
 .mark-file[aria-pressed='true'] {
-  color: var(--mint);
+  color: var(--accent);
 }
 .review-count {
   flex: none;
@@ -120,7 +120,7 @@
 .review-panel > .filetitle {
   padding: 6px 12px;
   gap: 4px;
-  background: #191c1f;
+  background: var(--panel);
 }
 .review-panel .filetitle .file-label small {
   display: block;
@@ -129,7 +129,7 @@
   flex: 1;
   min-height: 0;
   overscroll-behavior: contain;
-  background-color: #181b1e;
+  background-color: var(--canvas);
 }
 .review-panel > .pad,
 .review-panel > .gold {
@@ -147,7 +147,7 @@
   border-radius: 0;
   position: relative;
   font: inherit;
-  color: #8e8e8e;
+  color: var(--dim);
   background: transparent;
 }
 /* Create one affordance on the active row, not an SVG subtree on every line. */
@@ -204,7 +204,7 @@
   width: 100%;
   resize: vertical;
   min-height: 54px;
-  background: #16171b;
+  background: var(--canvas);
   border: 1px solid #555861;
   border-radius: 6px;
   padding: 8px;
