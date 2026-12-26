@@ -42,6 +42,7 @@ import { partnerProblem } from '../partner'
 import { turnScope } from '../turn-options'
 import { FollowBar, PairBar, PartnerBar, RecipientBar } from './recipients'
 import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
+import { draftKey, lockedRead, sameQuestion, unanswered } from '../recall'
 import { emptyTestLabel, quoteLimit } from '../shared'
 import { Opinion, Quoting, QuoteSelection, selectedOpinion } from './review-quote'
 import { Turns, PreviewImage, commitAnchor } from './turns'
@@ -246,7 +247,11 @@ function changesTask(action: string) {
   return ['new', 'quick', 'sample', 'talk', 'select'].includes(action)
 }
 
+function draftSwitch(action: string) {
+  return action === 'recall' || action === 'returnDraft'
+}
 function App() {
+  const returnRequest = useRef<Command | null>(null)
   const commitVersion = useRef('')
   const [noteBook] = useState(() => new ReviewNotes())
   const [view, setView] = useState<WorkspaceView>(),
@@ -300,7 +305,10 @@ function App() {
     const before = editRevision.current
     // A switch can finish between a paste and Enter. Freeze the outgoing DOM
     // node before IPC, including the gap before React commits its busy state.
-    const outgoing = changesTask(c.action) ? input.current : null
+    const outgoing =
+      changesTask(c.action) || draftSwitch(c.action) || (c.action === 'send' && t?.heldDraft)
+        ? input.current
+        : null
     const from = currentId.current
     if (lock) {
       updates.begin()
@@ -336,6 +344,10 @@ function App() {
         return
       }
       const chosen = selectedTask(snapshot)
+      if (draftSwitch(c.action) && chosen?.id === from) {
+        setUnsent('')
+        setDraft(chosen.draft)
+      }
       if (
         c.action === 'direct' &&
         (c.value === 'synthesis' ||
@@ -512,6 +524,7 @@ function App() {
     [draft, access],
   )
   const suspendedWrite = restricted && access === 'write'
+  const held = t?.heldDraft
   const quote = t?.quote
   const oneModel = !!(t?.single || quote)
   const hasMessage = quote
@@ -523,6 +536,7 @@ function App() {
     integrating = !!t && merging(t),
     running = executing || testing || integrating,
     stopLabel = integrating ? '停止合并' : testing ? '停止测试' : '停止执行'
+  const recoverable = t && !running && !d?.warning ? unanswered(t) : undefined
   const filesChanged = !!d?.changes.length
   const contextRun = modal ? t?.runs.find((x) => x.id === modal) : undefined
   const {
@@ -822,6 +836,7 @@ function App() {
   const label = (item: Task) => (item === t && d?.warning ? '待核对' : status(item))
 
   const close = () => {
+    returnRequest.current = null
     show('')
     setSettingsTool(undefined)
     setError('')
@@ -902,6 +917,43 @@ function App() {
     const active = t ? t.id === currentId.current : !!db?.firstChoice && !currentId.current
     return active && !!input.current && !input.current.readOnly
   }
+  async function switchDraft(confirmed = false) {
+    if (
+      !t ||
+      !r ||
+      !editingCurrentTask() ||
+      busy ||
+      running ||
+      pictures.uploading ||
+      db?.saveIssue
+    )
+      return
+    const request: Command = {
+      action: t.heldDraft ? 'returnDraft' : 'recall',
+      id: t.id,
+      value: draft,
+      step: r.id,
+      version: draftKey(t),
+    }
+    if (!confirmed && t.heldDraft && !sameQuestion(t, draft, r)) {
+      returnRequest.current = { ...request, discardChanges: true }
+      show('returnDraft')
+      return
+    }
+    const command = confirmed ? returnRequest.current : request
+    if (!command || command.id !== t.id) return
+    const updated = await act(command)
+    if (updated?.current !== t.id || currentId.current !== t.id) return
+    if (confirmed) close()
+    requestAnimationFrame(() => {
+      if (
+        currentId.current === t.id &&
+        !document.querySelector('dialog[open]') &&
+        (document.activeElement === document.body || document.activeElement === input.current)
+      )
+        input.current?.focus({ preventScroll: true })
+    })
+  }
   async function sendMessage(review = false) {
     if (!editingCurrentTask() || input.current?.value !== draft.replace(/\r\n?/g, '\n')) return
     // A key press can arrive in the same event as the selection, before React
@@ -970,7 +1022,13 @@ function App() {
         value: draft,
         version,
         firstKey: first?.key,
-        directKey: review ? db?.reviewKey : quote ? db?.quoteKey : directKey(direct),
+        directKey: review
+          ? db?.reviewKey
+          : quote
+            ? db?.quoteKey
+            : held
+              ? db?.recallKey
+              : directKey(direct),
       })
     ) {
       latest()
@@ -1585,7 +1643,9 @@ function App() {
       key={t?.id || 'welcome'}
       autoFocus={!modal}
       aria-label="消息草稿"
-      readOnly={changesTask(busyAction)}
+      readOnly={
+        changesTask(busyAction) || draftSwitch(busyAction) || (busyAction === 'send' && !!held)
+      }
       ref={input}
       value={draft}
       maxLength={40000}
@@ -1709,15 +1769,19 @@ function App() {
       className="agency"
       aria-pressed={!oneModel}
       aria-label={oneModel ? '仅当前模型' : '自动协作'}
-      disabled={running || !!quote || (!t && (busy || pictures.uploading || !!db.saveIssue))}
+      disabled={
+        running || !!quote || !!held || (!t && (busy || pictures.uploading || !!db.saveIssue))
+      }
       title={
-        quote
-          ? '引用仅发送给当前模型'
-          : t?.single
-            ? '仅使用当前模型，点击恢复自动协作'
-            : !t || discussing
-              ? '参与模型可收到本轮消息、图片与讨论资料。点击仅使用当前模型'
-              : '参与模型可收到本轮消息、图片与任务资料。修改时还可读写项目、运行测试。点击仅使用当前模型'
+        held
+          ? '取回的提问只发给当前模型'
+          : quote
+            ? '引用仅发送给当前模型'
+            : t?.single
+              ? '仅使用当前模型，点击恢复自动协作'
+              : !t || discussing
+                ? '参与模型可收到本轮消息、图片与讨论资料。点击仅使用当前模型'
+                : '参与模型可收到本轮消息、图片与任务资料。修改时还可读写项目、运行测试。点击仅使用当前模型'
       }
       onClick={async () => {
         const id = t?.id || (await beginDiscussion())
@@ -1725,10 +1789,14 @@ function App() {
       }}
     >
       {oneModel ? <UserRound /> : <UsersRound />}
-      <span className="agency-long">{oneModel ? '仅当前模型' : '自动协作'}</span>
-      <span className="agency-short" aria-hidden="true">
-        {oneModel ? '单模型' : '协作'}
+      <span className={held ? undefined : 'agency-long'}>
+        {oneModel ? '仅当前模型' : '自动协作'}
       </span>
+      {!held && (
+        <span className="agency-short" aria-hidden="true">
+          {oneModel ? '单模型' : '协作'}
+        </span>
+      )}
     </button>
   )
   const clearSearch = () => {
@@ -2277,6 +2345,7 @@ function App() {
                       !t.proposal &&
                       !d.warning &&
                       t.access !== 'write' &&
+                      !held &&
                       !quote &&
                       (!direct || direct.kind === 'follow' || direct.kind === 'compare')
                         ? d.answers
@@ -2291,6 +2360,20 @@ function App() {
                             [direct?.kind === 'follow' ? direct.providers[0] : source.provider],
                             source,
                           )
+                    }
+                    recall={
+                      recoverable &&
+                      !sameQuestion(t, draft, recoverable) && (
+                        <button
+                          className="recall-question"
+                          disabled={busy || pictures.uploading || !!db.saveIssue}
+                          title="把原提问、图片和引用放回输入框。保留现有文件，使用当前任务资料，不自动发送"
+                          onClick={() => void switchDraft()}
+                        >
+                          <Undo2 />
+                          取回提问
+                        </button>
+                      )
                     }
                     receipt={
                       t.commit ? (
@@ -2415,6 +2498,29 @@ function App() {
                     </button>
                   </div>
                 )
+              )}
+              {held && (
+                <div className="held-draft row">
+                  <SquarePen aria-hidden="true" />
+                  <b>已暂存</b>
+                  <span className="ellipsis grow" title={held.draft}>
+                    {held.draft || held.quote?.text}
+                  </span>
+                  {!!held.attachments?.length && <span>{held.attachments.length} 张图片</span>}
+                  {!!references(held).length && (
+                    <span title={references(held).join('\n')}>
+                      {references(held).length} 个文件
+                    </span>
+                  )}
+                  <button
+                    title="发送后会自动恢复暂存的草稿，也可现在返回"
+                    disabled={busy || running || !!db.saveIssue || pictures.uploading}
+                    onClick={() => void switchDraft()}
+                  >
+                    <Undo2 />
+                    返回草稿
+                  </button>
+                </div>
               )}
               <div className="box" {...pictures.handlers}>
                 {direct?.kind === 'follow' && direct.source && options ? (
@@ -2556,13 +2662,15 @@ function App() {
                             <select
                               aria-label="本轮权限"
                               className={'access-select' + (allowed ? ' allowed' : '')}
-                              disabled={running || busy}
+                              disabled={running || busy || lockedRead(t)}
                               title={
-                                suspendedWrite
-                                  ? '消息要求只读。去掉该限制后将恢复本轮可写。要保持只读，请选择锁定只读。'
-                                  : restricted
-                                    ? '消息明确要求只读，不能选择本轮可写。'
-                                    : '自动判断，模糊请求只读。可锁定只读，或仅本轮允许在独立工作树中修改。'
+                                lockedRead(t)
+                                  ? '取回的提问保留只读权限'
+                                  : suspendedWrite
+                                    ? '消息要求只读。去掉该限制后将恢复本轮可写。要保持只读，请选择锁定只读。'
+                                    : restricted
+                                      ? '消息明确要求只读，不能选择本轮可写。'
+                                      : '自动判断，模糊请求只读。可锁定只读，或仅本轮允许在独立工作树中修改。'
                               }
                               value={access || 'auto'}
                               onChange={(e) => action('access', e.target.value)}
@@ -2988,7 +3096,7 @@ function App() {
                 {t.archived ? <ArchiveRestore /> : <Archive />}
                 {t.archived ? '取消归档' : '归档任务'}
               </button>
-              {!discussing && !t.closed && !running && (
+              {!discussing && !t.closed && !held && !running && (
                 <button
                   onClick={() => {
                     hide()
@@ -3041,6 +3149,7 @@ function App() {
                 test: result ? '提交前的项目测试' : '项目测试',
                 commit: '提交到本地分支',
                 close: '结束任务',
+                returnDraft: '返回暂存的草稿？',
               } as Record<string, string>
             )[modal] || '发送时的上下文'
           }
@@ -3065,7 +3174,23 @@ function App() {
             t &&
             d && (
               <>
-                {modal === 'board' ? (
+                {modal === 'returnDraft' ? (
+                  <>
+                    <p>返回后，会放弃对这次提问的修改，保留之前暂存的草稿。</p>
+                    <div className="end">
+                      <button data-initial-focus onClick={close}>
+                        继续编辑
+                      </button>
+                      <button
+                        className="danger"
+                        disabled={busy}
+                        onClick={() => void switchDraft(true)}
+                      >
+                        放弃修改并返回
+                      </button>
+                    </div>
+                  </>
+                ) : modal === 'board' ? (
                   <>
                     <textarea
                       value={board}

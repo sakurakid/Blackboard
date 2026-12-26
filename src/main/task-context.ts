@@ -1,6 +1,14 @@
 import { sender } from '../partner'
 import { directKey, matchesAnswer } from '../direct'
-import type { Detail, Direct, Task } from '../shared'
+import { retainedRefs } from '../recall'
+import {
+  references,
+  type Detail,
+  type Direct,
+  type Draft,
+  type Run,
+  type Task,
+} from '../shared'
 import { redact } from './providers'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -43,6 +51,34 @@ export function repairDraft(t: Task, draft: string, version: string) {
   const next = [t.draft, report].filter(Boolean).join('\n\n')
   if (next.length > 40000) throw Error('草稿过长，请先精简')
   return next
+}
+
+// Keep one unsent draft on its task. It is neither a message nor a second
+// input queue. Sender choice and the current project stay visible as usual.
+export function draftFields(t: Draft): Draft {
+  const { draft, quote, attachments, single, access, ref, refs } = t
+  return { draft, quote, attachments, single, access, ref, refs }
+}
+
+export function recallQuestion(t: Task, run: Run) {
+  const files = retainedRefs(t, run)
+  const keep =
+    t.draft || t.attachments?.length || t.quote || files.length !== references(t).length
+  if (keep) t.heldDraft = { step: run.id, ...draftFields(t) }
+  t.refs = files
+  t.ref = files[0] || ''
+  t.draft = run.prompt
+  t.attachments = run.attachments?.slice()
+  t.quote = run.quote
+  t.single = keep ? true : !!run.solo
+  // Never renew a one-off write choice or elevate a read-only request.
+  t.access = run.mode === '修改' && t.access !== 'read' ? undefined : 'read'
+}
+
+export function returnDraft(t: Task) {
+  if (!t.heldDraft) return
+  Object.assign(t, draftFields(t.heldDraft))
+  delete t.heldDraft
 }
 
 // A partial comparison can restore its question and images to the composer.

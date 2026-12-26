@@ -347,6 +347,7 @@ function Answer({
         )}
       </div>
       <div className="row msg-tools">
+        {!run.dispatch && (run.state === '失败' || run.state === '已中断') && <RecallSlot />}
         {text && <CopyText title="复制回复" text={text} />}
         {quotable && <QuoteButton id={run.id} />}
         {continuation}
@@ -364,6 +365,10 @@ function Answer({
   )
 }
 // Composer edits can change the next action without re-rendering long answers.
+const RecallAction = React.createContext<React.ReactNode>(null)
+function RecallSlot() {
+  return React.useContext(RecallAction)
+}
 const SummaryAction = React.createContext<React.ReactNode>(null)
 function SummarySlot() {
   return React.useContext(SummaryAction)
@@ -537,6 +542,7 @@ export function Turns({
   snapshot,
   show,
   receipt,
+  recall,
   summary,
   pin,
   answers,
@@ -547,6 +553,7 @@ export function Turns({
   snapshot?: string
   show: (id: string) => void
   receipt: React.ReactNode
+  recall?: React.ReactNode
   summary?: React.ReactNode
   pin?: Pin
   answers?: AnswerSource[]
@@ -591,7 +598,9 @@ export function Turns({
           {groups.map((g) => (
             <React.Fragment key={g[0].dispatch?.planner?.id || g[0].dispatch?.id || g[0].id}>
               <SummaryAction.Provider value={g === groups.at(-1) ? summary : null}>
-                <MemoTurn runs={g} show={show} />
+                <RecallAction.Provider value={g === groups.at(-1) ? recall : null}>
+                  <MemoTurn runs={g} show={show} />
+                </RecallAction.Provider>
               </SummaryAction.Provider>
               {task.restored && (g[0].dispatch?.id || g[0].id) === task.restored.group && (
                 <small className="restored" title={task.restored.files.join('\n')}>

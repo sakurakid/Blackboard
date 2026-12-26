@@ -258,7 +258,8 @@ export function Picker({
       : partnerUsage.belowOne
         ? '<1%'
         : partnerUsage.value + '%'
-  const partnerBlocked = t?.quote || t?.closed || t?.access === 'write' || t?.proposal
+  const partnerBlocked =
+    t?.heldDraft || t?.quote || t?.closed || t?.access === 'write' || t?.proposal
   const previewExpired =
     preview && page === 'model' && (!canChoose || !currentTarget(db, preview))
   const rows =
@@ -503,7 +504,7 @@ export function Picker({
                   </small>
                 </button>
               ))}
-              {!reviewers && !t.quote && (
+              {!reviewers && !t.heldDraft && !t.quote && (
                 <div className="collaboration-choice" role="group" aria-label="本轮协作">
                   {[false, true].map((single) => (
                     <button
@@ -611,11 +612,13 @@ export function Picker({
                         choice.model.partner
                           ? id +
                             ' · 反重力，' +
-                            (partnerBlocked
-                              ? t?.quote
-                                ? '请先移除引用再使用本轮专用型号'
-                                : '请先恢复只读提问'
-                              : '只读提问一次，保留当前默认型号')
+                            (t?.heldDraft
+                              ? '请先返回草稿再使用本轮专用型号'
+                              : partnerBlocked
+                                ? t?.quote
+                                  ? '请先移除引用再使用本轮专用型号'
+                                  : '请先恢复只读提问'
+                                : '只读提问一次，保留当前默认型号')
                           : id || '沿用 CLI 配置'
                       }
                       data-route={choice.model.partner ? 'partner' : undefined}
@@ -641,15 +644,17 @@ export function Picker({
                       )}
                       {preview ? null : choice.model.partner ? (
                         <small className="partner-origin">
-                          {partnerBlocked
-                            ? t?.quote
-                              ? '须先移除引用'
-                              : '须先恢复只读'
-                            : disabled
-                              ? '共享额度用尽'
-                              : q
-                                ? '反重力 · 本轮只读'
-                                : '本轮只读'}
+                          {t?.heldDraft
+                            ? '须先返回草稿'
+                            : partnerBlocked
+                              ? t?.quote
+                                ? '须先移除引用'
+                                : '须先恢复只读'
+                              : disabled
+                                ? '共享额度用尽'
+                                : q
+                                  ? '反重力 · 本轮只读'
+                                  : '本轮只读'}
                         </small>
                       ) : (
                         q && (

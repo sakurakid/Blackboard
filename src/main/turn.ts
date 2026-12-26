@@ -1,3 +1,4 @@
+import { returnDraft } from './task-context'
 import { sender } from '../partner'
 import {
   directJobs,
@@ -14,7 +15,14 @@ import {
   reviewInput,
   validatePair,
 } from './pair'
-import type { Detail, Direct, Model, TestResult } from '../shared'
+import {
+  references,
+  type Attachment,
+  type Detail,
+  type Direct,
+  type Model,
+  type TestResult,
+} from '../shared'
 import { stepIsReadOnly } from '../intent'
 import { turnMessage, turnModel, turnScope } from '../turn-options'
 import path from 'node:path'
@@ -150,6 +158,15 @@ export function checkDirect(
     throw Error('型号、工具或账号已变化，请重新选择接收者')
 }
 
+export function imageKey(root: string, attachments: Attachment[] = []) {
+  if (!attachments.length) return
+  try {
+    return hash(JSON.stringify(attachments.map((a) => hash(loadImage(root, a.src)))))
+  } catch (error) {
+    throw Error('图片不可用，请检查后重新添加', { cause: error })
+  }
+}
+
 // A turn owns one stop handle, including while the planner gives way to the ready jobs.
 export function prepareTurn(
   engine: Engine,
@@ -177,9 +194,15 @@ export function prepareTurn(
   const message = plan?.message ?? turnMessage(t.draft, direct)
   const request = (direct?.kind === 'review' ? '本次审阅要求\n' : '用户原始请求\n') + message
   const attachments = (retry ? previous[0]?.attachments : t.attachments)?.slice() || []
-  const attachmentKey = attachments.length
-    ? hash(JSON.stringify(attachments.map((a) => hash(loadImage(engine.root, a.src)))))
-    : undefined
+  const attachmentKey = imageKey(engine.root, attachments)
+  const original = t.heldDraft && t.runs.at(-1)
+  if (
+    original &&
+    attachmentKey !== original.attachmentKey &&
+    attachments.some((a) => original.attachments?.some((o) => o.src === a.src)) &&
+    imageKey(engine.root, original.attachments) !== original.attachmentKey
+  )
+    throw Error('原图已变化，请移除后重新添加')
   const quote = t.quote
   const single = !!(t.single || quote)
   const saved = new Map(previous.map((r) => [plan?.steps[r.dispatch!.index]?.id, r]))
@@ -257,6 +280,7 @@ export function prepareTurn(
     }
   }
   const root = create(leader, message, base)
+  if (!direct && !retry && references(t).length) root.questionRefs = references(t).slice()
   if (quote) root.quote = { ...quote, stale: detail.quoteStatus === 'stale' || undefined }
   root.planning = !single
   root.solo = single
@@ -359,6 +383,9 @@ export function prepareTurn(
   }
   if (retry && direct?.source && directKey(t.direct) === directKey(direct)) delete t.direct
   if (!retry && t.access === 'write') delete t.access
+  // All send inputs above are now captured. Restore the other draft in the
+  // same save as the outgoing run, before any model can receive the request.
+  returnDraft(t)
   delete t.archived
   delete t.unread
   engine.stops.set(t.id, cancel)
@@ -786,7 +813,14 @@ export function prepareTurn(
     if (ready.length && launchSaved()) return
     if (!active.size) {
       engine.stops.delete(t.id)
-      if (!retry && !checking && (failed || stopped) && !t.draft && !t.attachments?.length) {
+      if (
+        !retry &&
+        !checking &&
+        (failed || stopped) &&
+        !t.draft &&
+        !t.attachments?.length &&
+        !t.quote
+      ) {
         if (direct && !direct.reviewerKey) t.direct = direct
         t.draft = direct?.defaultReview ? '' : message
         t.attachments = attachments.slice()

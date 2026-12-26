@@ -27,6 +27,8 @@ npm run dev
 
 只想追问一句时，在讨论回答里[选中这句话](docs/previews/windows/talk-selection.png)，点「引用」或按 **R**。在[原输入框](docs/previews/windows/talk-quote.png)换模型，写下问题再发送。对方收到选段、这次的问题和新图，以及你留在黑板上的内容。不会自动附上标题、原问题、其他回答或旧图。点「[上下文](docs/previews/windows/talk-quote-context.png)」可核对。改选或移除引用都保留草稿。
 
+普通提问失败或中断时，空输入框会恢复提问。你已经写了下一条时，点[取回提问](docs/previews/windows/recall-small.png)，可以先换模型，核对原图、引用和[暂存的草稿](docs/previews/windows/recall-ready.png)。按发送后，[下一条草稿会回来](docs/previews/windows/recall-sent.png)。不想重发就点「返回草稿」。这些操作不会撤回已改的文件。
+
 [左栏](docs/previews/windows/navigation.png)顶部可直接讨论或打开项目。导入项目后，左上角的铅笔可新建任务并选择分支。同名项目会显示上级路径。[执行中的任务](docs/previews/windows/running.png)左侧有蓝色波形，测试用烧杯，草稿用笔。失败或待核对会写明状态。[标题开头相同](docs/previews/windows/task-titles.png)时尽量保留区别字，重名时补充分支或模型。悬停可看完整名称。搜索工作分支时也会显示分支名。选「进行中」可以只看正在执行的任务，选「待查看」可以区分需要处理的任务和普通未读。
 
 [项目新对话](docs/previews/windows/project.png)把项目名、工作分支信息和输入框放在一起。有同名目录会补充路径，悬停可看完整位置。点击「讨论方案」「代码评审」仅填草稿，选择分别回答也需再发送。任务已有说明、文件变化或测试结果时，这些内容会优先展示。

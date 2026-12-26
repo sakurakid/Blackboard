@@ -144,6 +144,7 @@ export type MessageQuote = {
   discussion?: true
 }
 export type Run = {
+  questionRefs?: string[]
   quote?: MessageQuote
   reviewGap?: string
   reviewedVersion?: string
@@ -235,7 +236,17 @@ export function merging(t: Task) {
   return !!t.integration && ['准备中', '处理冲突', '测试中'].includes(t.integration.state)
 }
 export type UndoEffect = 'remove' | 'restore' | 'revert'
-export type Task = {
+export type Draft = {
+  ref: string
+  refs?: string[]
+  draft: string
+  quote?: MessageQuote
+  attachments?: Attachment[]
+  single?: boolean
+  access?: 'read' | 'write'
+}
+export type Task = Draft & {
+  heldDraft?: Draft & { step: string }
   sample?: true
   earlierWrites?: { provider: Provider; modelId?: string; files: string[] }[]
   integration?: Integration
@@ -258,12 +269,7 @@ export type Task = {
   base: string
   branch: string
   head: string
-  draft: string
-  quote?: MessageQuote
-  attachments?: Attachment[]
   direct?: Direct
-  single?: boolean
-  access?: 'read' | 'write'
   preferences?: Partial<Record<Provider, Pick<Task, 'modelId' | 'model' | 'effort' | 'fast'>>>
   provider: Provider
   model: string
@@ -283,15 +289,13 @@ export type Task = {
   commit?: string
   proposal?: Proposal
   test?: TestResult
-  refs?: string[]
   includeDiff?: boolean
   includeOutput?: boolean
-  ref: string
 }
 export type TaskIdentity = Pick<Task, 'id' | 'title' | 'archived'>
 export const taskListVersion = ({ id, title, archived }: TaskIdentity) =>
   JSON.stringify([id, title, !!archived])
-export const references = (t: Task) => t.refs ?? (t.ref ? [t.ref] : [])
+export const references = (t: Draft) => t.refs ?? (t.ref ? [t.ref] : [])
 export type State = {
   startDraft?: string
   projects: Project[]
@@ -345,6 +349,7 @@ export type Snapshot = Omit<State, 'tasks'> & {
   tasks: TaskListItem[]
   firstChoice?: Pick<Task, 'provider' | 'model' | 'modelId'> & { key: string }
   quoteKey?: string
+  recallKey?: string
   reviewKey?: string
   detail?: Detail
   refreshing?: boolean
@@ -384,6 +389,7 @@ export type OfflineText = {
   text: string
 }
 export type Command = {
+  discardChanges?: boolean
   source?: AnswerSource
   knownRuns?: string
   recipients?: Provider[]

@@ -9,7 +9,8 @@ import {
   synthesisPrompt,
 } from '../direct'
 import { partnerProblem } from '../partner'
-import { checkDirect, prepareTurn } from './turn'
+import { draftKey, lockedRead, sameQuestion, unanswered } from '../recall'
+import { checkDirect, imageKey, prepareTurn } from './turn'
 import { firstTitle, turnScope } from '../turn-options'
 import { pathKey } from '../reviewers'
 import { recipientRevision } from './pair'
@@ -17,6 +18,9 @@ import { projectEvidence, reviewRequests, selectedAnswer, thread, threadView } f
 import { History } from './history'
 import { PendingSaves, saveReason, type LogTarget } from './pending'
 import {
+  draftFields,
+  recallQuestion,
+  returnDraft,
   holdQuestion,
   pinAnswer,
   repairDraft,
@@ -48,6 +52,7 @@ import {
   aliases,
   type Model,
   type Direct,
+  type Draft,
   type Project,
   type Task,
   type State,
@@ -86,6 +91,7 @@ import {
 import { Accounts, ensureNative } from './accounts'
 import { probe, probeAsync, redact } from './providers'
 const schema = z.object({
+  discardChanges: z.boolean().optional(),
   action: z.string(),
   id: z.string().uuid().optional(),
   source: z
@@ -217,6 +223,7 @@ export class Engine {
         r.error = '上次异常退出，核对现场后再试'
         if (
           !t.draft &&
+          !t.quote &&
           !t.attachments?.length &&
           !(r.dispatch?.direct?.kind === 'pair' && r.dispatch.index === 1)
         ) {
@@ -748,6 +755,7 @@ export class Engine {
     if (t && !live && detail) {
       snapshot.reviewKey = this.quickReview(t, detail)?.key
       if (t.quote) snapshot.quoteKey = this.quoteKey(t, detail)
+      else if (t.heldDraft) snapshot.recallKey = this.recallKey(t)
     }
     if (!this.db.current && !this.db.tasks.length) snapshot.firstChoice = this.firstChoice()
     if (this.saveIssue) snapshot.saveIssue = this.saveIssue
@@ -964,6 +972,36 @@ export class Engine {
     activity(t, (checkout ? '检出已有分支 · ' : '创建独立工作树 · ') + t.branch)
     this.save()
   }
+  // Publish the new draft before releasing its old, unreferenced paste files.
+  // On a failed save both the text and the referenced bytes must survive.
+  private saveDraftChange(t: Task, prior: Draft & Pick<Task, 'heldDraft'>) {
+    let next: Snapshot
+    try {
+      next = this.snapshot()
+      this.save()
+    } catch (error) {
+      Object.assign(t, prior)
+      throw Error('未切换草稿，' + saveReason(error), { cause: error })
+    }
+    for (const { src } of prior.attachments ?? []) {
+      if (
+        !/^[0-9a-f-]{36}$/.test(src) ||
+        t.attachments?.some((a) => a.src === src) ||
+        t.heldDraft?.attachments?.some((a) => a.src === src) ||
+        t.runs.some((r) => r.attachments?.some((a) => a.src === src))
+      )
+        continue
+      try {
+        fs.unlinkSync(path.join(this.root, 'images', src))
+      } catch {
+        // An unavailable cache file doesn't undo a successful save.
+      }
+    }
+    return next
+  }
+  private recallKey(t: Task) {
+    return hash(JSON.stringify([t.id, draftKey(t), recipientRevision(this, t, [t.provider])]))
+  }
   private quoteKey(t: Task, d: Detail) {
     if (
       !t.quote ||
@@ -979,6 +1017,7 @@ export class Engine {
       JSON.stringify([
         t.id,
         t.quote,
+        t.heldDraft?.step,
         t.access,
         reviewSnapshot(t, d),
         recipientRevision(this, t, [t.provider]),
@@ -991,7 +1030,7 @@ export class Engine {
   // files, replaced attachments or another task require a fresh click.
   private quickReview(t: Task, d?: Detail) {
     const revision = reviewRevision(t, d)
-    if (!revision || t.direct || t.proposal || t.access === 'write') return
+    if (!revision || t.direct || t.heldDraft || t.proposal || t.access === 'write') return
     const providers = [t.provider]
     const target: Direct = {
       kind: 'review',
@@ -1328,6 +1367,7 @@ export class Engine {
   handle(input: unknown, desktop = false, discovered?: Tool): Snapshot | string {
     const {
       action: a,
+      discardChanges,
       recipients,
       directKey: expectedDirect,
       firstKey,
@@ -1507,6 +1547,8 @@ export class Engine {
           version !== taskListVersion(t)
         )
           throw Error('任务名称或归档状态已变化，请重新打开菜单')
+        if (t.heldDraft && ['retry', 'review', 'direct', 'single', 'close'].includes(a))
+          throw Error('请先发送取回的提问或返回草稿')
         switch (a) {
           case 'archive':
             if (v === 'yes') t.archived = true
@@ -1547,16 +1589,11 @@ export class Engine {
             if ((t.attachments?.length || 0) >= 4) throw Error('每次最多附 4 张图片')
             t.attachments = [...(t.attachments ?? []), attach(this.root, v)]
             break
-          case 'detach':
-            if (
-              t.attachments?.some((x) => x.src === v) &&
-              /^[0-9a-f-]{36}$/.test(v) &&
-              !t.runs.some((r) => r.attachments?.some((img) => img.src === v))
-            ) {
-              fs.rmSync(path.join(this.root, 'images', v), { force: true })
-            }
+          case 'detach': {
+            const prior = { ...draftFields(t), heldDraft: t.heldDraft }
             t.attachments = t.attachments?.filter((x) => x.src !== v)
-            break
+            return this.saveDraftChange(t, prior)
+          }
           case 'confirmTest': {
             const detail = this.detail(t)
             if (
@@ -1711,6 +1748,7 @@ export class Engine {
             break
           }
           case 'access':
+            if (lockedRead(t)) throw Error('取回的提问为只读')
             if (t.direct) throw Error('请先取消指定接收者')
             if (!['read', 'write', 'auto'].includes(v)) throw Error('权限选项无效')
             t.access = v === 'read' || v === 'write' ? v : undefined
@@ -1720,6 +1758,32 @@ export class Engine {
             if (t.direct) throw Error('请先取消指定接收者')
             t.single = v === 'yes'
             break
+          case 'recall':
+          case 'returnDraft': {
+            const run = t.runs.at(-1)
+            if (
+              t.id !== db.current ||
+              !run ||
+              run.id !== step ||
+              v !== t.draft ||
+              version !== draftKey(t)
+            )
+              throw Error('提问或草稿已变化，请刷新后重试')
+            const heldDraft = t.heldDraft
+            const prior = { ...draftFields(t), heldDraft }
+            if (a === 'recall') {
+              if (!unanswered(t) || sameQuestion(t, v, run)) throw Error('这条提问无法取回')
+              if (run.attachmentKey !== imageKey(this.root, run.attachments))
+                throw Error('原图已变化，请核对后重新添加')
+              recallQuestion(t, run)
+            } else {
+              if (heldDraft?.step !== run.id) throw Error('暂存的草稿已变化')
+              if (!discardChanges && !sameQuestion(t, v, run))
+                throw Error('提问有修改，请确认后返回草稿')
+              returnDraft(t)
+            }
+            return this.saveDraftChange(t, prior)
+          }
           case 'draft':
             if (t.direct?.kind === 'synthesis' && !t.direct.customSynthesis && v !== t.draft)
               t.direct = { ...t.direct, customSynthesis: true }
@@ -1835,7 +1899,15 @@ export class Engine {
             )
               throw Error('讨论、型号或账号已变化，请核对后重新发送')
             if (desktop && t.id !== db.current) throw Error('任务已切换，请核对后重新发送')
-            if (!t.quote && expectedDirect !== directKey(t.direct))
+            if (
+              t.heldDraft &&
+              (!t.single || t.direct || (lockedRead(t) && t.access !== 'read'))
+            )
+              throw Error('请先返回草稿并重新核对本轮权限')
+            if (
+              !t.quote &&
+              expectedDirect !== (t.heldDraft ? this.recallKey(t) : directKey(t.direct))
+            )
               throw Error('接收模型已变化，请核对后重新发送')
             if ((desktop || v) && v !== t.draft) throw Error('草稿有变化，请重新发送')
             return this.send(t, version, { quoteKey: expectedDirect })

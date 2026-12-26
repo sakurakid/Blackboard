@@ -201,7 +201,8 @@ export class History {
 
   private visibleSummary(t: Task) {
     const summary = this.summary(t)
-    if (t.draft.trim() || t.quote) summary.hasDraft = true
+    if (t.draft.trim() || t.quote || t.heldDraft || t.attachments?.length)
+      summary.hasDraft = true
     // Keep the on-disk status for crash recovery if the file is restored.
     if (this.unreadable.has(t)) summary.status = '待核对'
     return summary
@@ -324,6 +325,7 @@ export function savedText(file: string, reason: string, id?: string): OfflineTex
     result.current = task.id
     const lines: string[] = []
     if (task.draft) lines.push('已保存的草稿\n' + task.draft)
+    if (task.heldDraft?.draft) lines.push('暂存的草稿\n' + task.heldDraft.draft)
     if (task.board) lines.push('小黑板\n' + task.board)
     try {
       const prompts = new Set<string>()
