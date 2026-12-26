@@ -48,6 +48,16 @@ async function inspectTitles(p, screenshot, sample, running) {
   }
   assert(await p.locator('.tree .project .grow').first().isDisabled())
   await p.mouse.move(260, 100)
+  const target = await rows[1].evaluate((el) => {
+    const field = document.querySelector('.find')
+    const current = document.querySelector('.find input')
+    return {
+      fits: field.scrollWidth <= field.clientWidth + 1,
+      width: current.clientWidth,
+      background: getComputedStyle(el).backgroundColor,
+    }
+  })
+  assert(target.fits && target.width >= 128)
   await screenshot('sidebar-titles')
   for (const [i, row] of rows.entries()) {
     assert.equal(await row.locator('.task-title').textContent(), titles[i])
@@ -71,6 +81,12 @@ async function inspectTitles(p, screenshot, sample, running) {
   await search.press('Enter')
   await p.locator('#task-' + ids[1] + '.active').waitFor()
   await p.mouse.move(260, 100)
+  const active = await rows[1].evaluate((el) => ({
+    marker: getComputedStyle(el, '::before').width,
+    color: getComputedStyle(el).backgroundColor,
+  }))
+  assert.notEqual(active.color, target.background)
+  assert(parseFloat(active.marker) >= 2)
   await screenshot('sidebar-distinct')
 }
 

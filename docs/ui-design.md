@@ -14,7 +14,7 @@
 
 ## 左栏与并行任务
 
-[项目和讨论](previews/windows/navigation.png)共用一列。顶部保留淡紫色的「直接讨论」和蓝色的「打开项目」，中间只滚动任务列表。多任务时预留筛选位置，任务开始或结束不会把用户正在看的行推走。用淡紫底表示当前工作区，用蓝框表示键盘即将切换的任务。后台任务完成后按任务标识追踪蓝框，目标消失就提示重新选择。布局参考 [Windows 导航视图](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/navigationview)，当前项和焦点的区分参考 [W3C 键盘交互指南](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/)。
+[项目和讨论](previews/windows/navigation.png)共用一列。顶部保留「直接讨论」和「打开项目」，中间只滚动任务列表。导入项目后，铅笔打开新建任务表单，搜索与切换任务时保持可用。多任务时预留筛选位置，任务开始或结束不会把用户正在看的行推走。淡紫色短线标记当前任务，浅蓝底标记按回车将打开的任务。后台完成后按任务标识追踪候选，目标消失就[提示重新选择](previews/windows/sidebar-reselect.png)。点击搜索框内的 × 清空关键词，维持筛选、草稿和搜索焦点。布局参考 [Windows 导航视图](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/navigationview)，当前项和焦点的区分参考 [W3C 键盘交互指南](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/)。
 
 参考 [Linear 的导航调整](https://linear.app/changelog/2026-03-12-ui-refresh)、[Zed 的项目分组](https://zed.dev/docs/ai/parallel-agents)和 [Orca 用户对分组状态的反馈](https://github.com/stablyai/orca/issues/23549)，项目与自由讨论分别用文件夹和对话图标。[执行、测试和草稿](previews/windows/running.png)共用任务左侧的固定位置。未读用蓝点，失败与待核对保留文字。普通行只显示标题，[相似标题](previews/windows/task-titles.png)优先显示差异或搜索命中，完全重名时补充分支或模型。悬停可看完整信息。筛选和搜索时展开结果，结束后恢复原有折叠状态。
 
@@ -252,12 +252,15 @@ Ctrl+K 空搜索先显示相同的最近任务，输入后再用空格组合项�
 | 层次 | 细边线、选中底色、适度留白。状态卡使用圆角，避免每行重复套卡片 |
 
 - 常规宽度下左栏约 19%，右栏约 28%，中栏优先保证阅读。大屏限制正文行宽。中栏、文件列表和任务树各自滚动。
-- 视口宽度不超过 1050 px 时默认收起右栏。进入审阅收起左栏。更窄时改用覆盖式面板。高度跟随窗口，不使用固定 770 px 外框。矮窗口压缩间距，长表单允许滚动。
+- 视口宽度小于 1100 px 时同时只显示一侧。进入宽屏审阅时收起左栏。高度跟随窗口，不使用固定 770 px 外框。矮窗口压缩间距，长表单允许滚动。
 - 键盘焦点可见。快捷键在输入法组词或弹窗内避免误触。危险动作不能用全局发送快捷键确认。
 
 | 快捷键 | 行为 |
 | --- | --- |
-| Cmd / Ctrl + K 或 N | 搜索任务或新建任务 |
+| Cmd / Ctrl + K | 搜索任务，可按方向键选择 |
+| Cmd / Ctrl + N | 同项目快捷对话或自由讨论 |
+| Cmd / Ctrl + Shift + N | 新建任务并选择工作分支，没有项目时打开目录 |
+| F8 | 在全部或待查看列表中查看下一条 |
 | Cmd / Ctrl + B 或反斜杠 | 切换左栏或右栏 |
 | Cmd / Ctrl + 逗号 | 设置 |
 | Cmd / Ctrl + Enter | 发送当前草稿，写入仍需确认 |

@@ -842,10 +842,10 @@ function App() {
       show('new')
     }
   }
+  const firstProject = db?.projects.find((item) => !item.discussion)
   const create = (id?: string) => {
-    const first = db?.projects.find((item) => !item.discussion)
-    if (!first) return void add()
-    setPid(id || (!discussing && p?.id) || first.id)
+    if (!firstProject) return void add()
+    setPid(id || (!discussing && p?.id) || firstProject.id)
     show('new')
   }
   async function newChat(standalone = false) {
@@ -1684,6 +1684,11 @@ function App() {
       </span>
     </button>
   )
+  const clearSearch = () => {
+    setQ('')
+    setCursor(undefined)
+    search.current?.focus()
+  }
   const brand = (
     <>
       <Mark />
@@ -1737,9 +1742,11 @@ function App() {
         <aside>
           <header className="row">
             {brand}
-            <button title="新建任务" onClick={() => create()}>
-              <SquarePen />
-            </button>
+            {firstProject && (
+              <button title="新建任务" onClick={() => create()}>
+                <SquarePen />
+              </button>
+            )}
             <button title="收起任务栏" onClick={() => setLeft(false)}>
               <PanelLeft />
             </button>
@@ -1815,9 +1822,21 @@ function App() {
                   ↑↓ 重选
                 </kbd>
               ) : (
-                <kbd>{mac ? '⌘' : 'Ctrl'} K</kbd>
+                !q && !searching && <kbd>{mac ? '⌘' : 'Ctrl'} K</kbd>
               )}
             </label>
+            {q && (
+              <button
+                type="button"
+                className="clear-find"
+                title="清除搜索"
+                aria-label="清除搜索"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={clearSearch}
+              >
+                <X />
+              </button>
+            )}
           </div>
           {(taskRows.length > 1 || filter !== '全部') && (
             <div className="filters">
@@ -1864,13 +1883,7 @@ function App() {
           )}
           <div className="tree grow" id="task-list">
             {q && !results.length && (filter === '全部' || shown.length > 0) && (
-              <button
-                className="empty-list"
-                onClick={() => {
-                  setQ('')
-                  search.current?.focus()
-                }}
-              >
+              <button className="empty-list" onClick={clearSearch}>
                 无匹配任务 · 清除搜索
               </button>
             )}

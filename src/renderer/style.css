@@ -11,7 +11,7 @@
 :root {
   color-scheme: dark;
   --canvas: #131315;
-  --navigation: #1a1a1d;
+  --navigation: #19191c;
   --panel: #19191c;
   --surface: #212124;
   --floating: #242427;
@@ -75,8 +75,7 @@ button:disabled {
 }
 button:focus-visible,
 select:focus-visible,
-summary:focus-visible,
-.find label:focus-within {
+summary:focus-visible {
   /* Chromium rounds the stroke down to physical pixels (2.4 CSS px at 125%). */
   outline: 2.5px solid var(--focus);
   outline-offset: -2px;
@@ -236,8 +235,7 @@ header {
 aside header {
   background: none;
   border: none;
-  height: 57px;
-  padding-inline: 21px 12px;
+  padding-inline: 19px 13px;
 }
 header b {
   font-size: 14px;
