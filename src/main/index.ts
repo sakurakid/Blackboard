@@ -90,7 +90,12 @@ function startWorker() {
       const target = progress?.task && progress.root ? progress : undefined
       refreshPanels(target?.root)
       if (target && selected && target.task !== selected) return
-      if (win && !win.isDestroyed()) win.webContents.send('refresh')
+      // Inspectors still fetch their scoped view. Only the selected main window
+      // receives preview text, and only after its owning task is known.
+      if (win && !win.isDestroyed()) {
+        const frame = target?.run && target.task === selected ? target : undefined
+        win.webContents.send('refresh', frame)
+      }
       return
     }
     if (!error && typeof value?.current === 'string') selected = value.current

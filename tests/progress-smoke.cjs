@@ -20,7 +20,7 @@ const mock = [
   ' let i=1',
   ' function next(){',
   '   if(!fs.existsSync(__dirname+"/step-"+i))return setTimeout(next,30)',
-  '   if(i<=4)emit({type:"response.output_text.delta",delta:"片段"+i+"。"})',
+  '   if(i<=4)emit({type:"response.output_text.delta",delta:"片段"+i+"。"+(i===4?" token=LOCAL_FIXTURE_ONLY":"")})',
   '   else if(i<=8)emit({type:"item.started",item:{type:"command_execution",command:"cat part-"+i+".ts"}})',
   '   else return finish("当前步骤已完成。")',
   '   i++; next()',
@@ -90,7 +90,11 @@ async function run() {
     for (const w of windows)
       await w.evaluate(() => {
         window.signals = 0
-        window.desk.subscribe(() => window.signals++)
+        window.previews = []
+        window.desk.subscribe((_lost, frame) => {
+          window.signals++
+          if (frame) window.previews.push(frame)
+        })
       })
     const counts = () => Promise.all(windows.map((w) => w.evaluate(() => window.signals)))
     const next = async (n) => {
@@ -137,6 +141,20 @@ async function run() {
       'Progress notifications [main, other inspector, active inspector]',
       JSON.stringify({ background, foreground, actions, final }),
     )
+    const live = running.runs.at(-1)
+    assert.deepEqual(await Promise.all(windows.map((w) => w.evaluate(() => window.previews))), [
+      [
+        {
+          task: running.id,
+          root: live.dispatch?.planner?.id ?? live.dispatch?.id ?? live.id,
+          run: live.id,
+          sequence: 4,
+          text: '片段1。片段2。片段3。片段4。 token=[已隐藏]',
+        },
+      ],
+      [],
+      [],
+    ])
     assert.deepEqual(background, [0, 0, 3])
     assert.deepEqual(foreground, [1, 0, 4])
     assert.deepEqual(actions, [1, 0, 8])

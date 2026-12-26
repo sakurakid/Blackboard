@@ -1,3 +1,31 @@
+import { turnRoot, type PreviewFrame, type Snapshot } from '../shared'
+
+// A full snapshot must already have supplied the first preview. A late packet
+// cannot recreate a finished step, replace a tool action or cross a retry.
+export function applyPreview(db: Snapshot | undefined, frame: PreviewFrame) {
+  if (!db || db.current !== frame.task) return db
+  const i = db.tasks.findIndex((t) => t.id === frame.task)
+  if (i < 0) return db
+  const task = db.tasks[i]
+  const j = task.runs.findIndex((r) => r.id === frame.run)
+  const run = task.runs[j]
+  if (
+    !run?.preview ||
+    run.state !== '执行中' ||
+    run.mode === '修改' ||
+    run.native ||
+    run.actions?.length ||
+    turnRoot(run) !== frame.root ||
+    frame.sequence <= (run.previewSequence ?? 0)
+  )
+    return db
+  const runs = task.runs.slice()
+  runs[j] = { ...run, preview: frame.text, previewSequence: frame.sequence }
+  const tasks = db.tasks.slice()
+  tasks[i] = { ...task, runs }
+  return { ...db, tasks }
+}
+
 // Main window and inspectors each own one queue. A burst of worker events
 // schedules at most one read after the current one. Actions invalidate any
 // previous read, even if the user immediately returns to the same task.
@@ -31,6 +59,14 @@ export class RefreshQueue {
       this.applied = ticket
       return true
     }
+  }
+
+  // While switching or reading, request a trailing snapshot instead. A late
+  // account/probe response cannot overwrite a newer preview.
+  acceptPreview() {
+    if (this.busy || this.loading) return false
+    ++this.epoch
+    return true
   }
 
   request = () => {

@@ -422,7 +422,16 @@ export function commitAnchor(task: Task) {
       .at(-1)?.id
   )
 }
-const MemoTurn = React.memo(Turn)
+// A preview changes one run and rebuilds the arrays, preserving all other
+// run objects. Compare references within each group, never the answer text.
+const MemoTurn = React.memo(
+  Turn,
+  (a, b) =>
+    a.show === b.show &&
+    a.pin === b.pin &&
+    a.runs.length === b.runs.length &&
+    a.runs.every((r, i) => r === b.runs[i]),
+)
 
 export function Turns({
   task,

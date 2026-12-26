@@ -132,6 +132,7 @@ export type Run = {
   planning?: boolean
   solo?: boolean
   preview?: string
+  previewSequence?: number
   attachments?: Attachment[]
   dispatch?: Dispatch
   finishedAt?: number
@@ -158,6 +159,14 @@ export type Run = {
 // Planner, dispatched steps and their retries share one inspector identity.
 export function turnRoot(run: Run) {
   return run.dispatch?.planner?.id ?? run.dispatch?.id ?? run.id
+}
+// Only a subsequent, already redacted read-only answer can skip the full refresh.
+export type PreviewFrame = {
+  task: string
+  root: string
+  run: string
+  sequence: number
+  text: string
 }
 export type RunView = {
   title: string
@@ -294,7 +303,7 @@ declare global {
       image: (key: string) => Promise<string>
       invoke: (c: Command) => Promise<Snapshot | null>
       onResultClick: (fn: (id: string) => void) => () => void
-      subscribe: (fn: (lost?: boolean) => void) => () => void
+      subscribe: (fn: (lost?: boolean, preview?: PreviewFrame) => void) => () => void
     }
   }
 }

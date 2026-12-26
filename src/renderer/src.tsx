@@ -4,7 +4,7 @@ import { ThreadFind, type FindHandle } from './thread-find'
 import { projectHints, projectLabel, searchText } from './project-labels'
 import { taskIndicator } from './task-indicator'
 import { useReadingPosition } from './reading-position'
-import { RefreshQueue } from './refresh'
+import { applyPreview, RefreshQueue } from './refresh'
 import { Mark, Starters, Welcome } from './start'
 import { Diff, FileLabel, ChangeList } from './review'
 import { canWrite, restrictEdits } from '../intent'
@@ -406,8 +406,10 @@ function App() {
   const refresh = updates.request
   useEffect(() => {
     void refresh()
-    const unsub = window.desk.subscribe((lost) => {
+    const unsub = window.desk.subscribe((lost, preview) => {
       if (lost) setError('工作进程已退出。请重新加载窗口并核对上一次操作。')
+      else if (preview && preview.task === currentId.current && updates.acceptPreview())
+        setDB((previous) => applyPreview(previous, preview))
       else void refresh()
     })
     const update = () => {

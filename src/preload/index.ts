@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { Command } from '../shared'
+import type { Command, PreviewFrame } from '../shared'
 contextBridge.exposeInMainWorld('desk', {
   output: (id: string, value: string, intent: 'open' | 'reveal' = 'open') =>
     ipcRenderer.invoke('desk', { action: 'output', id, value, intent }),
@@ -15,8 +15,9 @@ contextBridge.exposeInMainWorld('desk', {
     ipcRenderer.on('open-result', open)
     return () => ipcRenderer.removeListener('open-result', open)
   },
-  subscribe: (fn: (lost?: boolean) => void) => {
-    const listener = () => fn()
+  subscribe: (fn: (lost?: boolean, preview?: PreviewFrame) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, preview?: PreviewFrame) =>
+      fn(false, preview)
     ipcRenderer.on('refresh', listener)
     const lost = () => fn(true)
     ipcRenderer.on('engine-lost', lost)

@@ -32,6 +32,7 @@ import {
   type Snapshot,
   type Run,
   type RunView,
+  type PreviewFrame,
   type TestResult,
   type Detail,
   type Provider,
@@ -86,7 +87,7 @@ function thread(t: Task, legacy = false) {
     .join('\n\n')
 }
 const pendingSuffix = '（建议待确认）'
-type Notify = (progress?: { task: string; root: string }) => void
+type Notify = (progress?: Pick<PreviewFrame, 'task' | 'root'> | PreviewFrame) => void
 
 export class Engine {
   db: State
@@ -177,6 +178,7 @@ export class Engine {
       }
       for (const r of t.runs.filter((x) => x.state === '执行中')) {
         delete r.preview
+        delete r.previewSequence
         r.planning = false
         r.state = '已中断'
         r.error = '上次异常退出，核对现场后再试'

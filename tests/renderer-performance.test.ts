@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { taskIndicator } from '../src/renderer/task-indicator'
-import { RefreshQueue } from '../src/renderer/refresh'
+import type { Run, Snapshot } from '../src/shared'
+import { applyPreview, RefreshQueue } from '../src/renderer/refresh'
 import { mayHaveMath, optionalModule } from '../src/renderer/formatting'
 
 test('并发刷新合并为一次在途读取和一次尾刷新，用户操作结束后再读取', async () => {
@@ -40,6 +41,63 @@ test('失效的后台读取不能替换切换后的对话，切回原任务也�
   assert(second('B'))
   assert(!first('B'))
   assert(!queue.capture('B')('A'))
+})
+
+test('流式回答只替换当前一步，保留其他模型、历史和未发草稿', () => {
+  const step = {
+    id: 'live',
+    dispatch: { id: 'group', planner: { id: 'root' } },
+    mode: '审阅',
+    state: '执行中',
+    preview: '先读',
+    previewSequence: 2,
+  } as Run
+  const db = {
+    current: 'A',
+    tasks: [
+      { id: 'B', runs: [] },
+      { id: 'A', draft: '待发送', runs: [{ id: 'old' }, step, { id: 'peer' }] },
+    ],
+  } as Snapshot
+  const frame = { task: 'A', root: 'root', run: 'live', sequence: 4, text: '先读完整，再检查' }
+  const next = applyPreview(db, frame)!
+  assert.equal(next.tasks[0], db.tasks[0])
+  assert.equal(next.tasks[1].runs[0], db.tasks[1].runs[0])
+  assert.equal(next.tasks[1].runs[2], db.tasks[1].runs[2])
+  assert.equal(next.tasks[1].draft, '待发送')
+  assert.equal(next.tasks[1].runs[1].preview, frame.text)
+  assert.equal(step.preview, '先读')
+  assert.equal(applyPreview(next, frame), next)
+  assert.equal(applyPreview(next, { ...frame, sequence: 3, text: '迟到' }), next)
+  for (const change of [{ task: 'B' }, { root: 'group' }, { run: 'retry' }]) {
+    assert.equal(applyPreview(db, { ...frame, ...change }), db)
+  }
+  for (const change of [
+    { state: '已完成' },
+    { state: '已中断' },
+    { state: '失败' },
+    { mode: '修改' },
+    { native: true },
+    { actions: ['读取文件'] },
+    { preview: undefined },
+  ] as Partial<Run>[]) {
+    db.tasks[1].runs[1] = { ...step, ...change }
+    assert.equal(applyPreview(db, frame), db)
+  }
+})
+
+test('切任务或刷新期间只取完整结果，较早的账号读取不能覆盖更新的文字', async () => {
+  const queue = new RefreshQueue(async () => {})
+  const read = queue.capture('A')
+  assert(queue.acceptPreview())
+  assert(!read('A'))
+  queue.begin()
+  assert(!queue.acceptPreview())
+  queue.request()
+  queue.end()
+  assert(!queue.acceptPreview())
+  await setImmediate()
+  assert(queue.acceptPreview())
 })
 
 test('只在公式出现时载入数学模块，区分代码、金额和转义', () => {

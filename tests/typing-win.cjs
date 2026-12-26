@@ -7,6 +7,7 @@ const { _electron } = require('playwright-core')
 const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
 const { setTimeout: wait } = require('node:timers/promises')
 
+const streaming = process.argv.includes('--stream') ? require('./stream-win.cjs') : undefined
 const software = process.argv.includes('--software')
 const rendering = process.argv.includes('--scroll') ? require('./render-win.cjs') : undefined
 if (software && !rendering) throw Error('软件渲染对照需同时指定 --scroll')
@@ -30,8 +31,10 @@ const source = `#!/usr/bin/env node
 if(process.argv.includes('--version')){console.log('fixture');process.exit()}
 require('node:fs').readFileSync(0,'utf8')
 if(!process.argv.includes('read-only')) process.exit(1)
+${streaming ? streaming.fixture : ''}{
 console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:${JSON.stringify(response)}}}))
 console.log(JSON.stringify({type:'turn.completed'}))
+}
 `
 
 async function run() {
@@ -39,9 +42,10 @@ async function run() {
   fs.mkdirSync(base, { recursive: true })
   const dir = fs.mkdtempSync(path.join(base, 'typing-'))
   const bins = ['codex', 'claude', 'agy'].map((name) => writeCli(dir, name, source))
+  const probe = streaming?.instrument(dir)
   const startedAt = performance.now()
   const app = await _electron.launch({
-    executablePath: path.resolve('dist/windows/Blackboard.exe'),
+    executablePath: probe?.executablePath || path.resolve('dist/windows/Blackboard.exe'),
     args: software ? ['--disable-gpu'] : [],
     env: desktopEnv(dir),
     timeout: 25000,
@@ -77,11 +81,14 @@ async function run() {
       )
       await rendering.rendererInfo(app, software)
     }
-    await start.click()
+    const project = probe && process.argv.includes('--worktree')
+    if (project) await streaming.worktree(dir, p)
+    else await start.click()
     const box = p.locator('.compose textarea')
     await box.waitFor()
     const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
     assert.equal((await state()).tools.codex.path, bins[0])
+    if (project) return await probe.sample(app, p, session, box, '80 files')
     for (let turn = 1; turn <= 60; turn++) {
       await box.fill('检查项目配置的边界条件，第 ' + turn + ' 轮。')
       await box.press('Enter')
@@ -91,6 +98,10 @@ async function run() {
           document.querySelector('.send:not(.stopping)') !== null,
         turn,
       )
+      if (probe) {
+        if (turn === 1 || turn === 60) await probe.sample(app, p, session, box, turn)
+        continue
+      }
       if (turn % 20 === 0) await profile('turn ' + turn)
       if (turn !== 1 && turn !== 60) continue
       await wait(600)
@@ -117,6 +128,7 @@ async function run() {
       )
       await profile('draft ' + turn)
     }
+    if (probe) return
     await wait(3000)
     await profile('after idle')
     if (rendering) {
@@ -159,6 +171,7 @@ async function run() {
     console.log('Search, task switch, pin latest and preserve draft OK')
   } finally {
     await app.close()
+    probe?.report()
     if (path.dirname(dir) === base && path.basename(dir).startsWith('typing-'))
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 })
   }

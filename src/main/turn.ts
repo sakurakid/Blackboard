@@ -368,6 +368,7 @@ export function startTurn(
           () => {
             active.delete(r.id)
             delete r.preview
+            delete r.previewSequence
             r.state = wire.state
             r.error = wire.error
             r.answer = wire.answer
@@ -388,9 +389,25 @@ export function startTurn(
             finish(r, job)
           },
           (text) => {
-            if (!r.actions?.length && !stopped && active.has(r.id) && !/^\s*[{\x60]/.test(text)) {
+            if (
+              !r.actions?.length &&
+              !stopped &&
+              active.has(r.id) &&
+              !/^\s*[{\x60]/.test(text)
+            ) {
+              const target = { task: t.id, root: turnRoot(r) }
+              // The first frame establishes the step via a snapshot. Read-only updates
+              // after that carry the complete display text, never raw model events.
+              const fast =
+                r.preview &&
+                !r.native &&
+                r.mode !== '修改' &&
+                engine.db.current === t.id &&
+                text.length <= 48000
               r.preview = text
-              engine.notify({ task: t.id, root: turnRoot(r) })
+              const sequence = (r.previewSequence ?? 0) + 1
+              r.previewSequence = sequence
+              engine.notify(fast ? { ...target, run: r.id, sequence, text } : target)
             }
           },
           dir,
@@ -401,6 +418,7 @@ export function startTurn(
               .slice(0, 200)
             if (clean && clean !== r.actions?.at(-1)) {
               delete r.preview
+              delete r.previewSequence
               r.actions = [...(r.actions || []).slice(-79), clean]
               r.planning = false
               engine.notify({ task: t.id, root: turnRoot(r) })
