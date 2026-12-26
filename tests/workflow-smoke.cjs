@@ -28,6 +28,7 @@ const { execFileSync } = require('node:child_process')
     path.join(project, 'sum.test.mjs'),
     "import a from './one.mjs';import b from './two.mjs';import test from 'node:test';import assert from 'node:assert/strict';test('sum',()=>assert.equal(a+b,3))\n",
   )
+  fs.writeFileSync(path.join(project, 'legacy.txt'), 'prior')
   git('add', '.')
   git('commit', '-m', 'fixture')
   const head = git('rev-parse', 'HEAD')
@@ -38,15 +39,23 @@ const { execFileSync } = require('node:child_process')
 if(process.argv.includes("--version")){console.log("fixture");process.exit(0)}
 const fs=require("fs"),s=fs.readFileSync(0,"utf8")
 if (s.includes('版本甲/project') || s.includes('版本乙/project')) process.exit(5)
+const mixed=s.endsWith('更新说明并清理旧文件')
+if(mixed){
+ fs.writeFileSync('README.md','sum=3\\nverified')
+ fs.writeFileSync('one.mjs','export default 1 // verified\\n')
+ fs.mkdirSync('docs',{recursive:true})
+ fs.writeFileSync('docs/发布清单.md','release')
+ fs.unlinkSync('legacy.txt')
+}
 const again=s.endsWith('接着写说明')
 if(again)fs.writeFileSync('README.md','sum=3')
 const follow=!again && s.includes("继续核对")&&s.includes("diff --git a/one.mjs")
-if(!follow && !again){
+if(!mixed && !follow && !again){
  if(!process.argv.includes('workspace-write')||!fs.existsSync('sum.test.mjs'))process.exit(2)
  fs.writeFileSync('one.mjs','export default 1\\n')
  fs.writeFileSync('two.mjs','export default 2\\n')
 }
-console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:follow?"**逻辑** 通过。**测试** 通过。**结果** 两份文件核对完成":"更新两个值"}}))
+console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:mixed?'已更新说明和发布清单':follow?"**逻辑** 通过。**测试** 通过。**结果** 两份文件核对完成":"更新两个值"}}))
 console.log(JSON.stringify({type:"turn.completed"}))
 `,
   )
@@ -209,6 +218,88 @@ console.log(JSON.stringify({type:"turn.completed"}))
       ['README.md'],
     )
     assert.equal(git('rev-parse', 'main'), head)
+    // This turn updates a file created one turn earlier. Its cumulative Git status
+    // is A, but undo must restore that earlier text, not remove the file.
+    const shot = async (name) => {
+      const dir = path.resolve('.local-data/screens')
+      fs.mkdirSync(dir, { recursive: true })
+      await p.screenshot({
+        path: path.join(dir, name + '.png'),
+        scale: 'css',
+        animations: 'disabled',
+      })
+    }
+    await box.fill('更新说明并清理旧文件')
+    await box.press('Enter')
+    await p.getByText('已更新说明和发布清单', { exact: true }).waitFor()
+    const passed = p.locator('.test-link').filter({ hasText: '通过' }).first()
+    await passed.waitFor()
+    const draft = '再检查一遍打包脚本'
+    await box.fill(draft)
+    const side = p.locator('.side')
+    if (!(await side.isVisible())) await p.getByTitle('查看全部改动').click()
+    const undoAll = side.locator('.undo-turn')
+    await undoAll.click()
+    const undo = p.getByRole('dialog', { name: '撤回改动' })
+    await undo.getByText('撤回最近一次写入？').waitFor()
+    assert.match(await undo.locator('.project-check').innerText(), /版本甲\/project/)
+    assert.match(await undo.innerText(), /将移除 1 个新文件/)
+    assert.match(await undo.innerText(), /撤回后需重测/)
+    assert.deepEqual(
+      await undo
+        .locator('li')
+        .evaluateAll((rows) =>
+          rows.map((el) => [
+            el.querySelector('span').innerText,
+            el.querySelector('code').textContent,
+          ]),
+        ),
+      [
+        ['移除新文件', 'docs/发布清单.md'],
+        ['改回原内容', 'README.md'],
+        ['恢复文件', 'legacy.txt'],
+        ['改回原内容', 'one.mjs'],
+      ],
+    )
+    assert(
+      await undo.evaluate(
+        (el) =>
+          el.getBoundingClientRect().right <
+          document.querySelector('.side').getBoundingClientRect().left,
+      ),
+    )
+    await shot('undo-mixed')
+    await undo.getByRole('button', { name: '取消' }).click()
+    assert.equal(fs.readFileSync(path.join(t.dir, 'README.md'), 'utf8'), 'sum=3\nverified')
+    assert.equal(await box.inputValue(), draft)
+    await undoAll.click()
+    await undo.getByRole('button', { name: '撤回 4 项改动' }).click()
+    const recheck = p.locator('.test-link').filter({ hasText: '需重测' }).first()
+    await recheck.waitFor()
+    assert.equal(await passed.count(), 0)
+    assert.equal(await undoAll.count(), 0)
+    assert.equal(await box.inputValue(), draft)
+    assert.equal(fs.readFileSync(path.join(t.dir, 'README.md'), 'utf8'), 'sum=3')
+    assert.equal(fs.readFileSync(path.join(t.dir, 'legacy.txt'), 'utf8'), 'prior')
+    assert.equal(fs.readFileSync(path.join(t.dir, 'one.mjs'), 'utf8'), 'export default 1\n')
+    assert(!fs.existsSync(path.join(t.dir, 'docs', '发布清单.md')))
+    const restored = await state()
+    assert.equal(restored.tasks[0].test, undefined)
+    assert.deepEqual(
+      restored.detail.changes.map((c) => c.path),
+      ['README.md'],
+    )
+    assert.equal(git('rev-parse', 'main'), head)
+    await shot('undo-retest')
+    await recheck.click()
+    await dialog.getByRole('button', { name: '开始测试' }).click()
+    await wait()
+    await passed.waitFor()
+    assert.equal((await state()).tasks[0].test.state, '通过')
+    assert.equal(await box.inputValue(), draft)
+    console.log(
+      'Checked undo effects, kept prior edits and draft, cleared old result, tested again',
+    )
     assert.deepEqual(errors, [])
     console.log('Multi-file desktop workflow OK')
   } finally {

@@ -13,7 +13,7 @@ import {
   readBytes,
   validatePath,
 } from './workspace'
-import type { Task } from '../shared'
+import type { Task, UndoEffect } from '../shared'
 
 // Neither branch checkout nor the real staging area is used to construct snapshots.
 export function atIndex(
@@ -57,6 +57,7 @@ type Checkpoint = {
   before: string
   after: string
   files: string[]
+  effects?: UndoEffect[]
   patch: string
   fingerprint: string
   originals: [string, string][]
@@ -150,7 +151,8 @@ function load(root: string, t: Task, version: string): Checkpoint {
     c.head !== t.head ||
     c.branch !== t.branch ||
     c.group !== t.undo.group ||
-    JSON.stringify(c.files) !== JSON.stringify(t.undo.files)
+    JSON.stringify(c.files) !== JSON.stringify(t.undo.files) ||
+    JSON.stringify(c.effects) !== JSON.stringify(t.undo.effects)
   )
     throw Error(unavailable)
   return c
@@ -171,6 +173,7 @@ function save(
   const dir = t.dir
   const fields = git(dir, ...flags, '--raw', '-z', before, after, '--').split('\0')
   const files: string[] = []
+  const effects: UndoEffect[] = []
   const names = new Set<string>()
   for (let i = 0; i < fields.length - 1; i += 2) {
     const name = fields[i + 1]
@@ -185,6 +188,11 @@ function save(
       throw Error('不支持撤回此类文件或路径')
     names.add(key)
     files.push(name)
+    // These are the two trees of this turn. The cumulative diff from HEAD can
+    // have a different status for the same file, or no change at all.
+    const status = fields[i].slice(-1)
+    if (!['A', 'D', 'M'].includes(status)) throw Error(unavailable)
+    effects.push(status === 'A' ? 'remove' : status === 'D' ? 'restore' : 'revert')
   }
   const patch = git(dir, ...flags, '--binary', '--full-index', after, before, '--')
   const originals = [...raw].filter(([name]) => files.includes(name))
@@ -197,13 +205,14 @@ function save(
     before,
     after,
     files,
+    effects,
     patch,
     originals,
     fingerprint: fingerprint(dir, files, after),
   }
   const json = JSON.stringify(data)
   atomic(location(root, t), json)
-  t.undo = { id: hash(json), files, group }
+  t.undo = { id: hash(json), files, group, effects }
 }
 
 export function saveCheckpoint(

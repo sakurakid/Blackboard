@@ -47,15 +47,8 @@ async function run() {
   for (const key of ['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR']) env[key] = dir
   delete env.ANTHROPIC_BASE_URL
   env.DESK_TEST_ACCOUNTS = '1'
-  const scale = process.argv.includes('--scale')
-    ? 1.25
-    : process.argv.includes('--150')
-      ? 1.5
-      : process.argv.includes('--200')
-        ? 2
-        : process.argv.includes('--100')
-          ? 1
-          : 0
+  const dpi = process.argv.find((flag) => /^--(100|125|150|175|200)$/.test(flag))
+  const scale = dpi ? Number(dpi.slice(2)) / 100 : process.argv.includes('--scale') ? 1.25 : 0
   const app = await _electron.launch({
     args: [
       ...(env.DESK_APP ? [] : ['.']),
@@ -251,9 +244,34 @@ async function run() {
     assert.equal(await side.locator('.file-label').count(), 1)
     assert.equal(await side.locator('.file-label').getAttribute('title'), '升级说明.md')
     assert.match(await side.locator('.viewer').innerText(), /新增.*相对/s)
-    await side.getByTitle('撤回此文件本轮改动').click()
-    await p.getByText('撤回此文件的本轮改动？').waitFor()
+    const undoFile = side.getByTitle('撤回上次写入中对此文件的改动')
+    assert.match(await side.locator('header').innerText(), /改动\s*1/)
+    await undoFile.focus()
+    await undoFile.press('Enter')
+    const undo = p.getByRole('dialog', { name: '撤回改动' })
+    await undo.getByText('移除这个新文件？').waitFor()
+    assert.equal(await undo.locator('code').innerText(), '升级说明.md')
+    assert.equal(await undo.locator('button:focus-visible').innerText(), '取消')
+    assert(!/需重测/.test(await undo.innerText()))
+    assert(
+      await undo.evaluate((el) => {
+        const rect = el.getBoundingClientRect()
+        return (
+          rect.right < document.querySelector('.side').getBoundingClientRect().left &&
+          rect.top > 0 &&
+          rect.bottom < innerHeight &&
+          el.scrollWidth <= el.clientWidth + 1
+        )
+      }),
+    )
+    await shot('undo')
     await p.keyboard.press('Escape')
+    assert(await undoFile.evaluate((el) => el === document.activeElement))
+    await undoFile.press('Enter')
+    await undo.getByText('取消').waitFor()
+    await p.keyboard.press('Enter')
+    await undo.waitFor({ state: 'hidden' })
+    assert.equal(await side.locator('.file-label').count(), 1)
     await side.locator('.added .line-number').last().click()
     await side.getByLabel('行批注').fill('未确认的备注')
     await side.locator('.filetitle .file-note-dot').waitFor()

@@ -23,9 +23,16 @@
   height: 14px;
 }
 .undo-box {
-  width: 296px;
-  padding: 14px;
+  width: 328px;
+  padding: 15px;
   font-size: 13px;
+}
+.undo-box b {
+  font-size: 14px;
+}
+.undo-box .project-check {
+  margin: 0 0 9px;
+  color: var(--dim);
 }
 .undo-box p {
   font-size: 12px;
@@ -34,8 +41,19 @@
   overflow-wrap: anywhere;
   margin: 8px 0 14px;
 }
+.undo-box .red {
+  display: block;
+}
 .undo-box button {
-  padding: 5px 11px;
+  padding: 6px 12px;
+}
+.undo-box .confirm-undo {
+  background: #ff999f18;
+  color: #ffb0b3;
+}
+.undo-box .confirm-undo:hover:not(:disabled) {
+  background: #ff999f30;
+  color: #ffd0d0;
 }
 .restored {
   display: block;
@@ -275,9 +293,11 @@
 }
 
 .undo-box ul {
-  padding: 0;
-  margin: 10px 0;
-  max-height: 145px;
+  padding: 6px 10px;
+  background: var(--navigation);
+  border-radius: 8px;
+  margin: 11px 0 0;
+  max-height: min(34vh, 224px);
   overflow: auto;
   list-style: none;
   font:
@@ -285,8 +305,23 @@
     Consolas,
     monospace;
   overflow-wrap: anywhere;
-  color: #d3e5ff;
+  color: var(--text);
 }
-.undo-box li + li {
-  margin-top: 3px;
+.undo-box li {
+  display: flex;
+  align-items: baseline;
+  padding: 4px 0;
+  gap: 7px;
+}
+.undo-box [data-effect] {
+  flex: 0 0 66px;
+  white-space: nowrap;
+  font: 12px/1.4 var(--ui);
+  color: var(--dim);
+}
+.undo-box [data-effect="remove"] {
+  color: var(--red);
+}
+.undo-box [data-effect="restore"] {
+  color: var(--blue);
 }

@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import type { Run } from '../src/shared'
 import { Engine } from '../src/main/engine'
 import { NativeWork } from '../src/main/native-work'
-import { git, project } from '../src/main/workspace'
+import { git, hash, project } from '../src/main/workspace'
 import { undo } from '../src/main/checkpoints'
 
 const name = 'src/费用 test.txt'
@@ -80,7 +80,21 @@ test('单文件、剩余整轮均回到轮前版本，保留暂存内容、早�
   t.verified = 'before'
   const restore = (version: string, value?: string) =>
     engine.handle({ action: 'undo', id: t.id, version, value })
+  const effects = () =>
+    Object.fromEntries(t.undo!.files.map((file, i) => [file, t.undo!.effects![i]]))
+  assert.deepEqual(effects(), {
+    [name]: 'revert',
+    'prior.txt': 'revert',
+    'deleted.txt': 'restore',
+    'docs/new file.txt': 'remove',
+  })
   restore(id, name)
+  assert(t.restored?.retest)
+  assert.deepEqual(effects(), {
+    'prior.txt': 'revert',
+    'deleted.txt': 'restore',
+    'docs/new file.txt': 'remove',
+  })
   assert.equal(read(name), 'prior edits\n')
   assert.equal(read('docs/new file.txt'), 'new file')
   assert.notEqual(t.undo!.id, id)
@@ -94,6 +108,7 @@ test('单文件、剩余整轮均回到轮前版本，保留暂存内容、早�
   assert.equal(read('deleted.txt'), 'back\n')
   assert(!fs.existsSync(at('docs/new file.txt')))
   assert.equal(t.undo, undefined)
+  assert(t.restored?.retest)
   assert.equal(t.draft, '保留草稿')
   assert.deepEqual(
     t.restored?.files.slice().sort(),
@@ -135,6 +150,64 @@ test('新轮次只撤最近的改动，同轮重试合并保留第一次写入�
   undo(home, t, next)
   assert.equal(read(name), 'version 1')
   assert(!fs.existsSync(at('b.txt')))
+})
+
+test('撤回动作取自上次写入而非累计差异，摘要被改、遗漏时整批停止', (ctx) => {
+  const { home, engine, t, dir, read, write, round } = fixture(ctx)
+  write(name, 'previous\n')
+  write('scratch.txt', 'original')
+  const id = round(() => {
+    write(name, 'old\n')
+    write('scratch.txt', 'latest')
+    write('another.txt', 'new')
+  })
+  const record = t.undo!
+  assert(!git(dir, 'status', '--porcelain=v1', '--', name).trim())
+  assert.deepEqual(
+    record.files.map((file, i) => [file, record.effects![i]]),
+    [
+      ['another.txt', 'remove'],
+      ['scratch.txt', 'revert'],
+      [name, 'revert'],
+    ],
+  )
+  const expected = record.effects
+  record.effects = ['revert', 'remove', 'restore']
+  assert.throws(() => undo(home, t, id), /记录已变化/)
+  delete record.effects
+  assert.throws(() => undo(home, t, id), /记录已变化/)
+  assert.equal(read('another.txt'), 'new')
+  assert.equal(read(name), 'old\n')
+  record.effects = expected
+  engine.handle({ action: 'undo', id: t.id, version: id, value: 'another.txt' })
+  assert.deepEqual(t.undo?.effects, ['revert', 'revert'])
+  assert(!t.restored?.retest)
+  undo(home, t, t.undo!.id)
+  assert.equal(read(name), 'previous\n')
+  assert.equal(read('scratch.txt'), 'original')
+})
+
+test('升级前的撤回记录仍可逐项撤回，余下文件重新标出影响', (ctx) => {
+  const { home, engine, t, at, read, write, round } = fixture(ctx)
+  round(() => {
+    fs.unlinkSync(at('deleted.txt'))
+    write('extra.txt', 'new')
+  })
+  const json = path.join(home, 'tasks', t.id, 'undo.json')
+  const prior = JSON.parse(fs.readFileSync(json, 'utf8'))
+  delete prior.effects
+  const encoded = JSON.stringify(prior)
+  fs.writeFileSync(json, encoded)
+  delete t.undo!.effects
+  t.undo!.id = hash(encoded)
+  engine.save()
+  const active = new Engine(home).db.tasks[0]
+  undo(home, active, active.undo!.id, 'extra.txt')
+  assert(!fs.existsSync(at('extra.txt')))
+  assert.deepEqual(active.undo?.files, ['deleted.txt'])
+  assert.deepEqual(active.undo?.effects, ['restore'])
+  undo(home, active, active.undo!.id)
+  assert.equal(read('deleted.txt'), 'back\n')
 })
 
 test('外部改动、重新暂存、重建已删除文件、分支移动或记录被篡改时，整批拒绝', (ctx) => {

@@ -5,6 +5,7 @@ import { AttentionBar } from './attention-bar'
 import { Reconnect, RecoveredText } from './reconnect'
 import { recoveryText } from './recovery'
 import { SaveNotice } from './save-notice'
+import { UndoPrompt } from './undo'
 import { ThreadFind, type FindHandle } from './thread-find'
 import { projectHints, projectLabel } from './project-labels'
 import { rememberTask, recentTasks } from './recent'
@@ -667,9 +668,11 @@ function App() {
   const testLabel = needsDeps
     ? '未运行 · 缺少依赖'
     : !t?.test
-      ? junit
-        ? '运行 JVM 单测'
-        : '运行测试'
+      ? t?.restored?.retest
+        ? '需重测'
+        : junit
+          ? '运行 JVM 单测'
+          : '运行测试'
       : testing
         ? '测试中'
         : t.test.state === '已过期'
@@ -1442,7 +1445,11 @@ function App() {
           </OutputLink>
         )}
         {canUndo && f && t?.undo?.files.includes(f.path) && (
-          <button title="撤回此文件本轮改动" onClick={(e) => askUndo(e, f.path)}>
+          <button
+            className="undo-file"
+            title="撤回上次写入中对此文件的改动"
+            onClick={(e) => askUndo(e, f.path)}
+          >
             <Undo2 />
           </button>
         )}
@@ -2606,7 +2613,7 @@ function App() {
                   onClick={() => panel(n)}
                 >
                   {[<FileDiff />, <BookOpen />, <Clock3 />][i]}
-                  {n} {i === 0 && files.length > 1 ? files.length : ''}
+                  {n} {i === 0 && files.length ? files.length : ''}
                 </button>
               ),
             )}
@@ -2669,7 +2676,9 @@ function App() {
                       onClick={(e) => askUndo(e)}
                     >
                       <Undo2 />
-                      撤回本轮
+                      {t.undo?.group === (r?.dispatch?.id || r?.id)
+                        ? '撤回本轮'
+                        : '撤回上次写入'}
                     </button>
                   )}
                   {appendNotes && readyNotes.length >= 2 && (
@@ -2839,37 +2848,23 @@ function App() {
                 blocked={!canMerge || running || busy}
               />
             )
-          ) : pop.kind === 'undo' && undoRequest && t ? (
-            <div className="undo-box">
-              {projectCheck}
-              <b>{undoRequest.file ? '撤回此文件的本轮改动？' : '撤回最近一次写入？'}</b>
-              <ul>
-                {(undoRequest.file ? [undoRequest.file] : (t.undo?.files ?? [])).map((file) => (
-                  <li key={file}>{file}</li>
-                ))}
-              </ul>
-              <p>保留之前的改动和对话。本轮新建的文件会移除。</p>
-              <div className="row">
-                <span className="grow" />
-                <button onClick={hide}>取消</button>
-                <button
-                  className="primary"
-                  disabled={
-                    !canUndo ||
-                    busy ||
-                    t.id !== undoRequest.task ||
-                    t.undo?.id !== undoRequest.id
-                  }
-                  onClick={async () => {
-                    hide()
-                    const result = await action('undo', undoRequest.file, undoRequest.id)
-                    if (result) chooseFile(undefined)
-                  }}
-                >
-                  确认撤回
-                </button>
-              </div>
-            </div>
+          ) : pop.kind === 'undo' && undoRequest && t && p ? (
+            <UndoPrompt
+              project={projectName || p.name}
+              path={p.path}
+              record={
+                t.id === undoRequest.task && t.undo?.id === undoRequest.id ? t.undo : undefined
+              }
+              file={undoRequest.file}
+              retest={!!(t.test && d?.testPlan)}
+              busy={!canUndo || busy}
+              cancel={hide}
+              confirm={async () => {
+                hide()
+                const result = await action('undo', undoRequest.file, undoRequest.id)
+                if (result) chooseFile(undefined)
+              }}
+            />
           ) : pop.kind === 'rename' && t ? (
             <Rename task={t} act={act} close={hide} />
           ) : pop.kind === 'more' && t ? (

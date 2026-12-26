@@ -222,6 +222,7 @@ export type Integration = {
 export function merging(t: Task) {
   return !!t.integration && ['准备中', '处理冲突', '测试中'].includes(t.integration.state)
 }
+export type UndoEffect = 'remove' | 'restore' | 'revert'
 export type Task = {
   sample?: true
   earlierWrites?: { provider: Provider; modelId?: string; files: string[] }[]
@@ -233,8 +234,8 @@ export type Task = {
     hasDraft?: boolean
     compared?: boolean
   }
-  undo?: { id: string; group: string; files: string[] }
-  restored?: { group: string; files: string[] }
+  undo?: { id: string; group: string; files: string[]; effects?: UndoEffect[] }
+  restored?: { group: string; files: string[]; retest?: boolean }
   unread?: string
   archived?: boolean
   untitled?: boolean

@@ -1516,9 +1516,14 @@ export class Engine {
             undo(this.root, t, version, v || undefined)
             t.seen = []
             t.verified = undefined
+            const retest = !!(t.test || t.restored?.retest)
             t.test = undefined
             const earlier = t.restored?.group === before.group ? t.restored.files : []
-            t.restored = { group: before.group, files: [...new Set([...earlier, ...files])] }
+            t.restored = {
+              group: before.group,
+              retest,
+              files: [...new Set([...earlier, ...files])],
+            }
             if (t.previous && !paths(t.dir).length && t.head === t.previous.commit) {
               Object.assign(t, t.previous)
               delete t.previous

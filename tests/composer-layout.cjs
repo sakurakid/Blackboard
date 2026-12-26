@@ -32,7 +32,8 @@ module.exports = async function verifyComposer(p) {
           getComputedStyle(el('.tools .send-review, .tools .review-wait')).borderLeftWidth,
         sameLine:
           (!review || Math.abs(review.y - send.y) < 2) && Math.abs(label.y - send.y) < 10,
-        gap: review ? send.left - review.right : null,
+        // Fractional DPI can report a 16px gap as 15.999996px.
+        gap: review ? Number((send.left - review.right).toFixed(3)) : null,
         model: label.width,
         permission: permission.width + 1 >= text + padding,
         visible: ['.send', '.agency', '.context-size'].every(

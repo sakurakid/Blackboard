@@ -71,6 +71,7 @@ export function Floating({
   useLayoutEffect(() => {
     const panel = ref.current!
     const context = anchor.matches('.context-size')
+    const side = anchor.matches('.undo-turn, .undo-file') && anchor.closest('.side')
     const update = () => {
       if (!anchor.isConnected) {
         close()
@@ -86,12 +87,16 @@ export function Floating({
       const space = (up ? r.top : innerHeight - r.bottom) - 18
       // A fresh task puts the input in the middle. Give a context preview the
       // full window height there, keeping the trigger reachable when possible.
-      panel.style.maxHeight = (context ? innerHeight - 20 : space) + 'px'
+      panel.style.maxHeight = (context || side ? innerHeight - 20 : space) + 'px'
       const width = panel.offsetWidth
       const height = panel.offsetHeight
       let left = anchor.matches('main header button, .quota-entry') ? r.right - width : r.left
       let top = up ? r.top - height - 8 : r.bottom + 8
-      if (context) {
+      if (side) {
+        // Keep the diff in view while confirming the files and the scope.
+        left = side.getBoundingClientRect().left - width - 12
+        top = Math.max(10, Math.min(r.top - 48, innerHeight - height - 10))
+      } else if (context) {
         top = Math.max(10, Math.min(innerHeight - height - 10, top))
         if (innerWidth - r.right >= width + 18) left = r.right + 8
         else if (r.left >= width + 18) left = r.left - width - 8
@@ -116,9 +121,11 @@ export function Floating({
         close()
         returnFocus.focus()
       }
-      if (context && e.key === 'Tab') {
+      if ((context || side) && e.key === 'Tab') {
         const focusable = [
-          ...panel.querySelectorAll<HTMLElement>('button,input,summary,pre[tabindex]'),
+          ...panel.querySelectorAll<HTMLElement>(
+            'button,input,summary,pre[tabindex],ul[tabindex]',
+          ),
         ].filter((x) => x.offsetWidth && !x.matches(':disabled'))
         if (document.activeElement === (e.shiftKey ? focusable[0] : focusable.at(-1))) {
           e.preventDefault()
@@ -129,7 +136,7 @@ export function Floating({
       }
       if (
         e.target instanceof HTMLElement &&
-        e.target.matches('input,textarea,select,.context-text')
+        e.target.matches('input,textarea,select,.context-text,.undo-box ul')
       )
         return
       const items = [...panel.querySelectorAll<HTMLElement>('button:not(:disabled)')].filter(
@@ -177,7 +184,9 @@ export function Floating({
           ? '账号与剩余额度'
           : anchor.matches('.context-size')
             ? '本轮上下文'
-            : undefined)
+            : anchor.matches('.undo-turn, .undo-file')
+              ? '撤回改动'
+              : undefined)
       }
       ref={ref}
     >
