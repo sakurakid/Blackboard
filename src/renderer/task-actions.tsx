@@ -15,7 +15,7 @@ export function TaskEntry({
   open,
   children,
 }: {
-  task: Task
+  task: Pick<Task, 'id' | 'title' | 'archived'>
   hint?: string
   expanded: boolean
   open: (anchor: HTMLElement, target: RowTarget) => void

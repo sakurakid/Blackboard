@@ -1,0 +1,354 @@
+import React, { memo, useLayoutEffect, useMemo, useRef } from 'react'
+import {
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  Folder,
+  Loader,
+  MessageCircle,
+  Plus,
+} from 'lucide-react'
+import { names, status, type Project, type Task } from '../shared'
+import { projectLabel, searchText } from './project-labels'
+import { taskAgent, taskHints, titleOffsets, titleCut } from './sidebar-info'
+import { taskIndicator } from './task-indicator'
+import { TaskEntry, type RowTarget } from './task-actions'
+import { TaskLine } from './task-line'
+
+type Commands = {
+  choose: (id: string) => void
+  openRow: (anchor: HTMLElement, row: RowTarget) => void
+  add: (project: Project) => void
+  collapse: (ids: string[]) => void
+}
+
+// A row action must use the callbacks from the last committed editor render,
+// even if only the draft changed and the list itself did not render again.
+export function useTaskCommands(commands: Commands) {
+  const ref = useRef(commands)
+  useLayoutEffect(() => {
+    ref.current = commands
+  })
+  return ref
+}
+
+export function useTaskList(
+  tasks: Task[] | undefined,
+  folders: Project[] | undefined,
+  current: string | undefined,
+  warning: boolean,
+  hints: ReadonlyMap<string, string>,
+  q: string,
+  filter: string,
+  searching: boolean,
+  collapsed: string[],
+) {
+  const rowHints = useMemo(() => taskHints(tasks ?? []), [tasks])
+  const terms = useMemo(() => searchText(q.trim()).split(/\s+/).filter(Boolean), [q])
+  const offsets = useMemo(() => titleOffsets(tasks ?? [], terms), [tasks, terms])
+  return useMemo(() => {
+    const taskRows = tasks ?? []
+    const t = taskRows.find((row) => row.id === current)
+    const fixedGroups = !!q || filter !== '全部' || searching
+    const states = new Map(
+      taskRows.map((item) => [
+        item.id,
+        taskIndicator(
+          item === t && warning ? '待核对' : status(item),
+          !!item.unread,
+          item !== t && !!item.summary?.hasDraft,
+        ),
+      ]),
+    )
+    const blocked = (item: Task) => states.get(item.id)!.blocked
+    const inFlight = (item: Task) => states.get(item.id)!.running
+    const live = (item: Task) => inFlight(item) || blocked(item)
+    const attention = (item: Task) => !inFlight(item) && (item.unread || blocked(item))
+    const visibleTasks = taskRows.filter((item) => !item.archived)
+    const archived = taskRows.length - visibleTasks.length
+    const pendingCount = visibleTasks.filter(attention).length
+    const activeCount = visibleTasks.filter(inFlight).length
+    const shown =
+      filter === '已归档'
+        ? taskRows.filter((x) => x.archived)
+        : filter === '进行中'
+          ? visibleTasks.filter(inFlight)
+          : filter === '待处理'
+            ? visibleTasks.filter(attention)
+            : t?.archived && !q
+              ? taskRows.filter((item) => !item.archived || item === t)
+              : visibleTasks
+    const projects = new Map(
+      (folders ?? []).map((project) => [
+        project.id,
+        {
+          project,
+          hidden: collapsed.includes(project.id) && !fixedGroups,
+          items: [] as Task[],
+          issues: 0,
+          active: 0,
+          unread: false,
+        },
+      ]),
+    )
+    const pathOnly = new Set<string>()
+    for (const item of shown) {
+      const group = projects.get(item.pid)
+      if (!group) continue
+      if (terms.length) {
+        const { project } = group
+        const text = searchText([item.title, item.branch, project.name].join(' '))
+        const missing = terms.filter((word) => !text.includes(word))
+        if (missing.length) {
+          if (!hints.has(project.id)) continue
+          const path = searchText(project.path)
+          if (!missing.every((word) => path.includes(word))) continue
+          pathOnly.add(item.id)
+        }
+      }
+      group.items.push(item)
+      if (group.hidden) {
+        if (blocked(item)) group.issues++
+        if (inFlight(item)) group.active++
+        group.unread ||= !!item.unread
+      }
+    }
+    const groups = [...projects.values()]
+
+    return {
+      groups,
+      pathOnly,
+      projects,
+      states,
+      taskRows,
+      visibleTasks,
+      shown,
+      activeCount,
+      pendingCount,
+      archived,
+      inFlight,
+      live,
+      terms,
+      offsets,
+      rowHints,
+      fixedGroups,
+      t,
+      filter,
+      q,
+      searching,
+      hints,
+      collapsed,
+    }
+  }, [
+    tasks,
+    folders,
+    current,
+    warning,
+    hints,
+    q,
+    filter,
+    searching,
+    collapsed,
+    terms,
+    offsets,
+    rowHints,
+  ])
+}
+
+export const ProjectTasks = memo(function ProjectTasks({
+  list,
+  expanded,
+  highlighted,
+  commands,
+}: {
+  list: ReturnType<typeof useTaskList>
+  expanded?: string
+  highlighted?: string
+  commands: React.RefObject<Commands>
+}) {
+  const {
+    groups,
+    states,
+    terms,
+    offsets,
+    rowHints,
+    fixedGroups,
+    t,
+    filter,
+    q,
+    searching,
+    hints,
+    collapsed,
+  } = list
+  return (
+    <>
+      {groups.map(({ project, hidden, items, issues, active, unread }) => {
+        if (!items.length && (project.discussion || q || filter !== '全部')) return null
+        return (
+          <section key={project.id}>
+            <div className="row project">
+              <button
+                aria-expanded={!hidden}
+                disabled={fixedGroups}
+                title={project.discussion ? '自由讨论' : project.path}
+                className="grow"
+                onClick={() =>
+                  commands.current.collapse(
+                    hidden
+                      ? collapsed.filter((x) => x !== project.id)
+                      : [...collapsed, project.id],
+                  )
+                }
+              >
+                <span className="project-symbol" aria-hidden="true">
+                  {project.discussion ? <MessageCircle /> : <Folder />}
+                  {!fixedGroups && (hidden ? <ChevronRight /> : <ChevronDown />)}
+                </span>
+                {hints.has(project.id) ? (
+                  <span className="project-identity">
+                    <b className="ellipsis">{project.name}</b>
+                    <small className="ellipsis">{hints.get(project.id)}</small>
+                  </span>
+                ) : (
+                  <b className="ellipsis">{project.name}</b>
+                )}
+                {hidden && (
+                  <span className="project-counts">
+                    {!!issues && (
+                      <small className="gold" title={issues + ' 个任务需要处理'}>
+                        <CircleAlert />
+                        {issues}
+                      </small>
+                    )}
+                    {!!active && (
+                      <small className="working-label" title={active + ' 个任务进行中'}>
+                        <Loader />
+                        {active}
+                      </small>
+                    )}
+                    {unread && <span className="unread-dot" aria-label="有新结果" />}
+                  </span>
+                )}
+              </button>
+              <button
+                title={'在 ' + projectLabel(project, hints) + ' 中新建任务'}
+                onClick={() => commands.current.add(project)}
+              >
+                <Plus />
+              </button>
+            </div>
+            {!hidden &&
+              items.map((item) => {
+                const { compared, provider } = taskAgent(item)
+                const who = compared ? '分别回答' : names[provider]
+                const branch = item.branch || (!project.discussion ? '当前目录' : '')
+                const hint =
+                  rowHints.get(item.id) ||
+                  (terms.some((term) => searchText(item.branch).includes(term))
+                    ? item.branch
+                    : '')
+                const info = states.get(item.id)!
+                const archivedHere = !!item.archived && filter !== '已归档'
+                const detail = [
+                  item.title,
+                  item.unread && '有新结果',
+                  info.text,
+                  archivedHere && '已归档',
+                  branch,
+                  who,
+                  hint && hint !== branch && hint !== who ? hint : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+                return (
+                  <TaskRow
+                    key={item.id}
+                    id={item.id}
+                    title={item.title}
+                    archived={!!item.archived}
+                    archivedHere={archivedHere}
+                    hint={hint}
+                    detail={detail}
+                    compared={!!compared}
+                    unread={!!item.unread}
+                    offset={offsets.get(item.id)}
+                    active={item === t}
+                    highlighted={highlighted === item.id}
+                    expanded={expanded === item.id}
+                    searching={searching}
+                    commands={commands}
+                    {...info}
+                  />
+                )
+              })}
+          </section>
+        )
+      })}
+    </>
+  )
+})
+
+// Full snapshots cross IPC as new objects. Only the displayed values and the
+// fields used to guard task actions should cause an unchanged row to render.
+type RowProps = ReturnType<typeof taskIndicator> &
+  Pick<Task, 'id' | 'title' | 'archived'> & {
+    archivedHere: boolean
+    hint: string
+    detail: string
+    compared: boolean
+    unread: boolean
+    offset?: number
+    active: boolean
+    highlighted: boolean
+    expanded: boolean
+    searching: boolean
+    commands: React.RefObject<Commands>
+  }
+const TaskRow = memo(function TaskRow(props: RowProps) {
+  const {
+    id,
+    title,
+    offset,
+    archivedHere,
+    commands,
+    hint,
+    expanded,
+    highlighted,
+    active,
+    detail,
+    searching,
+    compared,
+    unread,
+  } = props
+  return (
+    <TaskEntry
+      task={props}
+      hint={hint}
+      expanded={expanded}
+      open={(el, row) => commands.current.openRow(el, row)}
+    >
+      <button
+        id={'task-' + id}
+        aria-keyshortcuts="Shift+F10"
+        aria-current={active ? 'true' : undefined}
+        title={detail}
+        aria-label={detail}
+        className={'task ' + (active ? 'active' : '') + (highlighted ? ' highlight' : '')}
+        onMouseDown={(e) => {
+          if (searching) e.preventDefault()
+        }}
+        onClick={() => commands.current.choose(id)}
+      >
+        <TaskLine
+          title={title}
+          split={titleCut(title, offset)}
+          info={props}
+          compared={compared}
+          unread={unread}
+          archived={archivedHere}
+        />
+        {hint && <small className="task-hint ellipsis">{hint}</small>}
+      </button>
+    </TaskEntry>
+  )
+})

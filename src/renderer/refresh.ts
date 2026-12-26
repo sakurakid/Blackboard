@@ -1,4 +1,4 @@
-import { turnRoot, type PreviewFrame, type Snapshot } from '../shared'
+import { turnRoot, type PreviewFrame, type Snapshot, type Task } from '../shared'
 
 export type SavedRuns = {
   task: string
@@ -54,6 +54,29 @@ export function applyPreview(db: Snapshot | undefined, frame: PreviewFrame) {
   const tasks = db.tasks.slice()
   tasks[i] = { ...task, runs }
   return { ...db, tasks }
+}
+
+// Stream frames can change reply text but never menu targets, unread flags,
+// titles or status. Share the accepted task array until any such data changes.
+export type WorkspaceView = { db: Snapshot; rows: Task[] }
+export function workspaceView(db: Snapshot): WorkspaceView {
+  return { db, rows: db.tasks }
+}
+export function previewView(view: WorkspaceView | undefined, frame: PreviewFrame) {
+  const db = applyPreview(view?.db, frame)
+  return !view || !db || db === view.db ? view : { db, rows: view.rows }
+}
+export function markViewRead(
+  view: WorkspaceView | undefined,
+  id: string,
+  version: Task['unread'],
+) {
+  const db = view?.db
+  if (!db || !version || !db.tasks.some((t) => t.id === id && t.unread === version)) return view
+  return workspaceView({
+    ...db,
+    tasks: db.tasks.map((row) => (row.id === id ? { ...row, unread: undefined } : row)),
+  })
 }
 
 // Main window and inspectors each own one queue. A burst of worker events

@@ -8,6 +8,7 @@ const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
 const { setTimeout: wait } = require('node:timers/promises')
 
 const streaming = process.argv.includes('--stream') ? require('./stream-win.cjs') : undefined
+const tasks = process.argv.includes('--tasks') ? require('./sidebar-bench.cjs') : undefined
 const software = process.argv.includes('--software')
 const rendering = process.argv.includes('--scroll') ? require('./render-win.cjs') : undefined
 if (software && !rendering) throw Error('软件渲染对照需同时指定 --scroll')
@@ -37,7 +38,7 @@ console.log(JSON.stringify({type:'turn.completed'}))
 }
 `
 
-async function run() {
+async function run(copy) {
   if (process.platform !== 'win32') throw Error('需要 Windows 打包版')
   fs.mkdirSync(base, { recursive: true })
   const dir = fs.mkdtempSync(path.join(base, 'typing-'))
@@ -45,7 +46,8 @@ async function run() {
   const probe = streaming?.instrument(dir)
   const startedAt = performance.now()
   const app = await _electron.launch({
-    executablePath: probe?.executablePath || path.resolve('dist/windows/Blackboard.exe'),
+    executablePath:
+      copy || probe?.executablePath || path.resolve('dist/windows/Blackboard.exe'),
     args: software ? ['--disable-gpu'] : [],
     env: desktopEnv(dir),
     timeout: 25000,
@@ -88,6 +90,7 @@ async function run() {
     await box.waitFor()
     const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
     assert.equal((await state()).tools.codex.path, bins[0])
+    if (tasks) return await tasks.sample(app, p, session, box, state)
     if (project) return await probe.sample(app, p, session, box, '80 files')
     const reportAppend =
       !probe && process.argv.includes('--append')
@@ -186,7 +189,8 @@ async function run() {
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 })
   }
 }
-run().catch((e) => {
+const bench = tasks ? tasks.inCopy(run) : run()
+bench.catch((e) => {
   console.error(e)
   process.exitCode = 1
 })

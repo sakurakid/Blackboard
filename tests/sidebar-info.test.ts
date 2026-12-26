@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Task } from '../src/shared'
-import { taskAgent, taskHints, titleSplits } from '../src/renderer/sidebar-info'
+import { taskAgent, taskHints, titleOffsets, titleCut } from '../src/renderer/sidebar-info'
+
+const titleSplits = (tasks: Task[], terms: string[]) => {
+  const offsets = titleOffsets(tasks, terms)
+  const cuts = new Map<string, number>()
+  for (const { id, title } of tasks) {
+    const cut = titleCut(title, offsets.get(id))
+    if (cut) cuts.set(id, cut)
+  }
+  return cuts
+}
 
 const task = (id: string, fields: Partial<Task> = {}): Task =>
   ({
@@ -85,4 +95,10 @@ test('复合表情和组合字符只能从字素边界断开', () => {
     task('b', { title: prefix + 'e\u0308事件' }),
   ]
   assert.equal(titleSplits(accents, []).get('a'), prefix.length)
+})
+
+test('大小写转换改变长度时，搜索仍按原文定位', () => {
+  const title = '检查 İSTANBUL 相关页面 Retry 请求参数'
+  const cuts = titleSplits([task('p', { title })], ['retry'])
+  assert.equal(title.slice(cuts.get('p')), 'Retry 请求参数')
 })

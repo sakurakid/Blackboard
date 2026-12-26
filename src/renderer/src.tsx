@@ -2,16 +2,23 @@ import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } fro
 import { compareLabel, directKey, reviewPrompt } from '../direct'
 import { SaveNotice } from './save-notice'
 import { ThreadFind, type FindHandle } from './thread-find'
-import { projectHints, projectLabel, searchText } from './project-labels'
+import { projectHints, projectLabel } from './project-labels'
 import { rememberTask, recentTasks } from './recent'
-import { TaskEntry, TaskActions, type RowTarget } from './task-actions'
+import { TaskActions, type RowTarget } from './task-actions'
 import { TaskSwitcher, hasPendingNote } from './task-switcher'
-import { taskAgent, taskHints, titleSplits } from './sidebar-info'
-import { TaskLine } from './task-line'
-import { taskIndicator } from './task-indicator'
+import { useTaskList, useTaskCommands, ProjectTasks } from './project-tasks'
 import { tabs, usePanels } from './panels'
 import { useReadingPosition } from './reading-position'
-import { applyPreview, RefreshQueue, restoreRuns, savedRuns, type SavedRuns } from './refresh'
+import {
+  markViewRead,
+  previewView,
+  workspaceView,
+  type WorkspaceView,
+  RefreshQueue,
+  restoreRuns,
+  savedRuns,
+  type SavedRuns,
+} from './refresh'
 import { Mark, ProjectGreeting, Starters, Welcome } from './start'
 import { Diff, FileLabel, ChangeList, OlderNotes } from './review'
 import { ReviewNotes } from './review-notes'
@@ -49,10 +56,8 @@ import {
   Globe,
   Eye,
   FileDiff,
-  Folder,
   FolderOpen,
   FolderPlus,
-  MessageCircle,
   GitBranch,
   GitMerge,
   Layers,
@@ -221,7 +226,7 @@ function SentContext({ task, step }: { task: string; step: string }) {
 function App() {
   const commitVersion = useRef('')
   const [noteBook] = useState(() => new ReviewNotes())
-  const [db, setDB] = useState<Snapshot>(),
+  const [view, setView] = useState<WorkspaceView>(),
     [error, setError] = useState(''),
     [modal, show] = useState(''),
     [settingsTool, setSettingsTool] = useState<Provider>(),
@@ -242,6 +247,7 @@ function App() {
     [collapsed, collapse] = useState<string[]>([]),
     [busyAction, setBusyAction] = useState(''),
     [unsent, setUnsent] = useState('')
+  const db = view?.db
   const busy = !!busyAction
   const findThread = useRef<FindHandle>(null)
   const search = useRef<HTMLInputElement>(null),
@@ -300,7 +306,7 @@ function App() {
       }
       if (lock) setError('')
       acceptedRuns.current = savedRuns(snapshot)
-      setDB(snapshot)
+      setView(workspaceView(snapshot))
       if (currentId.current !== snapshot.current) {
         remember()
         dismissCompactPanel()
@@ -363,11 +369,11 @@ function App() {
     const unsub = window.desk.subscribe((lost, preview) => {
       if (lost) setError('工作进程已退出。请重新加载窗口并核对上一次操作。')
       else if (preview && preview.task === currentId.current && updates.acceptPreview())
-        setDB((previous) => applyPreview(previous, preview))
+        setView((previous) => previewView(previous, preview))
       else void refresh()
     })
     const update = () => resize()
-    const clock = () => setDB((x) => (x ? { ...x } : x))
+    const clock = () => setView((x) => (x ? { ...x, db: { ...x.db } } : x))
     let tick: number | undefined
     const visibility = () => {
       window.clearInterval(tick)
@@ -408,15 +414,7 @@ function App() {
       void window.desk
         .invoke({ action: 'read', id, version: unread })
         .then(() => {
-          setDB(
-            (old) =>
-              old && {
-                ...old,
-                tasks: old.tasks.map((row) =>
-                  row.id === id && row.unread === unread ? { ...row, unread: undefined } : row,
-                ),
-              },
-          )
+          setView((old) => markViewRead(old, id, unread))
         })
         .catch(() => {
           reading = false
@@ -824,76 +822,44 @@ function App() {
       </button>
     </div>
   )
-  const rowHints = React.useMemo(() => taskHints(db?.tasks ?? []), [db?.tasks])
-  const taskRows = db?.tasks ?? []
-  const states = new Map(
-    taskRows.map((item) => [
-      item,
-      taskIndicator(label(item), !!item.unread, item !== t && !!item.summary?.hasDraft),
-    ]),
+  const list = useTaskList(
+    view?.rows,
+    db?.projects,
+    db?.current,
+    !!d?.warning,
+    hints,
+    q,
+    filter,
+    searching,
+    collapsed,
   )
-  const blocked = (item: Task) => states.get(item)!.blocked
-  const inFlight = (item: Task) => states.get(item)!.running
-  const live = (item: Task) => inFlight(item) || blocked(item)
-  const attention = (item: Task) => !inFlight(item) && (item.unread || blocked(item))
-  const visibleTasks = taskRows.filter((item) => !item.archived)
-  const archived = taskRows.length - visibleTasks.length
-  const pendingCount = visibleTasks.filter(attention).length
-  const activeCount = visibleTasks.filter(inFlight).length
-  const shown =
-    filter === '已归档'
-      ? taskRows.filter((x) => x.archived)
-      : filter === '进行中'
-        ? visibleTasks.filter(inFlight)
-        : filter === '待处理'
-          ? visibleTasks.filter(attention)
-          : t?.archived && !q
-            ? taskRows.filter((item) => !item.archived || item === t)
-            : visibleTasks
-  const fixedGroups = !!q || filter !== '全部' || searching
-  const terms = React.useMemo(() => searchText(q.trim()).split(/\s+/).filter(Boolean), [q])
-  const splits = React.useMemo(() => titleSplits(db?.tasks ?? [], terms), [db?.tasks, terms])
-  const projects = new Map(
-    (db?.projects ?? []).map((project) => [
-      project.id,
-      {
-        project,
-        hidden: collapsed.includes(project.id) && !fixedGroups,
-        items: [] as Task[],
-        issues: 0,
-        active: 0,
-        unread: false,
-      },
-    ]),
-  )
-  const pathOnly = new Set<string>()
-  for (const item of shown) {
-    const group = projects.get(item.pid)
-    if (!group) continue
-    if (terms.length) {
-      const { project } = group
-      const text = searchText([item.title, item.branch, project.name].join(' '))
-      const missing = terms.filter((word) => !text.includes(word))
-      if (missing.length) {
-        if (!hints.has(project.id)) continue
-        const path = searchText(project.path)
-        if (!missing.every((word) => path.includes(word))) continue
-        pathOnly.add(item.id)
-      }
-    }
-    group.items.push(item)
-    if (group.hidden) {
-      if (blocked(item)) group.issues++
-      if (inFlight(item)) group.active++
-      group.unread ||= !!item.unread
-    }
-  }
-  const groups = [...projects.values()]
+  const commands = useTaskCommands({
+    choose,
+    openRow,
+    collapse,
+    add: (project) => (project.discussion ? newChat(true) : create(project.id)),
+  })
+  const {
+    groups,
+    pathOnly,
+    projects,
+    states,
+    taskRows,
+    visibleTasks,
+    shown,
+    activeCount,
+    pendingCount,
+    archived,
+    inFlight,
+    live,
+    terms,
+    rowHints,
+  } = list
   const recentRows = () => {
     const tasks = recentTasks(taskRows, projects, db?.current || '', recent)
     return tasks.map((task) => {
       const { project } = projects.get(task.pid)!
-      const info = states.get(task)!
+      const info = states.get(task.id)!
       const hint = rowHints.get(task.id)
       const detail = projectLabel(project, hints) + (hint ? ' · ' + hint : '')
       return {
@@ -902,12 +868,12 @@ function App() {
         project: detail,
         discussion: !!project.discussion,
         unread: !!task.unread,
-        text: task === t ? '当前' : info.text,
-        tone: task === t ? 'muted' : info.tone,
+        text: task.id === t?.id ? '当前' : info.text,
+        tone: task.id === t?.id ? 'muted' : info.tone,
       }
     })
   }
-  const targetRow = pop?.row && taskRows.find((item) => item.id === pop.row!.id)
+  const targetRow = pop?.row && db?.tasks.find((item) => item.id === pop.row!.id)
   const lastTasks = searching && !terms.length && filter === '全部' ? recentRows() : null
   const results = lastTasks ?? (searching || q ? groups.flatMap(({ items }) => items) : [])
   // Preserve the default Enter target when another project only matches by its path.
@@ -1397,127 +1363,14 @@ function App() {
                 ))}
               </section>
             )}
-            {!lastTasks &&
-              groups.map(({ project, hidden, items, issues, active, unread }) => {
-                if (!items.length && (project.discussion || q || filter !== '全部')) return null
-                return (
-                  <section key={project.id}>
-                    <div className="row project">
-                      <button
-                        aria-expanded={!hidden}
-                        disabled={fixedGroups}
-                        title={project.discussion ? '自由讨论' : project.path}
-                        className="grow"
-                        onClick={() =>
-                          collapse(
-                            hidden
-                              ? collapsed.filter((x) => x !== project.id)
-                              : [...collapsed, project.id],
-                          )
-                        }
-                      >
-                        <span className="project-symbol" aria-hidden="true">
-                          {project.discussion ? <MessageCircle /> : <Folder />}
-                          {!fixedGroups && (hidden ? <ChevronRight /> : <ChevronDown />)}
-                        </span>
-                        {hints.has(project.id) ? (
-                          <span className="project-identity">
-                            <b className="ellipsis">{project.name}</b>
-                            <small className="ellipsis">{hints.get(project.id)}</small>
-                          </span>
-                        ) : (
-                          <b className="ellipsis">{project.name}</b>
-                        )}
-                        {hidden && (
-                          <span className="project-counts">
-                            {!!issues && (
-                              <small className="gold" title={issues + ' 个任务需要处理'}>
-                                <CircleAlert />
-                                {issues}
-                              </small>
-                            )}
-                            {!!active && (
-                              <small className="working-label" title={active + ' 个任务进行中'}>
-                                <Loader />
-                                {active}
-                              </small>
-                            )}
-                            {unread && <span className="unread-dot" aria-label="有新结果" />}
-                          </span>
-                        )}
-                      </button>
-                      <button
-                        title={'在 ' + projectLabel(project, hints) + ' 中新建任务'}
-                        onClick={() =>
-                          project.discussion ? newChat(true) : create(project.id)
-                        }
-                      >
-                        <Plus />
-                      </button>
-                    </div>
-                    {!hidden &&
-                      items.map((item) => {
-                        const { compared, provider } = taskAgent(item)
-                        const who = compared ? '分别回答' : names[provider]
-                        const branch = item.branch || (!project.discussion ? '当前目录' : '')
-                        const hint =
-                          rowHints.get(item.id) ||
-                          (terms.some((term) => searchText(item.branch).includes(term))
-                            ? item.branch
-                            : '')
-                        const info = states.get(item)!
-                        const archivedHere = !!item.archived && filter !== '已归档'
-                        const detail = [
-                          item.title,
-                          item.unread && '有新结果',
-                          info.text,
-                          archivedHere && '已归档',
-                          branch,
-                          who,
-                          hint && hint !== branch && hint !== who ? hint : undefined,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')
-                        return (
-                          <TaskEntry
-                            key={item.id}
-                            task={item}
-                            hint={hint}
-                            expanded={pop?.row?.id === item.id}
-                            open={openRow}
-                          >
-                            <button
-                              id={'task-' + item.id}
-                              aria-keyshortcuts="Shift+F10"
-                              aria-current={item === t ? 'true' : undefined}
-                              title={detail}
-                              aria-label={detail}
-                              className={
-                                'task ' +
-                                (item === t ? 'active' : '') +
-                                (highlighted === item.id ? ' highlight' : '')
-                              }
-                              onMouseDown={(e) => {
-                                if (searching) e.preventDefault()
-                              }}
-                              onClick={() => choose(item.id)}
-                            >
-                              <TaskLine
-                                title={item.title}
-                                split={splits.get(item.id)}
-                                info={info}
-                                compared={!!compared}
-                                unread={!!item.unread}
-                                archived={archivedHere}
-                              />
-                              {hint && <small className="task-hint ellipsis">{hint}</small>}
-                            </button>
-                          </TaskEntry>
-                        )
-                      })}
-                  </section>
-                )
-              })}
+            {!lastTasks && (
+              <ProjectTasks
+                list={list}
+                highlighted={highlighted}
+                expanded={pop?.row?.id}
+                commands={commands}
+              />
+            )}
           </div>
           {!!archived && (
             <button

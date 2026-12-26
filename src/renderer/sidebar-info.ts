@@ -46,10 +46,9 @@ export function taskHints(tasks: readonly Task[]) {
 
 // A single ellipsis can make two long titles look identical. Reserve room for
 // their first differing word, or a late search hit. Do not measure the DOM.
-let graphemes: Intl.Segmenter | undefined
-export function titleSplits(tasks: readonly Task[], terms: readonly string[]) {
+export function titleOffsets(tasks: readonly Task[], terms: readonly string[]) {
   const groups = new Map<string, Task[]>()
-  const splits = new Map<string, number>()
+  const offsets = new Map<string, number>()
   for (const t of tasks) {
     if (t.title.length <= 7) continue
     const key = [t.pid, !!t.archived, t.title.slice(0, 7)].join('\0')
@@ -74,21 +73,34 @@ export function titleSplits(tasks: readonly Task[], terms: readonly string[]) {
       const key = terms.length ? searchText(title) : ''
       let match = -1
       for (const term of terms) match = Math.max(match, key.indexOf(term))
-      const pivot = match >= 6 ? match : shared.get(title)
-      if (!pivot) continue
-      graphemes ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-      const segments = [...graphemes.segment(title)]
-      let index = 0,
-        normalized = 0
-      // Lowercasing may change the number of code units in a search term.
-      for (const part of segments) {
-        if ((match >= 6 ? normalized : part.index) > pivot) break
-        index = part.index
-        if (match >= 6) normalized += searchText(part.segment).length
+      if (match >= 6 && key.length !== title.length) {
+        // A search hit may be in a lowercase string that expanded in length.
+        let original = 0,
+          normalized = 0
+        for (const ch of title) {
+          if (normalized >= match) break
+          normalized += searchText(ch).length
+          original += ch.length
+        }
+        offsets.set(id, original)
+      } else {
+        const offset = match >= 6 ? match : shared.get(title)
+        if (offset) offsets.set(id, offset)
       }
-      const cut = Math.min(index, segments.at(-3)?.index ?? 0)
-      if (cut > 0) splits.set(id, cut)
     }
   }
-  return splits
+  return offsets
+}
+
+// Segment only when this row renders. A switch between two tasks shouldn't
+// allocate grapheme arrays for the other titles on the list.
+let graphemes: Intl.Segmenter | undefined
+export function titleCut(title: string, offset?: number) {
+  if (!offset) return
+  graphemes ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  const parts = graphemes.segment(title)
+  const at = parts.containing(Math.min(offset, title.length - 1))?.index || 0
+  let end = title.length
+  for (let n = 0; n < 3 && end; n++) end = parts.containing(end - 1)?.index || 0
+  return Math.min(at, end) || undefined
 }

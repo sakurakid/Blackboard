@@ -4,7 +4,13 @@ import { setImmediate } from 'node:timers/promises'
 import { sameAnswer } from '../src/renderer/same-answer'
 import { taskIndicator } from '../src/renderer/task-indicator'
 import type { Run, Snapshot } from '../src/shared'
-import { applyPreview, RefreshQueue } from '../src/renderer/refresh'
+import {
+  applyPreview,
+  markViewRead,
+  previewView,
+  RefreshQueue,
+  workspaceView,
+} from '../src/renderer/refresh'
 import { mayHaveMath, optionalModule } from '../src/renderer/formatting'
 
 test('追加回复时，仅复用字段完全相同的已完成独立回答', () => {
@@ -135,6 +141,61 @@ test('流式回答只替换当前一步，保留其他模型、历史和未发�
     db.tasks[1].runs[1] = { ...step, ...change }
     assert.equal(applyPreview(db, frame), db)
   }
+})
+
+test('逐字答复保留列表引用，未读确认只影响相应版本且保留最新预览', () => {
+  const db = {
+    current: 'A',
+    tasks: [
+      {
+        id: 'A',
+        unread: 'two',
+        runs: [
+          { id: 'run', state: '执行中', mode: '讨论', preview: '起点', previewSequence: 1 },
+        ],
+      },
+      { id: 'B', unread: 'one', runs: [] },
+    ],
+  } as Snapshot
+  const initial = workspaceView(db)
+  const frame = { task: 'A', root: 'run', run: 'run', sequence: 2, text: '第 2 段' }
+  const next = previewView(initial, frame)!
+  assert.equal(next.rows, initial.rows)
+  assert.equal(next.db.tasks[0].runs[0].preview, frame.text)
+  assert.equal(initial.db.tasks[0].runs[0].preview, '起点')
+  assert.equal(previewView(next, frame), next)
+  assert.equal(markViewRead(next, 'A', 'one'), next)
+  const more = previewView(next, { ...frame, sequence: 3, text: '第 3 段' })!
+  const other = markViewRead(more, 'B', 'one')!
+  assert.equal(other.rows[0].unread, 'two')
+  assert.equal(other.rows[1].unread, undefined)
+  assert.equal(other.db.tasks[0].runs[0].preview, '第 3 段')
+  const read = markViewRead(other, 'A', 'two')!
+  assert.equal(read.rows, read.db.tasks)
+  assert.equal(read.rows[0].unread, undefined)
+  assert.equal(read.db.tasks[0].runs[0].preview, '第 3 段')
+  assert.equal(markViewRead(read, 'A', 'two'), read)
+})
+
+test('切任务和完整快照必须立即替换列表，旧预览不能复活上个任务', () => {
+  const first = {
+    current: 'old',
+    tasks: [{ id: 'old', title: '原始名称', runs: [] as Run[] }],
+  } as Snapshot
+  const next = workspaceView({
+    ...first,
+    current: 'new',
+    tasks: [
+      { ...first.tasks[0], title: '已更新', archived: true },
+      { ...first.tasks[0], id: 'new', unread: 'result' },
+    ],
+  })
+  const frame = { task: 'old', root: 'run', run: 'run', sequence: 12, text: '过期片段' }
+  assert.equal(previewView(next, frame), next)
+  assert.equal(next.rows[0].title, '已更新')
+  assert.equal(next.rows[0].archived, true)
+  assert.equal(next.rows[1].unread, 'result')
+  assert.equal(previewView(undefined, frame), undefined)
 })
 
 test('切任务或刷新期间只取完整结果，较早的账号读取不能覆盖更新的文字', async () => {
