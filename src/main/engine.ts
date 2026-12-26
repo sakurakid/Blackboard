@@ -251,6 +251,12 @@ export class Engine {
   async request(input: unknown) {
     const c = schema.parse(input)
     const p = c.provider
+    if (c.action === 'runContext') {
+      const t = c.id && c.id === this.db.current && this.db.tasks.find((x) => x.id === c.id)
+      const run = t && t.runs.find((r) => r.id === c.step)
+      if (!run || typeof run.context !== 'string') throw Error('任务或步骤已变化，请重新打开')
+      return run.context
+    }
     if ((c.action === 'probe' || c.action === 'pin') && p) {
       const key = Symbol()
       this.discovery.set(p, key)

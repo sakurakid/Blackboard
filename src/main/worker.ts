@@ -1,3 +1,4 @@
+import { desktopSnapshot } from './history'
 import { Engine } from './engine'
 import { resolveOutput } from './outputs'
 import { hash, proposalKey } from './workspace'
@@ -60,7 +61,7 @@ port.on('message', async ({ data: { key, c } }) => {
         contextKey: hash(value.detail.context),
         proposalKey: proposalKey(value.tasks.find((t) => t.id === value.current)?.proposal),
       })
-    port.postMessage({ key, value })
+    port.postMessage({ key, value: typeof value === 'string' ? value : desktopSnapshot(value) })
   } catch (e) {
     port.postMessage({ key, error: (e as Error).message })
   }

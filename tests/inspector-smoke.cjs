@@ -52,6 +52,17 @@ else {
     await p.locator('.substep').first().click()
     const panel = await opening
     await panel.locator('.inspect-body .answer .gold').waitFor({ timeout: 5500 })
+    const before = (await db()).tasks[0]
+    const failed = before.runs.find((r) => r.state === '失败')
+    assert(failed && before.runs.every((r) => r.context === ''))
+    const context = (id, step) =>
+      p.evaluate(([id, step]) => window.desk.runContext(id, step), [id, step])
+    const original = await context(before.id, failed.id)
+    assert(original.includes('列出两项'))
+    await assert.rejects(
+      panel.evaluate(([id, step]) => window.desk.runContext(id, step), [before.id, failed.id]),
+      /只能查看/,
+    )
     await p.locator('button.retry-step').click()
     await panel.locator('.inspect-body .answer').getByText('重试成功。').waitFor({ timeout: 6800 })
     await p.getByTitle('复制代码').waitFor()
@@ -65,7 +76,23 @@ else {
     assert.equal((await db()).tasks[0].title, '列出两项')
     assert.equal(await p.locator('.question').count(), 1)
     assert.equal(await box.inputValue(), '')
-    console.log('Retry inspector and quick chat OK')
+    await assert.rejects(context(before.id, failed.id), /已变化/)
+    const after = (await db()).tasks[0]
+    const last = after.runs.at(-1)
+    const exact = await context(after.id, last.id)
+    assert(exact.includes('列出两项'))
+    const view = await panel.evaluate(() => window.desk.inspect())
+    assert.equal(view.runs.find((r) => r.id === last.id).context, exact)
+    await box.fill('回看时保留这份草稿')
+    const answer = p.locator('#run-' + last.id)
+    await answer.hover()
+    await answer.getByTitle('发送时的上下文').click()
+    const record = p.locator('dialog[open] pre.document')
+    await record.waitFor()
+    assert.equal(await record.textContent(), exact)
+    await p.keyboard.press('Escape')
+    assert.equal(await box.inputValue(), '回看时保留这份草稿')
+    console.log('Retry inspector, snapshot scope, original context and quick chat OK')
   } finally {
     await app.close()
   }

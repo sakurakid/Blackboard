@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
+import { desktopSnapshot } from '../src/main/history'
 import { Engine } from '../src/main/engine'
 import { hash } from '../src/main/workspace'
 import { status, type Run, type Task } from '../src/shared'
@@ -294,4 +295,37 @@ test('切换任务后再刷新步骤窗口，不读取其他任务历史', (ctx)
     [t.id],
   )
   assert(lazy(reopened.db.tasks.find((x) => x.id === bad.id)!))
+})
+
+test('普通桌面快照不重复发送历史资料，按当前任务精确回看，重启保真且拒绝过期步骤', async (ctx) => {
+  const { e, t, root } = setup(ctx)
+  const first = entry({ context: '原始材料 ①\\n第 1 行\n' + '仅供历史回看。'.repeat(12000) })
+  const last = entry({ context: '末步的独立资料' })
+  t.runs.push(first, last)
+  e.record(t, first)
+  e.record(t, last)
+  e.save()
+  const original = e.snapshot()
+  const result = desktopSnapshot(original)
+  assert.equal(result.detail?.context, original.detail?.context)
+  assert(result.tasks[0].runs.every((r) => r.context === ''))
+  assert(!JSON.stringify(result).includes('仅供历史回看'))
+  assert.equal(original.tasks[0].runs[0].context, first.context)
+  const get = (engine: Engine, id = t.id, step = first.id) =>
+    engine.request({ action: 'runContext', id, step })
+  assert.equal(await get(e), first.context)
+  assert.equal(await get(e, t.id, last.id), last.context)
+  e.handle({ id: t.id, action: 'quick' })
+  const newId = e.db.current
+  await assert.rejects(get(e), /已变化/)
+  await assert.rejects(get(e, newId), /已变化/)
+  const restarted = new Engine(root)
+  assert.equal(restarted.inspect(first.id).runs[0].context, first.context)
+  await assert.rejects(get(restarted), /已变化/)
+  restarted.handle({ id: t.id, action: 'select' })
+  assert.equal(await get(restarted), first.context)
+  const task = restarted.db.tasks.find((item) => item.id === t.id)!
+  task.runs[0] = entry({ context: '替换后' })
+  await assert.rejects(get(restarted), /已变化/)
+  assert.equal(await get(restarted, t.id, task.runs[0].id), '替换后')
 })

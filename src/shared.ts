@@ -285,6 +285,7 @@ declare global {
       reloadView: () => void
       output: (id: string, value: string, intent?: 'open' | 'reveal') => Promise<OutputResult>
       openRun: (id: string) => Promise<void>
+      runContext: (task: string, step: string) => Promise<string>
       inspect: () => Promise<RunView>
       image: (key: string) => Promise<string>
       invoke: (c: Command) => Promise<Snapshot | null>

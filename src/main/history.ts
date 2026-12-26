@@ -1,7 +1,20 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { providers, status, type Task, type Run, type State } from '../shared'
+import { providers, status, type Task, type Run, type State, type Snapshot } from '../shared'
 import { atomic, hash } from './workspace'
+
+// Historical contexts include repeated thread logs, references and diffs.
+// Keep those exact bytes on the worker until the user inspects one step.
+export function desktopSnapshot(value: Snapshot): Snapshot {
+  return {
+    ...value,
+    tasks: value.tasks.map((t) =>
+      t.id === value.current && t.runs.length
+        ? { ...t, runs: t.runs.map((run) => ({ ...run, context: '' })) }
+        : t,
+    ),
+  }
+}
 
 type Summary = NonNullable<Task['summary']>
 type Index = Summary & { digest?: string }

@@ -269,6 +269,42 @@ function Preferences({ db, act }: { db: Snapshot; act: Act }) {
     </>
   )
 }
+function SentContext({ task, step }: { task: string; step: string }) {
+  const [text, setText] = useState<string>()
+  const [failed, setFailed] = useState(false)
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    let current = true
+    window.desk.runContext(task, step).then(
+      (value) => {
+        if (current) setText(value)
+      },
+      () => {
+        if (current) setFailed(true)
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [task, step, attempt])
+  if (failed)
+    return (
+      <div className="row">
+        暂时无法读取发送记录
+        <button
+          onClick={() => {
+            setFailed(false)
+            retry((n) => n + 1)
+          }}
+        >
+          重试
+        </button>
+      </div>
+    )
+  if (text === undefined) return <p role="status">正在读取发送记录…</p>
+  return <pre className="document">{text || '当时没有附加资料'}</pre>
+}
+
 function App() {
   const commitVersion = useRef('')
   const [db, setDB] = useState<Snapshot>(),
@@ -2306,7 +2342,15 @@ function App() {
                         这里只显示发送时附带的资料。可在子窗口查看本机操作和本步改动。
                       </p>
                     )}
-                    <pre className="document">{contextRun?.context}</pre>
+                    {t && contextRun ? (
+                      <SentContext
+                        key={t.id + contextRun.id}
+                        task={t.id}
+                        step={contextRun.id}
+                      />
+                    ) : (
+                      <p>任务或步骤已变化，请重新打开</p>
+                    )}
                   </>
                 )}
               </>
