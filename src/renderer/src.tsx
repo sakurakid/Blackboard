@@ -371,8 +371,10 @@ function App() {
       }
       if (lock) setError('')
       setDB(snapshot)
-      if (currentId.current !== snapshot.current)
+      if (currentId.current !== snapshot.current) {
+        remember()
         setRecent((list) => rememberTask(list, snapshot.current))
+      }
       if (
         currentId.current !== snapshot.current ||
         ['send', 'sample', 'retry'].includes(c.action)
@@ -429,6 +431,24 @@ function App() {
     }
   }
   const refresh = updates.request
+  // Remember which pane was displaced by a narrow layout. A pane the
+  // user explicitly closed stays closed when returning to wide mode.
+  const compact = useRef(innerWidth < 1100)
+  const folded = useRef<'left' | 'right' | undefined>(compact.current ? 'right' : undefined)
+  const resize = React.useEffectEvent(() => {
+    setPop(undefined)
+    const narrow = innerWidth < 1100
+    if (compact.current === narrow) return
+    compact.current = narrow
+    if (narrow) {
+      folded.current = left && right ? 'right' : undefined
+      if (folded.current) setRight(false)
+    } else if (folded.current) {
+      if (folded.current === 'right') setRight(true)
+      else setLeft(true)
+      folded.current = undefined
+    }
+  })
   useEffect(() => {
     void refresh()
     const unsub = window.desk.subscribe((lost, preview) => {
@@ -437,11 +457,7 @@ function App() {
         setDB((previous) => applyPreview(previous, preview))
       else void refresh()
     })
-    const update = () => {
-      setLeft(true)
-      setRight(innerWidth >= 1100)
-      setPop(undefined)
-    }
+    const update = () => resize()
     const tick = setInterval(() => setDB((x) => (x ? { ...x } : x)), 30000)
     window.addEventListener('resize', update)
     return () => {
@@ -453,7 +469,7 @@ function App() {
   const t = db?.tasks.find((x) => x.id === db.current),
     d = db?.detail,
     p = db?.projects.find((x) => x.id === t?.pid)
-  const { paused, atEnd, latest } = useReadingPosition(stream, t?.id)
+  const { paused, atEnd, latest, remember } = useReadingPosition(stream, t?.id)
   const hints = React.useMemo(() => projectHints(db?.projects ?? []), [db?.projects])
   const projectName = p && projectLabel(p, hints)
   const projectCheck = p && hints.has(p.id) && (
@@ -711,7 +727,7 @@ function App() {
       setQ('')
       requestAnimationFrame(() => input.current?.focus())
     }
-    if (innerWidth < 1100) setRight(false)
+    if (innerWidth < 1100) dismissCompactPanel()
   }
   const add = async () => {
     const result = await act({ action: 'folder' })
@@ -733,11 +749,21 @@ function App() {
     setFilter('全部')
     requestAnimationFrame(() => input.current?.focus())
   }
+  function dismissCompactPanel() {
+    setRight(false)
+    if (folded.current === 'left') {
+      folded.current = undefined
+      setLeft(true)
+    }
+  }
   function panel(name: string) {
     if (discussing) setDiscussionPanel(true)
     setRight(true)
     setTab(name)
-    if (innerWidth < 1100) setLeft(false)
+    if (innerWidth < 1100 && left) {
+      folded.current = 'left'
+      setLeft(false)
+    } else if (folded.current === 'right') folded.current = undefined
   }
   async function sendMessage() {
     // A key press can arrive in the same event as the selection, before React
@@ -847,7 +873,7 @@ function App() {
       if (e.keyCode === 229 || pending.current || hasPendingNote()) return
 
       setLeft(true)
-      if (innerWidth < 1100) setRight(false)
+      if (innerWidth < 1100) dismissCompactPanel()
       setCursor(undefined)
       setFilter('全部')
       requestAnimationFrame(() => {
@@ -864,7 +890,7 @@ function App() {
       e.preventDefault()
 
       setLeft(!left)
-      if (innerWidth < 1100) setRight(false)
+      if (innerWidth < 1100) dismissCompactPanel()
     }
     if (cmd && e.key === ',') {
       e.preventDefault()
@@ -1521,7 +1547,7 @@ function App() {
                 onClick={() => {
                   setLeft(true)
 
-                  if (innerWidth < 1100) setRight(false)
+                  if (innerWidth < 1100) dismissCompactPanel()
                 }}
               >
                 <PanelLeft />
@@ -2037,6 +2063,7 @@ function App() {
             <button
               title="收起右栏"
               onClick={() => {
+                folded.current = undefined
                 setRight(false)
                 if (innerWidth < 1100) setLeft(true)
               }}
@@ -2198,7 +2225,7 @@ function App() {
               <Progress
                 t={t}
                 jump={(id) => {
-                  if (innerWidth < 1100) setRight(false)
+                  if (innerWidth < 1100) dismissCompactPanel()
                   const node = document.getElementById('run-' + id)
                   const details = node?.closest('details')
                   if (details) details.open = true

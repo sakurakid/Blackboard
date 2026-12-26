@@ -24,7 +24,7 @@ if(raw.includes('失败标记')) {
 }
 const third=raw.includes('再补一条')
 const delayed=raw.includes('继续补充')
-const text=third?'第三条也到了。':delayed?'这是最后一条新回复。':Array.from({length:70},(_,i)=>(i+1)+'. 记录讨论结论和下一步，保留位置供后续阅读。'+(i===35?' API-**v2** 处理 [42]，复核 a+b。':'')).join('\\n')
+const text=third?'第三条也到了。':delayed?'这是最后一条新回复。':Array.from({length:70},(_,i)=>(i+1)+'. 记录讨论结论和下一步，保留位置供后续阅读。先收集三个团队的意见，再核对相关项目的使用场景、交付周期和测试范围。不能把上一个仓库的假设照搬到另一个仓库。'+(i===48?'每个项目的具体约定要由负责人复核，分开记录，避免混淆。'.repeat(21)+'重点是交付时间。'+'因地制宜，保留原话。'.repeat(38):'')+(i===35?' API-**v2** 处理 [42]，复核 a+b。':'')).join('\\n')
 function answer(){
   if(delayed&&!fs.existsSync(__dirname+(third?'/third':'/go')))return setTimeout(answer,80)
   console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))
@@ -33,8 +33,12 @@ function answer(){
 answer()`,
   )
   const env = desktopEnv(dir)
+  const scale = process.argv.includes('--scale') ? 1.25 : process.argv.includes('--100') ? 1 : 0
   const app = await _electron.launch({
-    args: env.DESK_APP ? [] : ['.'],
+    args: [
+      ...(env.DESK_APP ? [] : ['.']),
+      ...(scale ? ['--force-device-scale-factor=' + scale] : []),
+    ],
     executablePath: env.DESK_APP,
     env,
     timeout: 25000,
@@ -46,6 +50,7 @@ answer()`,
   const shot = async (name) =>
     p.screenshot({ path: path.join(screenshots, name + '.png'), scale: 'css' })
   try {
+    if (scale) assert.equal(await p.evaluate(() => devicePixelRatio), scale)
     const box = p.locator('.compose textarea')
     const stream = p.locator('.stream')
     const project = p.locator('.project button.grow')
@@ -104,6 +109,7 @@ answer()`,
     const snapshot = await state()
     assert(snapshot.tasks.find((t) => t.id === snapshot.current).unread)
     await shot('unread')
+    await require('./reading-layout.cjs').verifyLayout(app, p, state, shot)
     const streamBounds = await stream.boundingBox()
     assert(
       (await jump.boundingBox()).y >= streamBounds.y + streamBounds.height,
