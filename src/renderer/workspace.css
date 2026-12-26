@@ -471,11 +471,42 @@ main header > .header-changes {
   width: 12px;
   height: 12px;
 }
-.quota-models[open] svg.lucide {
+.quota-models[open] summary svg.lucide {
   transform: rotate(90deg);
 }
-.quota-models[open] .ellipsis {
+.quota-models[open] summary .ellipsis {
   display: none;
+}
+.account-overview .quota-families {
+  padding: 1px 0 4px 13px;
+}
+.account-overview .quota-families button {
+  width: 100%;
+  min-height: 30px;
+  padding: 3px 8px;
+  text-align: left;
+  color: var(--soft);
+  font-size: 13px;
+}
+.account-overview .quota-families button:hover,
+.account-overview .quota-families button:focus-visible {
+  background: var(--selected);
+  color: var(--text);
+}
+.quota-families button svg.lucide {
+  width: 13px;
+  height: 13px;
+  color: var(--dim);
+}
+.usage-panel .previous-reading,
+.usage-panel .previous-reading b {
+  color: var(--dim);
+}
+.usage-panel .previous-reading .rail i {
+  background: var(--dim) !important;
+}
+.account-overview > .inactive-quota {
+  padding-block: 5px;
 }
 .account-overview .unavailable-provider,
 .account-overview .unavailable-provider b {

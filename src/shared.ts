@@ -317,6 +317,7 @@ export type Command = {
   value?: string
   provider?: Provider
   model?: string
+  modelId?: string
   base?: string
   branch?: string
   checkout?: string

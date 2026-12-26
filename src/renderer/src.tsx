@@ -419,7 +419,9 @@ function App() {
   const recipient = !direct && t?.provider
   const signedOut = recipient && db && current(db, recipient).info?.signedOut
   const toolMissing = !!(!direct && t && db && !db.tools[t.provider].version)
-  const needsModel = recipient === 'google' && !t?.modelId
+  const needsModel =
+    recipient === 'google' &&
+    (!t?.modelId || !db?.tools.google.catalog?.some((m) => m.id === t.modelId))
   const writable = canWrite(draft)
   const hasMessage = !!draft.trim() || !!t?.attachments?.length || direct?.kind === 'review'
   const r = t?.runs.at(-1),
@@ -1778,7 +1780,9 @@ function App() {
                 </div>
               ) : needsModel && !signedOut ? (
                 <div className="row login-note">
-                  <span className="grow">还未选择 Gemini 型号</span>
+                  <span className="grow">
+                    {t.modelId ? '所选 Gemini 型号暂不可用' : '还未选择 Gemini 型号'}
+                  </span>
                   <button onClick={picker('model')}>选择型号</button>
                 </div>
               ) : (
@@ -2441,6 +2445,7 @@ function App() {
               act={act}
               context={d?.context || ''}
               kind={pop.kind}
+              canChoose={!!t && !direct && !running && !busy}
               close={hide}
               settings={(provider) => {
                 hide()

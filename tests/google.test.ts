@@ -58,6 +58,18 @@ test('旧任务迁移到三家 CLI，Google 仅接受清单里的 ID，隔离输
   const select = (model: string) => e.handle({ action: 'model', provider: 'google', id, model })
   assert.throws(() => select('--flag'), /型号/)
   assert.throws(() => e.handle({ action: 'profile', provider: 'google', value: '其他' }), /agy/)
+  assert.throws(
+    () =>
+      e.handle({
+        action: 'model',
+        id,
+        provider: 'google',
+        model: 'One (High)',
+        modelId: 'gemini-old',
+      }),
+    /型号不可用/,
+  )
+  assert.notEqual(t.modelId, 'gemini-Exact')
   select('One (High)')
   assert.equal(t.draft, saved.tasks[0].draft)
   e.handle({ action: 'send', id, version: hash(e.detail(t).context) })
@@ -69,4 +81,12 @@ test('旧任务迁移到三家 CLI，Google 仅接受清单里的 ID，隔离输
   const next = new Engine(dir)
   assert.equal(next.db.tasks[0].modelId, 'gemini-Exact')
   assert(next.detail(next.db.tasks[0]).context.includes('verified'))
+  e.db.tools.google.catalog = []
+  e.handle({ action: 'draft', id, value: '不能再问下架的型号' })
+  assert.throws(
+    () => e.handle({ action: 'send', id, version: hash(e.detail(t).context) }),
+    /请刷新 Gemini 型号/,
+  )
+  assert.equal(t.runs.length, 1)
+  assert.equal(t.draft, '不能再问下架的型号')
 })

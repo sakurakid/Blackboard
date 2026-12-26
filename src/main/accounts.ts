@@ -426,29 +426,24 @@ export class Accounts {
                 data = local
               } else data = await selected
             } else if (p === 'google') {
-              let partners: Model[] = []
-              const catalog = google.path
-                ? exec(google.path, ['models'], {
-                    cwd: this.dir,
-                    signal,
-                    timeout: 15000,
-                    windowsHide: true,
-                  })
-                    .then((r) => {
-                      partners = partnerModels(r.stdout)
-                      return googleModels(r.stdout)
-                    })
-                    .catch(() => [])
-                : Promise.resolve([])
-              const [account] = await Promise.all([
+              // Publish the catalog and both pools together. A successful
+              // partner-only list must also retire the old Gemini choices.
+              const [account, listing] = await Promise.all([
                 googleAccount(google.path, this.dir, signal),
-                catalog.then((items) => {
-                  if (!signal.aborted && items.length) {
-                    this.catalog.google = items
-                    this.update()
-                  }
-                }),
+                google.path
+                  ? exec(google.path, ['models'], {
+                      cwd: this.dir,
+                      signal,
+                      timeout: 15000,
+                      windowsHide: true,
+                    })
+                      .then((r) => r.stdout)
+                      .catch(() => '')
+                  : '',
               ])
+              if (signal.aborted) return
+              this.catalog.google = googleModels(listing)
+              const partners = partnerModels(listing)
               if (account.partner && partners.length) account.partner.models = partners
               else delete account.partner
               data = account

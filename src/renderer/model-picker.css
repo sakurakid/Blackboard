@@ -191,3 +191,23 @@
   flex: none;
   color: #bdb3e0;
 }
+.models.model-picker.quota-preview {
+  height: auto;
+  width: min(388px, calc(100vw - 24px));
+}
+.quota-preview .columns {
+  flex: 0 1 auto;
+}
+.quota-preview .search input[readonly] {
+  cursor: default;
+  font-weight: 600;
+}
+.quota-preview .model-options[role='listbox'] .model-row:not([data-target]):not(.active):hover {
+  background: var(--hover);
+}
+.quota-preview .match-footer {
+  min-height: 34px;
+}
+.quota-preview .no-models:only-child {
+  padding: 16px 10px;
+}

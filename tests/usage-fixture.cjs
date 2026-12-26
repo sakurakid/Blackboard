@@ -9,7 +9,7 @@ const partner=mode.startsWith('partner-')
 function reply(data) { console.log(JSON.stringify(data)) }
 if (args.includes('--version')) return console.log('fixture')
 if (args[0]==='models' && partner) {
-  const ids=['gemini-base Gemini Base','gemini-pro-high Gemini Pro (High)','gemini-pro-low Gemini Pro (Low)']
+  const ids=mode==='partner-only'?[]:['gemini-base Gemini Base','gemini-pro-high Gemini Pro (High)','gemini-pro-low Gemini Pro (Low)']
   if(mode!=='partner-gone')ids.push('claude-opus-high Claude Opus 5.5 (High)','claude-opus-low Claude Opus 5.5 (Low)','claude-sonnet-high Claude Sonnet 5.5 (High)')
   if(mode==='partner-all')ids.push('gpt-mock GPT Mock')
   return console.log(ids.join('\n'))

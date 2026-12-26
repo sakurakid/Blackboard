@@ -66,8 +66,8 @@ function Connection({ p, db, act }: Props & { p: Provider }) {
           : p === 'google'
             ? '沿用本机 Antigravity 登录。切换账号可使用下方命令。'
             : profile.native
-              ? '沿用本机 CLI 登录。可在左下角切换账号。'
-              : '独立目录，需单独登录。可在左下角切换账号。'
+              ? '沿用本机 CLI 登录。可在右下角的额度面板切换账号。'
+              : '独立目录，需单独登录。可在右下角的额度面板切换账号。'
   async function probe() {
     setProbing(true)
     try {

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { quotaEntries, quotaModels, quotaReading } from '../src/renderer/quota-info'
-import type { Profile, Tool } from '../src/shared'
+import {
+  canLocate,
+  currentTarget,
+  quotaEntries,
+  quotaGroups,
+  quotaFamilies,
+  quotaTarget,
+  quotaReading,
+} from '../src/renderer/quota-info'
+import { displayModel, type Profile, type Tool } from '../src/shared'
 
 const now = Date.UTC(2026, 11, 26)
 const windowOf = (remaining: number, label = '5 小时', age = 0) => ({
@@ -94,5 +102,61 @@ test('型号只列具体名称，同一 Gemini 型号的思考档合并', () => 
     { id: 'gemini-test-low', label: 'Gemini Test (Low)' },
     { id: 'gemini-pro', label: 'Pro' },
   ]
-  assert.deepEqual(quotaModels(t), ['Gemini Test', 'Pro'])
+  const families = quotaFamilies(t.catalog)
+  assert.deepEqual(
+    families.map((x) => displayModel(x.model)),
+    ['Gemini Test', 'Pro'],
+  )
+  assert.deepEqual(
+    families.map((x) => x.count),
+    [2, 1],
+  )
+})
+
+test('额度中的型号定位绑定来源、账号、系列清单，其他系列刷新不会改动选择', () => {
+  const tools = { codex: tool(30), google: tool(45), claude: tool(80) }
+  const db = { tools, current: 'one' }
+  tools.google.catalog = [
+    { id: 'gemini-trial-high', label: 'Trial (High)' },
+    { id: 'gemini-trial-low', label: 'Trial (Low)' },
+  ]
+  const group = quotaGroups(db, now).find((g) => g.provider === 'google')!
+  const target = quotaTarget(db, group, group.models[0])
+  assert(currentTarget(db, target, now))
+  tools.google.catalog.push({ id: 'gemini-something', label: 'Else' })
+  assert(currentTarget(db, target, now))
+  db.current = 'other'
+  assert(!currentTarget(db, target, now))
+  db.current = 'one'
+  tools.google.account = '备用'
+  assert(!currentTarget(db, target, now))
+  tools.google.account = '常用'
+  tools.google.path = 'other'
+  assert(!currentTarget(db, target, now))
+  tools.google.path = 'cli'
+  tools.google.catalog[1].label = '已更名'
+  assert(!currentTarget(db, target, now))
+  tools.google.catalog[1].label = 'Trial (Low)'
+  assert(currentTarget(db, target, now))
+  tools.google.catalog.shift()
+  assert(!currentTarget(db, target, now))
+})
+
+test('旧值只可查看，缓存到期或已重置后不能从旧读数定位型号', () => {
+  const db = { tools: { codex: tool(30), google: tool(45), claude: tool(80) } }
+  const read = (delta: number) => quotaGroups(db, now + delta)[0]
+  const a = db.tools.codex.profiles[1]
+  a.info = { updated: now, windows: a.windows, note: '' }
+  assert(canLocate(read(299999)))
+  assert(!canLocate(read(300000)))
+  assert.equal(read(300000).reading.value, undefined)
+  assert.equal(read(300000).reading.stale, true)
+  a.info.cached = true
+  assert(canLocate(read(599999)))
+  assert(!canLocate(read(600000)))
+  a.windows[0].reset = new Date(now + 50).toISOString()
+  assert(!canLocate(read(51)))
+  a.info.signedOut = true
+  assert(!canLocate(read(0)))
+  assert.equal(read(0).reading.source, '未登录')
 })

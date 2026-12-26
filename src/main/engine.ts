@@ -74,6 +74,7 @@ const schema = z.object({
   value: z.string().max(4000000).default(''),
   provider: z.enum(providers).optional(),
   model: z.string().optional(),
+  modelId: z.string().max(100).optional(),
   base: z.string().optional(),
   branch: z.string().optional(),
   checkout: z.string().max(512).optional(),
@@ -1006,6 +1007,7 @@ export class Engine {
       checkout,
       version,
       model,
+      modelId,
       step,
     } = schema.parse(input)
     this.checkStorage(a)
@@ -1369,7 +1371,8 @@ export class Engine {
             if (t.direct) throw Error('请先取消指定接收者')
             if (!provider || !model) throw Error('请选择型号')
             const option = this.catalog(provider).find((m) => m.label === model)
-            if (!option) throw Error('型号不可用，请刷新后重试')
+            if (!option || (modelId !== undefined && modelId !== option.id))
+              throw Error('型号不可用，请刷新后重试')
             const prefs = (t.preferences ??= {})
             prefs[t.provider] = {
               model: t.model,

@@ -63,7 +63,7 @@ export function selection(engine: Engine, t: Task, provider: Provider) {
     ? '未找到 CLI'
     : info?.signedOut
       ? info.note || '请先登录'
-      : provider === 'google' && !modelId
+      : provider === 'google' && (!modelId || !options.some((m) => m.id === modelId))
         ? '请刷新 Gemini 型号'
         : ''
   return {
@@ -105,12 +105,10 @@ export function checkDirect(
     throw Error('接收模型已变化，请重新选择')
   for (const p of recipients) {
     if (completed.includes(p)) continue
-    const { error, tool, settings } = selection(engine, t, p)
+    const { error, tool } = selection(engine, t, p)
     if (error) throw Error(names[p] + ' · ' + error)
     if (!tool.path || !fs.existsSync(tool.path))
       throw Error(names[p] + ' · 未找到 CLI，请重新检测')
-    if (p === 'google' && !engine.catalog(p).some((m) => m.id === settings.modelId))
-      throw Error('请刷新 Gemini 型号')
   }
 }
 
