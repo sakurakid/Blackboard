@@ -278,6 +278,7 @@ export type Detail = {
   comparison?: { revision: string; providers: Provider[]; excerpt: boolean }
   canBorrow?: boolean
   rules?: string[]
+  hasThread?: true
   contextKey?: string
   proposalKey?: string
   page?: string

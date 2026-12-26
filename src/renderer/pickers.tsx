@@ -13,7 +13,6 @@ import {
   UsersRound,
 } from 'lucide-react'
 import {
-  references,
   levels,
   tuning,
   family,
@@ -50,6 +49,7 @@ import {
   namedProvider,
   type Choice,
 } from './model-choices'
+import { NextContext } from './context'
 import './model-picker.css'
 export type Act = (c: Command) => Promise<Snapshot | undefined>
 export { providers, current }
@@ -97,6 +97,11 @@ export function Floating({
     const observer = new ResizeObserver(update)
     observer.observe(panel)
     update()
+    const context = anchor.matches('.context-size')
+    if (context && anchor.matches(':focus-visible'))
+      panel
+        .querySelector<HTMLElement>('input:not(:disabled), summary')
+        ?.focus({ preventScroll: true })
     const outside = (e: Event) => {
       if (!panel.contains(e.target as Node) && !anchor.contains(e.target as Node)) close()
     }
@@ -107,7 +112,22 @@ export function Floating({
         close()
         returnFocus.focus()
       }
-      if (e.target instanceof HTMLElement && e.target.matches('input,textarea,select')) return
+      if (context && e.key === 'Tab') {
+        const focusable = [
+          ...panel.querySelectorAll<HTMLElement>('button,input,summary,pre[tabindex]'),
+        ].filter((x) => x.offsetWidth && !x.matches(':disabled'))
+        if (document.activeElement === (e.shiftKey ? focusable[0] : focusable.at(-1))) {
+          e.preventDefault()
+          close()
+          returnFocus.focus({ preventScroll: true })
+        }
+        return
+      }
+      if (
+        e.target instanceof HTMLElement &&
+        e.target.matches('input,textarea,select,.context-text')
+      )
+        return
       const items = [...panel.querySelectorAll<HTMLElement>('button:not(:disabled)')].filter(
         (x) => x.offsetWidth,
       )
@@ -147,51 +167,18 @@ export function Floating({
     <div
       className="float"
       role={menuLabel ? 'menu' : 'dialog'}
-      aria-label={menuLabel ?? (anchor.matches('.quota-entry') ? '账号与剩余额度' : undefined)}
+      aria-label={
+        menuLabel ??
+        (anchor.matches('.quota-entry')
+          ? '账号与剩余额度'
+          : anchor.matches('.context-size')
+            ? '本轮上下文'
+            : undefined)
+      }
       ref={ref}
     >
       {children}
     </div>
-  )
-}
-// Keep the exact outgoing text in one scroll area. Jump links do not change the payload.
-export function ContextPreview({ text }: { text: string }) {
-  const area = useRef<HTMLPreElement>(null)
-  const anchors = [
-    ['引用', '引用文件 '],
-    ['差异', '本轮前的'],
-    ['测试', '项目测试 '],
-    ['本轮', '本轮要求\n'],
-  ]
-    .flatMap(([label, key]) => {
-      const offset = text.indexOf('\n\n' + key)
-      return offset < 0 ? [] : [{ label, offset: offset + 2 }]
-    })
-    .sort((a, b) => a.offset - b.offset)
-  const jump = (pos: number) => {
-    const pre = area.current
-    if (!pre) return
-    pre.scrollTop = pos < 0 ? 0 : (pre.children[pos] as HTMLElement).offsetTop
-  }
-  return (
-    <>
-      {anchors.length > 1 && (
-        <div className="row jump-links">
-          <button onClick={() => jump(-1)}>开头</button>
-          {anchors.map(({ label }, i) => (
-            <button key={label} onClick={() => jump(i)}>
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-      <pre className="document context-text" ref={area}>
-        {text.slice(0, anchors[0]?.offset)}
-        {anchors.map(({ offset, label }, i) => (
-          <span key={label}>{text.slice(offset, anchors[i + 1]?.offset)}</span>
-        ))}
-      </pre>
-    </>
   )
 }
 export function Picker({
@@ -199,7 +186,8 @@ export function Picker({
   act,
   kind,
   close,
-  context,
+  draft,
+  pending,
   settings,
   canChoose,
 }: {
@@ -207,7 +195,8 @@ export function Picker({
   act: Act
   kind: string
   close: () => void
-  context: string
+  draft: string
+  pending: boolean
   settings: (provider?: Provider) => void
   canChoose: boolean
 }) {
@@ -382,7 +371,6 @@ export function Picker({
     )
   if (!t) return null
   const config = tuning(t, db.tools[t.provider].catalog || [])
-  const count = db.detail?.diffCount || 0
   const inspected = !q
     ? p
     : !rows.length
@@ -785,60 +773,15 @@ export function Picker({
     )
   if (page === 'context')
     return (
-      <div className="usage-panel">
-        {title('下一轮上下文')}
-        <small>
-          资料正文 · {new TextEncoder().encode(context).length.toLocaleString('zh-CN')}{' '}
-          字节（不含草稿和图片）
-        </small>
-        <p>
-          {t.model}
-          {t.branch
-            ? ' · ' + t.branch
-            : db.projects.find((project) => project.id === t.pid)?.base
-              ? ' · 开发时新建工作分支'
-              : ' · 只读'}
-          {!!references(t).length && ' · ' + references(t).length + ' 个引用文件'}
-        </p>
-        {(t.branch || db.projects.find((project) => project.id === t.pid)?.base) && (
-          <p className="muted">
-            下方是随消息发送的资料。模型还可读取项目，开发时可在工作分支修改和测试。
-          </p>
-        )}
-        {!!db.detail?.rules?.length && (
-          <p className="muted">项目说明 · {db.detail.rules.join('、')}</p>
-        )}
-        <div className="context-options">
-          {!!count &&
-            (db.detail?.diffNote ? (
-              <small>{db.detail?.diffNote}</small>
-            ) : (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={t.includeDiff ?? !!t.branch}
-                  onChange={(e) =>
-                    act({ action: 'includeDiff', id: t.id, value: e.target.checked ? 'yes' : 'no' })
-                  }
-                />
-                附带差异 · {count} 个文件
-              </label>
-            ))}
-          {t.test?.output && t.test.state !== '已过期' && (
-            <label>
-              <input
-                type="checkbox"
-                checked={!!t.includeOutput}
-                onChange={(e) =>
-                  act({ action: 'includeOutput', id: t.id, value: e.target.checked ? 'yes' : 'no' })
-                }
-              />
-              附测试输出
-            </label>
-          )}
-        </div>
-        <ContextPreview text={context || '暂无上下文'} />
-      </div>
+      <NextContext
+        key={t.id}
+        db={db}
+        t={t}
+        act={act}
+        draft={draft}
+        pending={pending}
+        close={close}
+      />
     )
   return null
 }

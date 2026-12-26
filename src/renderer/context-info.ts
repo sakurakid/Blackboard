@@ -1,0 +1,97 @@
+import { directKey, matchesComparison, reviewRevision } from '../direct'
+import { partnerProblem } from '../partner'
+import { redact } from '../redact'
+import { levels, names, references, type Snapshot, type Task } from '../shared'
+import { firstTitle, turnMessage, turnModel, turnScope } from '../turn-options'
+import { current } from './provider-settings'
+
+// The first send names an untitled task before assembling its material. Only
+// substitute the known heading. User-provided headings in the body are data.
+export function previewText(t: Task, draft: string, text: string) {
+  if (!t.untitled || !(draft.trim() || t.attachments?.length || t.direct?.kind === 'review'))
+    return text
+  const prefix = redact('任务目标\n' + t.title) + '\n\n'
+  return text.startsWith(prefix)
+    ? '任务目标\n' + firstTitle(draft, t.direct) + '\n\n' + text.slice(prefix.length)
+    : text
+}
+
+export function contextInfo(db: Snapshot, t: Task, draft: string) {
+  const project = db.projects.find((p) => p.id === t.pid)
+  const { direct } = t
+  const partner = direct?.kind === 'partner'
+  const d = db.detail
+  const changed =
+    direct?.kind === 'synthesis'
+      ? !matchesComparison(direct, d?.comparison)
+      : direct?.kind === 'review' &&
+        (!direct.revision || reviewRevision(t, d) !== direct.revision)
+  const scope = turnScope(t, project, turnMessage(draft, direct), direct)
+  const checkout = scope.checkout && turnScope(t, project, draft, direct).checkout
+  const write = scope.writing || checkout
+  const rows = (direct?.providers ?? [t.provider]).map((p) => {
+    const tool = db.tools[p]
+    const account = current(db, p)
+    const options = tool.catalog || []
+    const chosen = turnModel(t, p, options, partner ? direct.model : undefined)
+    const id = chosen.modelId
+    const issue = !tool.version
+      ? '未检测到'
+      : account?.info?.signedOut
+        ? '未登录'
+        : partner
+          ? !direct.model || db.confirmPartner
+            ? '待确认'
+            : partnerProblem(account?.info, direct.model.id)
+          : p === 'google' && !options.some((m) => m.id === id)
+            ? '型号不可用'
+            : ''
+    const name = p === 'google' ? '反重力' : p === 'claude' ? 'Claude Code' : names[p]
+    const label = partner ? direct.model?.label || '待选择型号' : chosen.model
+    const flags = [
+      chosen.effort && (levels[chosen.effort] || chosen.effort),
+      chosen.fast && '快速',
+    ].filter(Boolean)
+    return { provider: p, name, label, id, flags, issue, account: tool.account }
+  })
+  const invalid =
+    !!d?.warning ||
+    !d ||
+    !rows.length ||
+    !!changed ||
+    rows.some((r) => r.issue) ||
+    (!!direct && t.closed)
+  const route = JSON.stringify([
+    t.id,
+    directKey(direct),
+    t.single,
+    t.branch,
+    write,
+    rows.map((r) => [
+      r.provider,
+      r.account,
+      r.id,
+      r.label,
+      r.flags,
+      db.tools[r.provider].path,
+      current(db, r.provider)?.info?.identity,
+    ]),
+  ])
+  const count = !t.closed && !project?.discussion ? references(t).length : 0
+  const images = t.attachments?.length || 0
+  const sources = [
+    !!t.board && '黑板',
+    d?.hasThread && '近期对话',
+    !!count && count + ' 个引用文件',
+    !!(t.test && t.test.state !== '测试中') && '测试结果',
+    d?.diffSummary === '仅附路径' && '变更路径',
+  ].filter(Boolean)
+  const place = checkout
+    ? '发送后新建独立工作分支'
+    : t.branch
+      ? '工作分支 · ' + t.branch
+      : scope.readable
+        ? '项目只读 · ' + project?.name
+        : ''
+  return { rows, invalid, route, write, place, changed, sources, images }
+}

@@ -11,6 +11,8 @@ const { setTimeout: wait } = require('node:timers/promises')
 
 const files = process.argv.includes('--files') ? require('./review-files.cjs') : undefined
 const smoke = process.argv.includes('--smoke')
+const scale = process.argv.find((x) => /^--(100|125|150|175|200)$/.test(x))
+const factor = scale && Number(scale.slice(2)) / 100
 const rows = smoke ? 24 : 768
 const primary = '主逻辑.ts'
 const other = '辅助.ts'
@@ -78,11 +80,12 @@ async function run() {
     )
     app = await _electron.launch({
       executablePath: path.join(build, 'Blackboard.exe'),
-      args: [],
+      args: factor ? ['--force-device-scale-factor=' + factor] : [],
       env: desktopEnv(dir),
       timeout: 25000,
     })
     const p = await app.firstWindow()
+    if (factor) assert.equal(await p.evaluate(() => devicePixelRatio), factor)
     const errors = []
     p.on('pageerror', (e) => errors.push(e.message))
     p.setDefaultTimeout(14000)

@@ -1,3 +1,4 @@
+import { redact } from '../redact'
 import { partnerId } from '../shared'
 import { capture } from './images'
 import { inputPictures, googleVision, claudeInput } from './vision'
@@ -62,15 +63,7 @@ export function probe(provider: Provider, pin?: string): Tool {
   }
   return tool
 }
-export const redact = (s: string) =>
-  s
-    .replace(/(Bearer\s+)[^\s,"']+/gi, '$1[已隐藏]')
-    .replace(
-      /((?:api[-_]?key|token|password|passwd|secret|authorization)["']?\s*[:=]\s*)("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[^\s,"']+)/gi,
-      (_, prefix: string, value: string) =>
-        prefix + (value[0] === '"' ? '"[已隐藏]"' : value[0] === "'" ? "'[已隐藏]'" : '[已隐藏]'),
-    )
-    .replace(/(?:sk-|ghp_|github_pat_)[a-zA-Z0-9_-]{12,}/g, '[已隐藏]')
+export { redact }
 // Grant specific local test entry points, never general shell auto-approval.
 export const projectChecks = [
   'node --test',

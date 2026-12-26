@@ -3,7 +3,7 @@ import { undo } from './checkpoints'
 import { directKey, reviewRevision, synthesisPrompt } from '../direct'
 import { partnerProblem } from '../partner'
 import { checkDirect, prepareTurn } from './turn'
-import { canWrite } from '../intent'
+import { firstTitle, turnScope } from '../turn-options'
 import { thread, threadView } from './thread'
 import { History } from './history'
 import { PendingSaves, type LogTarget } from './pending'
@@ -468,6 +468,7 @@ export class Engine {
       // on-disk format, including legacy account headings, not the model view.
       else if (target) target.digest = hash(stored)
       d.log = log
+      if (tail) d.hasThread = true
       if (comparison) d.comparison = comparison
       if (notes !== t.board) {
         t.board = notes
@@ -825,8 +826,7 @@ export class Engine {
         if (!d.context.includes('引用文件 ' + key + '\n' + text))
           throw Error('引用文件有变化，请刷新后重新发送')
     }
-    const needsCheckout = !retry && !direct && canWrite(t.draft, t.access)
-    if (!t.branch && p.git && p.base && needsCheckout) {
+    if (!retry && turnScope(t, p, t.draft, direct).checkout) {
       // Never grant write access to the original project, even for an ambiguous request.
       this.attachBranch(p, t, t.base || p.base, 'task/' + t.id.slice(0, 12))
       const after = sources(t)
@@ -851,12 +851,7 @@ export class Engine {
         : t.runs.slice()
       if (t.untitled && !retry) {
         if (direct) checkDirect(this, t, direct, d.comparison)
-        t.title = Array.from(
-          redact(t.draft.trim()).split('\n')[0] ||
-            (direct?.kind === 'review' ? '审阅当前改动' : '图片讨论'),
-        )
-          .slice(0, 36)
-          .join('')
+        t.title = firstTitle(t.draft, direct)
         t.untitled = false
       }
       const original = this.detail(t, retry)

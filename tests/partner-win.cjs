@@ -194,6 +194,38 @@ async function run() {
       () => document.querySelector('.partner-recipients select')?.title === 'claude-opus-low',
     )
     await capture('partner-choice')
+    const context = p.getByTitle('查看下轮上下文')
+    await context.click()
+    const preview = p.getByRole('dialog', { name: '本轮上下文' })
+    const receiver = preview.locator('.context-recipient')
+    await receiver.waitFor()
+    assert.match(await receiver.innerText(), /Claude Opus 5.5 \(Low\)/)
+    assert.match(await receiver.innerText(), /反重力/)
+    assert.equal(await receiver.locator('.context-access').innerText(), '只读')
+    assert.equal(
+      await receiver.locator('.context-model').getAttribute('title'),
+      'claude-opus-low',
+    )
+    assert.doesNotMatch(await preview.innerText(), /Codex|可写/)
+    await capture('context-partner')
+    // The worker can receive a different local model list while the preview is open.
+    const readWhileOpen = async (value) => {
+      mode(value)
+      await p.evaluate(() => window.desk.invoke({ action: 'syncAccounts', value: 'force' }))
+      await p.waitForFunction(
+        async () => !(await window.desk.invoke({ action: 'get' })).refreshing,
+      )
+    }
+    await readWhileOpen('gone')
+    await preview.locator('.context-warning').waitFor()
+    assert.equal(await preview.locator('.context-access').textContent(), '待确认')
+    assert.doesNotMatch(await preview.innerText(), /Codex|可写/)
+    await readWhileOpen('start')
+    await receiver.getByText('只读').waitFor()
+    await p.keyboard.press('Escape')
+    assert(await context.evaluate((el) => document.activeElement === el))
+    assert.equal(await input.inputValue(), draft)
+    assert.equal(sent().length, 0)
     await bar.getByRole('button', { name: '取消本轮指定' }).click()
     await model.click()
     const search = picker.getByPlaceholder('搜索模型…')
@@ -225,6 +257,9 @@ async function run() {
     assert.equal(await input.inputValue(), draft)
     assert(await send.isDisabled())
     await capture('partner-failure')
+    await context.click()
+    await receiver.getByText('待确认').waitFor()
+    await p.keyboard.press('Escape')
     await refresh('all')
     await third.filter({ hasText: 'Claude/GPT' }).waitFor()
     await footer.locator('[data-provider=claude]').waitFor()

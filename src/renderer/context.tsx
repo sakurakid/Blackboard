@@ -1,0 +1,211 @@
+import React, { useMemo, useRef } from 'react'
+import { ChevronRight, X } from 'lucide-react'
+import { type Snapshot, type Task } from '../shared'
+import { contextInfo, previewText } from './context-info'
+import { Logo } from './quota'
+import type { Act } from './pickers'
+import './context.css'
+
+// Keep the exact outgoing text in one scroll area. Jump links do not change the payload.
+export function ContextPreview({ text }: { text: string }) {
+  const area = useRef<HTMLPreElement>(null)
+  const anchors = [
+    ['引用', '引用文件 '],
+    ['差异', '本轮前的'],
+    ['测试', '项目测试 '],
+    ['本轮', '本轮要求\n'],
+  ]
+    .flatMap(([label, key]) => {
+      const offset = text.indexOf('\n\n' + key)
+      return offset < 0 ? [] : [{ label, offset: offset + 2 }]
+    })
+    .sort((a, b) => a.offset - b.offset)
+  const jump = (pos: number) => {
+    const pre = area.current
+    if (!pre) return
+    pre.scrollTop = pos < 0 ? 0 : (pre.children[pos] as HTMLElement).offsetTop
+  }
+  return (
+    <>
+      {anchors.length > 1 && (
+        <div className="row jump-links">
+          <button onClick={() => jump(-1)}>开头</button>
+          {anchors.map(({ label }, i) => (
+            <button key={label} onClick={() => jump(i)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <pre className="document context-text" ref={area} tabIndex={0} aria-label="资料原文">
+        {text.slice(0, anchors[0]?.offset)}
+        {anchors.map(({ offset, label }, i) => (
+          <span key={label}>{text.slice(offset, anchors[i + 1]?.offset)}</span>
+        ))}
+      </pre>
+    </>
+  )
+}
+
+export function NextContext({
+  db,
+  t,
+  draft,
+  act,
+  close,
+  pending,
+}: {
+  db: Snapshot
+  t: Task
+  draft: string
+  act: Act
+  close: () => void
+  pending: boolean
+}) {
+  const info = contextInfo(db, t, draft)
+  const initial = useRef(info.route)
+  const stale = initial.current !== info.route
+  const count = db.detail?.diffCount || 0
+  const text = useMemo(
+    () => previewText(t, draft, db.detail?.context || ''),
+    [db.detail?.context, draft, t],
+  )
+  const size = useMemo(
+    () => new TextEncoder().encode(text).length.toLocaleString('zh-CN'),
+    [text],
+  )
+  const unavailable = pending || stale || info.invalid
+  const { direct } = t
+  const status = pending
+    ? '正在更新接收者…'
+    : stale
+      ? '预览已过期，请重新打开核对'
+      : info.changed
+        ? '来源已变化，请重新选择'
+        : db.detail?.warning
+          ? '资料暂时不可用'
+          : info.invalid
+            ? '请先核对接收者'
+            : ''
+  return (
+    <div className="usage-panel context-panel">
+      <div className="row">
+        <b className="grow">本轮上下文</b>
+        <span className="context-mode">
+          {direct
+            ? {
+                compare: '分别回答',
+                review: '独立审阅',
+                synthesis: '综合意见',
+                partner: '仅本轮',
+              }[direct.kind]
+            : t.single
+              ? '仅当前模型'
+              : '自动协作'}
+        </span>
+        <button onClick={close} aria-label="关闭上下文">
+          <X />
+        </button>
+      </div>
+      <div className="context-receivers">
+        <div className="context-list">
+          {info.rows.map((r) => (
+            <div key={r.provider} data-provider={r.provider} className="context-recipient">
+              <Logo p={r.provider} />
+              <span className="context-via">{r.name}</span>
+              <span className="context-model" title={r.id}>
+                {r.label}
+                {r.flags.length > 0 && ' · ' + r.flags.join(' · ')}
+              </span>
+              <span
+                className={
+                  'context-access' + (unavailable ? ' pending' : info.write ? ' write' : '')
+                }
+                title={r.issue || undefined}
+              >
+                {r.issue
+                  ? r.issue.length > 7
+                    ? '不可用'
+                    : r.issue
+                  : unavailable
+                    ? '待确认'
+                    : info.write
+                      ? '可写'
+                      : '只读'}
+              </span>
+            </div>
+          ))}
+        </div>
+        {unavailable ? (
+          <div className="context-warning" role="status">
+            {status}
+          </div>
+        ) : (
+          <>
+            {info.place && <div className="context-place">{info.place}</div>}
+            {!direct && !t.single && (
+              <div className="context-hint">如有分工，参与模型也会收到消息和资料。</div>
+            )}
+          </>
+        )}
+      </div>
+      <div className="context-sources">
+        <div>
+          {info.sources.length
+            ? '任务标题 · ' + info.sources.join(' · ')
+            : '任务标题 · 暂无历史对话'}
+          {info.images > 0 && ' · ' + info.images + ' 张图片'}
+        </div>
+        {!!db.detail?.rules?.length && (
+          <div className="context-hint">项目说明 · {db.detail.rules.join('、')}</div>
+        )}
+        <div className="context-options">
+          {!!count &&
+            (db.detail?.diffNote ? (
+              <small>{db.detail?.diffNote}</small>
+            ) : (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={t.includeDiff ?? !!t.branch}
+                  onChange={(e) =>
+                    act({
+                      action: 'includeDiff',
+                      id: t.id,
+                      value: e.target.checked ? 'yes' : 'no',
+                    })
+                  }
+                />
+                附带差异 · {count} 个文件
+              </label>
+            ))}
+          {t.test?.output && t.test.state !== '已过期' && t.test.state !== '测试中' && (
+            <label>
+              <input
+                type="checkbox"
+                checked={!!t.includeOutput}
+                onChange={(e) =>
+                  act({
+                    action: 'includeOutput',
+                    id: t.id,
+                    value: e.target.checked ? 'yes' : 'no',
+                  })
+                }
+              />
+              附测试输出
+            </label>
+          )}
+        </div>
+      </div>
+      <details className="context-raw">
+        <summary>
+          <ChevronRight />
+          <span className="grow">资料原文</span>
+          <span>{size} 字节</span>
+        </summary>
+        <div className="context-hint">只统计下方文字，消息和图片另计。</div>
+        <ContextPreview text={text || '暂无上下文'} />
+      </details>
+    </div>
+  )
+}

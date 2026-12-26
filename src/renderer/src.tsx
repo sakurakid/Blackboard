@@ -84,7 +84,8 @@ import {
   type Snapshot,
   type Task,
 } from '../shared'
-import { Floating, ContextPreview, Logo, Picker, Usage, current, type Act } from './pickers'
+import { ContextPreview } from './context'
+import { Floating, Logo, Picker, Usage, current, type Act } from './pickers'
 import { Preferences } from './preferences'
 import './style.css'
 import './conversation.css'
@@ -394,10 +395,6 @@ function App() {
     </p>
   )
   const discussing = !!p?.discussion
-  const contextSize = React.useMemo(() => {
-    const size = new TextEncoder().encode(d?.context ?? '').length
-    return size < 1024 ? size + ' B' : (size / 1024).toFixed(size < 10240 ? 1 : 0) + ' KB'
-  }, [d?.context])
   useEffect(() => {
     if (!t?.unread || modal || paused || db?.saveIssue) return
     const { id, unread } = t
@@ -1948,10 +1945,13 @@ function App() {
                   <button
                     className="context-size"
                     title="查看下轮上下文"
+                    aria-label="上下文"
+                    aria-haspopup="dialog"
+                    aria-expanded={pop?.kind === 'context'}
                     onClick={picker('context')}
                   >
                     <Layers />
-                    <span>{contextSize}</span>
+                    <span>上下文</span>
                   </button>
                   {paused && (
                     <button
@@ -2454,10 +2454,14 @@ function App() {
             <Picker
               db={db}
               act={act}
-              context={d?.context || ''}
+              draft={draft}
+              pending={['direct', 'model', 'single', 'access', 'account'].includes(busyAction)}
               kind={pop.kind}
               canChoose={!!t && !direct && !running && !busy}
-              close={hide}
+              close={() => {
+                hide()
+                if (pop.kind === 'context') pop.el.focus({ preventScroll: true })
+              }}
               settings={(provider) => {
                 hide()
                 setSettingsTool(provider)

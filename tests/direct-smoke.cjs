@@ -144,7 +144,12 @@ async function exercise(count, pair = false) {
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
-  const shot = (name) => p.screenshot({ scale: 'css', path: path.join(screens, name + '.png') })
+  const shot = (name) =>
+    p.screenshot({
+      animations: 'disabled',
+      scale: 'css',
+      path: path.join(screens, name + '.png'),
+    })
   try {
     p.setDefaultTimeout(12000)
     await p.locator('.start-choice').first().waitFor()
@@ -185,6 +190,24 @@ async function exercise(count, pair = false) {
     const initial = (await state()).tasks[0]
     assert.equal(initial.runs.length, 0)
     assert.equal(initial.direct.providers.length, count)
+    const checkContext = async (kind, expected) => {
+      await p.getByTitle('查看下轮上下文').click()
+      const preview = p.locator('.context-panel')
+      await preview.locator('.context-mode').filter({ hasText: kind }).waitFor()
+      const rows = preview.locator('.context-recipient')
+      assert.deepEqual(
+        await rows.evaluateAll((list) => list.map((el) => el.dataset.provider)),
+        expected,
+      )
+      assert.deepEqual(
+        await rows.locator('.context-access').allInnerTexts(),
+        expected.map(() => '只读'),
+      )
+      assert(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+      await shot('context-' + kind + '-' + count)
+      await p.keyboard.press('Escape')
+    }
+    await checkContext('分别回答', initial.direct.providers)
     if (count === 2) {
       assert.equal(await p.locator('.direct-recipients [aria-pressed]').count(), 0)
       assert.match(await p.locator('.direct-recipients').textContent(), /Codex · Claude/)
@@ -414,6 +437,7 @@ async function exercise(count, pair = false) {
       const { detail } = await state()
       assert(detail.log.length > 20000)
       await p.getByTitle('查看下轮上下文').click()
+      await p.locator('.context-raw summary').click()
       const preview = p.locator('.float .context-text')
       await preview.waitFor()
       assert.equal(await preview.textContent(), detail.context)
@@ -444,6 +468,7 @@ async function exercise(count, pair = false) {
       await suggestion.click()
       const prompt = await checkDraft(true)
       await shot('summarize-small')
+      await checkContext('综合意见', (await state()).tasks[0].direct.providers)
       assert(
         await p
           .locator('.direct-recipients')
@@ -476,6 +501,7 @@ async function exercise(count, pair = false) {
       await earlyEnter(reviewer)
       await readyAgain.waitFor()
       assert.notEqual(await reviewer.inputValue(), original)
+      await checkContext('独立审阅', [await reviewer.inputValue()])
       await checkNote()
       await earlyEnter(p.getByTitle('取消本轮指定'))
       await reviewer.waitFor({ state: 'hidden' })

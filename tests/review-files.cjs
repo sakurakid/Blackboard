@@ -33,7 +33,9 @@ async function checkFiles(app, p, task) {
       const first = view.querySelector('.added').getBoundingClientRect()
       return {
         files: document.querySelectorAll('.side .file').length,
+        width: innerWidth,
         height: innerHeight,
+        compactList: matchMedia('(max-height: 550px)').matches,
         start: Math.round(rect.top),
         visible: Math.round(Math.max(0, Math.min(innerHeight, rect.bottom) - rect.top)),
         firstRow: Math.round(first.top),
@@ -48,7 +50,10 @@ async function checkFiles(app, p, task) {
   await shot('review-list')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(860, 600))
   await p.waitForFunction(() => innerWidth < 900)
-  await p.getByTitle('改动与黑板').click()
+  // At high DPI the initial window may already be compact with the review open.
+  const restore = p.getByTitle('改动与黑板')
+  if (initial.width >= 1100) await restore.waitFor()
+  if (!(await preview.isVisible())) await restore.click()
   await preview.waitFor()
   const small = await metrics()
   console.log('860x600', JSON.stringify(small))
@@ -58,6 +63,37 @@ async function checkFiles(app, p, task) {
     '文件清单遮住了代码',
   )
   const list = p.getByRole('group', { name: '变更文件' })
+  const rowsVisible = () =>
+    list.evaluate((el) => {
+      const b = el.getBoundingClientRect()
+      return [...el.querySelectorAll('.file')].filter((row) => {
+        const r = row.getBoundingClientRect()
+        return r.top >= b.top - 1 && r.bottom <= b.bottom + 1
+      }).length
+    })
+  assert((await rowsVisible()) >= 2, '至少保留两行完整文件名')
+  if (small.height <= 550) {
+    for (const target of [549, 552, small.height]) {
+      await app.evaluate(
+        ({ BrowserWindow }, height) => BrowserWindow.getAllWindows()[0].setSize(860, height),
+        600 + target - small.height,
+      )
+      await p.waitForFunction((h) => Math.abs(innerHeight - h) <= 1, target)
+      const current = await metrics()
+      const rows = await rowsVisible()
+      console.log(
+        'Review at',
+        current.height,
+        'visible diff',
+        current.visible,
+        'complete rows',
+        rows,
+      )
+      assert(current.visible > 175)
+      if (target !== small.height) assert.equal(current.compactList, target < 550)
+      assert.equal(rows, current.compactList ? 2 : 3)
+    }
+  }
   const inView = async () => {
     const [row, bounds] = await Promise.all([active.boundingBox(), list.boundingBox()])
     assert(
