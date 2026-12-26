@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { executables, stopWindows, windowsEnvironment } from '../src/main/commands'
+import { drainStops, executables, stopWindows, windowsEnvironment } from '../src/main/commands'
 
 test('Windows 运行时合并 Path，保留优先顺序，补入用户 npm，不带当前目录', () => {
   const root = 'C:\\Users\\用户 A\\AppData\\Roaming'
@@ -55,6 +55,7 @@ test(
     const closed = once(child, 'close')
     stopWindows(child)
     stopWindows(child)
+    await drainStops()
     const [code] = await closed
     assert.notEqual(code, 0)
   },

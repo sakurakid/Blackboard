@@ -225,6 +225,7 @@ async function resolve(
     c.cancel = run(engine.root, picked.tool, r, prompt, done, undefined, scratch)
   })
   c.cancel = undefined
+  picked.afterUse?.()
   c.signal.throwIfAborted()
   if (r.state !== '已完成') throw Error(r.error || '冲突接力没有完成')
   const tree = atIndex(engine.root, dir, plan.tree, (index) => {

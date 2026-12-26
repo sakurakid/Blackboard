@@ -1,10 +1,12 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { desktopSnapshot } from './history'
 import { Engine } from './engine'
+import { drainStops } from './commands'
 import { resolveOutput } from './outputs'
 import { hash, proposalKey } from './workspace'
 const port = process.parentPort
 let closing = false
+let visible = process.argv[3] !== 'hidden'
 const ready = Engine.open(
   process.argv[2],
   (progress) => {
@@ -17,15 +19,17 @@ void ready
     engine.onResult = (id, label) => {
       if (!closing) port.postMessage({ result: { id, label } })
     }
-    return engine.accounts?.refresh()
+    engine.accounts?.setVisible(visible)
   })
   .catch(() => {})
-const poll = setInterval(
-  () => void ready.then((engine) => engine.accounts?.refresh()).catch(() => {}),
-  300000,
-)
-port.on('message', async ({ data: { key, c } }) => {
+port.on('message', async ({ data: { key, c, visibility } }) => {
   try {
+    if (typeof visibility === 'boolean') {
+      visible = visibility
+      const engine = await ready
+      if (!closing) engine.accounts?.setVisible(visible)
+      return
+    }
     if (c.action === 'quit') {
       // An unreadable state file must not trap a failed startup in the quit loop.
       const engine = await ready.catch(() => undefined)
@@ -33,6 +37,7 @@ port.on('message', async ({ data: { key, c } }) => {
       const discard = c.value === 'discardDraft'
       if (!discard) engine.flushDrafts()
       closing = true
+      engine.accounts?.setVisible(false)
       try {
         for (const stop of engine.stops.values()) stop()
         while (engine.stops.size) await delay(60)
@@ -40,11 +45,12 @@ port.on('message', async ({ data: { key, c } }) => {
         if (!discard) engine.flushDrafts()
       } catch (error) {
         closing = false
+        engine.accounts?.setVisible(visible)
         engine.notify()
         throw error
       }
-      clearInterval(poll)
       engine.accounts?.stop()
+      await drainStops()
       return process.exit(0)
     }
     const engine = await ready

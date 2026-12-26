@@ -22,6 +22,7 @@ import {
   quotaTarget,
   type QuotaGroup,
   type QuotaTarget,
+  refreshingFor,
 } from './quota-info'
 
 export function Logo({ p }: { p: Provider }) {
@@ -315,7 +316,7 @@ export function QuotaOverview({
                 locate={partner && !allowPartner ? undefined : locate}
               />
             )}
-            <Meters account={a} now={now} refreshing={!!db.refreshing} />
+            <Meters account={a} now={now} refreshing={refreshingFor(db, k)} />
           </section>
         )
       })}
@@ -331,7 +332,7 @@ export function QuotaOverview({
               <Logo p={k} />
               <b>{name}</b>
               <small className="grow ellipsis">
-                {missingModels ? (db.refreshing ? '读取中' : '未获取到型号') : status}
+                {missingModels ? (refreshingFor(db, k) ? '读取中' : '未获取到型号') : status}
               </small>
               {switchable && <button onClick={() => accounts(k)}>切换账号</button>}
               <button onClick={() => settings(k)}>

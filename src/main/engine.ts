@@ -654,7 +654,8 @@ export class Engine {
       this.partnerApprovals.get(t.direct) !== this.partnerScope(t.direct)
     )
       snapshot.confirmPartner = true
-    snapshot.refreshing = this.accounts?.refreshing
+    snapshot.refreshingProviders = this.accounts?.refreshingProviders
+    snapshot.refreshing = !!snapshot.refreshingProviders?.length
     snapshot.tools = { ...this.db.tools }
     for (const key of providers) {
       const tool = this.db.tools[key]

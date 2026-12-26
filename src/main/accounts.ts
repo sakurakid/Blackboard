@@ -1,12 +1,13 @@
 import { atomic } from './workspace'
 import { createHash } from 'node:crypto'
-import { commandOutput as exec, spawn } from './commands'
+import { commandOutput as exec, spawn, stopWindows } from './commands'
 import { createInterface } from 'node:readline'
 import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
 import type { AccountInfo, Profile, State, Tool } from '../shared'
-import { providers, type Provider, type Model } from '../shared'
+import type { Provider, Model } from '../shared'
+import { AccountRefresh } from './account-refresh'
 import { googleModels, partnerModels, codexModels, claudeModels } from './catalog'
 
 const missing = (note: string): AccountInfo => ({ windows: [], note, updated: Date.now() })
@@ -138,7 +139,7 @@ export function codexAccount(
   cached = quotaCache(),
   onCached?: (data: AccountInfo) => void,
 ): Promise<AccountInfo> {
-  if (!bin) return Promise.resolve(missing('未安装 Codex CLI'))
+  if (!bin || signal.aborted) return Promise.resolve(missing('未安装 Codex CLI'))
   return new Promise((resolve) => {
     const child = spawn(bin, ['app-server', '--listen', 'stdio://', '--log-dir', dir], {
       cwd: dir,
@@ -156,6 +157,7 @@ export function codexAccount(
     let result = missing('Codex 查询失败，请重试')
     let key = '',
       retry = false
+    let retryTimer: NodeJS.Timeout | undefined
     const timer = setTimeout(() => {
       if (!accountDone) result.note = 'Codex 查询超时，请刷新'
       finish()
@@ -166,7 +168,7 @@ export function codexAccount(
         return
       }
       retry = true
-      setTimeout(() => {
+      retryTimer = setTimeout(() => {
         if (!finished) send('account/rateLimits/read', 3, {})
       }, 650)
     }
@@ -175,9 +177,14 @@ export function codexAccount(
       finished = true
       clearTimeout(timer)
       signal.removeEventListener('abort', finish)
-      child.stdin.end()
-      child.kill()
-      resolve(cached(key, result))
+      clearTimeout(retryTimer)
+      if (process.platform === 'win32' && (signal.aborted || !accountDone || !modelsDone))
+        stopWindows(child)
+      else {
+        child.stdin.end()
+        child.kill()
+      }
+      resolve(signal.aborted ? result : cached(key, result))
     }
     signal.addEventListener('abort', finish, { once: true })
     child.on('error', finish)
@@ -358,14 +365,13 @@ export class Accounts {
     delete this.catalog[p]
     delete this.info[p]
     if (p === 'codex') this.isolatedCodex = undefined
-    this.controller?.abort()
-    this.refreshing = false
-    void this.refresh(true)
+    this.schedule.invalidate(p)
   }
-  refreshing = false
-  private last = 0
+  private schedule: AccountRefresh
+  get refreshingProviders() {
+    return this.schedule.active
+  }
   private cached: ReturnType<typeof quotaCache>
-  private controller?: AbortController
   private dir: string
   constructor(
     private db: State,
@@ -375,95 +381,90 @@ export class Accounts {
     this.dir = path.join(root, 'account-checks')
     this.cached = quotaCache(this.dir)
     fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 })
+    this.schedule = new AccountRefresh((p, signal) => this.readProvider(p, signal), update)
+  }
+  setVisible(visible: boolean) {
+    this.schedule.setVisible(visible)
   }
   stop() {
-    this.controller?.abort()
+    this.schedule.stop()
   }
-  async refresh(force = false) {
-    if (this.refreshing || (!force && Date.now() - this.last < 60000)) return
-    this.refreshing = true
-    this.last = Date.now()
-    this.controller = new AbortController()
-    const signal = this.controller.signal
+  onUsage(p: Provider) {
+    return this.schedule.onUsage(p)
+  }
+  refresh(force = false) {
+    return this.schedule.refresh(force)
+  }
+  private async readProvider(p: Provider, signal: AbortSignal) {
     const { codex, claude, google } = this.db.tools
-    this.update()
+    const tool = this.db.tools[p]
+    const native = tool.profiles.find((a) => a.name === tool.account)?.native
+    const models: Model[] = []
     try {
-      await Promise.all(
-        providers.map(async (p) => {
-          const tool = this.db.tools[p]
-          const native = tool.profiles.find((a) => a.name === tool.account)?.native
-          const models: Model[] = []
-          try {
-            let data: AccountInfo
-            if (p === 'codex') {
-              const home = native ? undefined : path.join(this.db.profilesRoot, p, tool.account)
-              const selected = codexAccount(
-                codex.path,
-                this.dir,
+      let data: AccountInfo
+      if (p === 'codex') {
+        const home = native ? undefined : path.join(this.db.profilesRoot, p, tool.account)
+        const hadModels = !!this.catalog.codex?.length
+        const selected = codexAccount(
+          codex.path,
+          this.dir,
+          signal,
+          (items) => {
+            if (signal.aborted || !items.length) return
+            models.push(...items)
+            if (hadModels) return
+            this.catalog.codex = [...models]
+            this.update()
+          },
+          home,
+          this.cached,
+          (info) => {
+            if (signal.aborted || (home ? this.isolatedCodex : this.info.codex)) return
+            if (home) this.isolatedCodex = info
+            else this.info.codex = info
+            this.update()
+          },
+        )
+        if (home) {
+          const [active, local] = await Promise.all([
+            selected,
+            codexAccount(codex.path, this.dir, signal, undefined, undefined, this.cached),
+          ])
+          if (signal.aborted) return
+          this.isolatedCodex = active
+          data = local
+        } else data = await selected
+      } else if (p === 'google') {
+        // Publish the catalog and both pools together. A successful
+        // partner-only list must also retire the old Gemini choices.
+        const [account, listing] = await Promise.all([
+          googleAccount(google.path, this.dir, signal),
+          google.path
+            ? exec(google.path, ['models'], {
+                cwd: this.dir,
                 signal,
-                (items) => {
-                  if (signal.aborted || !items.length) return
-                  models.push(...items)
-                  this.catalog.codex = [...models]
-                  this.update()
-                },
-                home,
-                this.cached,
-                (info) => {
-                  if (signal.aborted) return
-                  if (home) this.isolatedCodex = info
-                  else this.info.codex = info
-                  this.update()
-                },
-              )
-              if (home) {
-                const [active, local] = await Promise.all([
-                  selected,
-                  codexAccount(codex.path, this.dir, signal, undefined, undefined, this.cached),
-                ])
-                if (signal.aborted) return
-                this.isolatedCodex = active
-                data = local
-              } else data = await selected
-            } else if (p === 'google') {
-              // Publish the catalog and both pools together. A successful
-              // partner-only list must also retire the old Gemini choices.
-              const [account, listing] = await Promise.all([
-                googleAccount(google.path, this.dir, signal),
-                google.path
-                  ? exec(google.path, ['models'], {
-                      cwd: this.dir,
-                      signal,
-                      timeout: 15000,
-                      windowsHide: true,
-                    })
-                      .then((r) => r.stdout)
-                      .catch(() => '')
-                  : '',
-              ])
-              if (signal.aborted) return
-              this.catalog.google = googleModels(listing)
-              const partners = partnerModels(listing)
-              if (account.partner && partners.length) account.partner.models = partners
-              else delete account.partner
-              data = account
-            } else {
-              if (native) models.push(...claudeModels())
-              data = await claudeAccount(claude.path, this.dir, signal)
-            }
-            if (signal.aborted) return
-            this.info[p] = data
-            if (models.length) this.catalog[p] = models
-          } catch {
-            if (!signal.aborted) this.info[p] = missing('查询失败，请刷新')
-          }
-          if (!signal.aborted) this.update()
-        }),
-      )
-    } finally {
+                timeout: 15000,
+                windowsHide: true,
+              })
+                .then((r) => r.stdout)
+                .catch(() => '')
+            : '',
+        ])
+        if (signal.aborted) return
+        this.catalog.google = googleModels(listing)
+        const partners = partnerModels(listing)
+        if (account.partner && partners.length) account.partner.models = partners
+        else delete account.partner
+        data = account
+      } else {
+        if (native) models.push(...claudeModels())
+        data = await claudeAccount(claude.path, this.dir, signal)
+      }
       if (signal.aborted) return
-      this.refreshing = false
-      this.update()
+      this.info[p] = data
+      if (models.length) this.catalog[p] = models
+    } catch {
+      if (!signal.aborted) this.info[p] = missing('查询失败，请刷新')
     }
   }
 }

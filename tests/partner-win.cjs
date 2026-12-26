@@ -54,6 +54,11 @@ async function run() {
       mode(value)
       await footer.click()
       await panel.getByTitle('刷新本机账号与额度').click()
+      // The first frame can still have the pre-click enabled state. Check the
+      // worker after the ordered IPC request, then its renderer acknowledgement.
+      await p.waitForFunction(
+        async () => !(await window.desk.invoke({ action: 'get' })).refreshing,
+      )
       await panel.locator('button[title^=刷新]:enabled').waitFor()
       await p.keyboard.press('Escape')
     }
@@ -222,6 +227,7 @@ async function run() {
     await capture('partner-failure')
     await refresh('all')
     await third.filter({ hasText: 'Claude/GPT' }).waitFor()
+    await footer.locator('[data-provider=claude]').waitFor()
     assert.equal(await footer.locator('.quota-item').count(), 4)
     await contained()
     await capture('partner-four')

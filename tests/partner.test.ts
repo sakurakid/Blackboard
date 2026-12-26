@@ -37,10 +37,11 @@ function setup(ctx: TestContext, replies: Reply[] = []) {
       windows: [{ label: '7 天', remaining: 37, reset: '' }],
     },
   }
+  const used: string[] = []
   function fixture(engine: Engine) {
     engine.accounts = new Accounts(engine.db, s.root, () => {})
     engine.accounts.info.google = info
-    ctx.mock.method(engine.accounts, 'refresh', async () => {})
+    ctx.mock.method(engine.accounts, 'onUsage', (p: string) => () => used.push(p))
   }
   fixture(e)
   const choose = (model = opus, engine = e) => {
@@ -53,7 +54,7 @@ function setup(ctx: TestContext, replies: Reply[] = []) {
       directKey: directKey(task.direct),
     })
   }
-  return { ...s, info, choose, fixture }
+  return { ...s, info, choose, fixture, used }
 }
 
 test('反重力仅展示目录实际返回的共享池型号，按家族折叠，不混入默认分工', (ctx) => {
@@ -171,7 +172,7 @@ test('单模型任务只发一次反重力指定 ID，保持偏好，不把回�
   const answer = JSON.stringify({
     dispatch: [{ id: 'test', provider: 'codex', instruction: '不应执行', after: [] }],
   })
-  const { e, t, choose, act, send, done, calls, disk, stdin } = setup(ctx, [{ answer }])
+  const { e, t, choose, act, send, done, calls, disk, stdin, used } = setup(ctx, [{ answer }])
   const saved = [t.provider, t.model, t.modelId, JSON.stringify(t.preferences)]
   e.db.tools.google.catalog = []
   act('single', 'yes')
@@ -184,6 +185,7 @@ test('单模型任务只发一次反重力指定 ID，保持偏好，不把回�
   send('帮我修改源代码，给个建议')
   await done()
   assert.deepEqual(calls(), ['google-0.txt'])
+  assert.deepEqual(used, ['google'])
   const run = t.runs[0]
   assert.equal(run.state, '已完成')
   assert.equal(run.native, undefined)

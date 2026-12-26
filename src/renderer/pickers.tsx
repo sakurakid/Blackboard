@@ -24,7 +24,13 @@ import {
   type Snapshot,
   type Command,
 } from '../shared'
-import { currentTarget, partnerProfile, quotaReading, type QuotaTarget } from './quota-info'
+import {
+  currentTarget,
+  partnerProfile,
+  quotaReading,
+  refreshingFor,
+  type QuotaTarget,
+} from './quota-info'
 import {
   Logo,
   accountName,
@@ -238,7 +244,8 @@ export function Picker({
   }
 
   const partner = partnerProfile(db)
-  const partnerUsage = partner && quotaReading(partner.profile, !!db.refreshing, Date.now())
+  const partnerUsage =
+    partner && quotaReading(partner.profile, refreshingFor(db, 'google'), Date.now())
   const partnerAmount =
     partnerUsage?.value === undefined
       ? partnerUsage?.source
@@ -699,7 +706,7 @@ export function Picker({
                         : '没有匹配的模型'
                       : !db.tools[p].version
                         ? '未检测到 CLI，请检查设置'
-                        : db.refreshing
+                        : refreshingFor(db, p)
                           ? '正在读取型号…'
                           : '未获取到型号，请检查登录后刷新'}
                 </span>

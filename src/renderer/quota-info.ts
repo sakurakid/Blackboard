@@ -100,7 +100,14 @@ export function partnerProfile(db: Pick<Snapshot, 'tools'>) {
   return { name, profile, models: pool.models }
 }
 
-type QuotaDB = Pick<Snapshot, 'tools' | 'refreshing'> & Partial<Pick<Snapshot, 'current'>>
+type ReadingState = Pick<Snapshot, 'refreshing' | 'refreshingProviders'>
+export function refreshingFor(db: ReadingState, provider: Provider | 'partner') {
+  return (
+    db.refreshingProviders?.includes(provider === 'partner' ? 'google' : provider) ??
+    !!db.refreshing
+  )
+}
+type QuotaDB = Pick<Snapshot, 'tools'> & ReadingState & Partial<Pick<Snapshot, 'current'>>
 export type QuotaGroup = {
   provider: Provider | 'partner'
   name: string
@@ -121,7 +128,7 @@ export function quotaGroups(db: QuotaDB, now = Date.now()): QuotaGroup[] {
       name: partner && provider === 'claude' ? 'Claude Code' : quotaName(provider),
       selectable: available(db, provider),
       models: db.tools[provider].catalog || [],
-      reading: quotaReading(profile, !!db.refreshing, now),
+      reading: quotaReading(profile, refreshingFor(db, provider), now),
     })
   }
   if (partner)
@@ -129,7 +136,7 @@ export function quotaGroups(db: QuotaDB, now = Date.now()): QuotaGroup[] {
       ...partner,
       provider: 'partner',
       selectable: true,
-      reading: quotaReading(partner.profile, !!db.refreshing, now),
+      reading: quotaReading(partner.profile, refreshingFor(db, 'google'), now),
     })
   return result
 }

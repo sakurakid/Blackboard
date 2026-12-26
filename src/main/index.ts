@@ -75,10 +75,17 @@ function showResult({ id, label }: { id: string; label: string }) {
     // The persisted unread indicator also works without notification permission.
   }
 }
+function visible() {
+  return !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()
+}
 function startWorker() {
-  const child = utilityProcess.fork(path.join(__dirname, 'worker.js'), [data], {
-    serviceName: 'Blackboard tasks',
-  })
+  const child = utilityProcess.fork(
+    path.join(__dirname, 'worker.js'),
+    [data, visible() ? 'visible' : 'hidden'],
+    {
+      serviceName: 'Blackboard tasks',
+    },
+  )
   worker = child
   // Snapshots and transient progress share one ordered worker port. Compare
   // against the last snapshot at delivery, never a selection captured at launch.
@@ -140,7 +147,17 @@ async function create() {
     },
   })
   win = w
+  // Only the native workspace controls background polling. Neither focus
+  // changes nor opening a step inspector should affect account reads.
+  const visibility = (shown: boolean) => {
+    if (win === w) worker?.postMessage({ visibility: shown })
+  }
+  const show = () => visibility(visible())
+  const hide = () => visibility(false)
+  w.on('show', show).on('restore', show).on('hide', hide).on('minimize', hide)
+  show()
   w.once('closed', () => {
+    hide()
     for (const panel of panels.values()) if (!panel.isDestroyed()) panel.destroy()
   })
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))

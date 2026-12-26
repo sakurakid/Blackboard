@@ -8,6 +8,7 @@ runWindows([
   ['saving-win'],
   ['sidebar-win'],
   ['quota-win'],
+  ['account-refresh-win'],
   ['partner-win'],
   ['reading-smoke'],
   ['direct-smoke'],

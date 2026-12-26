@@ -128,6 +128,11 @@ async function run() {
       mode(next)
       await footer.click()
       await refresh.click()
+      // The first frame can still have the pre-click enabled state. Check the
+      // worker after the ordered IPC request, then its renderer acknowledgement.
+      await p.waitForFunction(
+        async () => !(await window.desk.invoke({ action: 'get' })).refreshing,
+      )
       await p.locator('.account-overview button[title^=刷新]:enabled').waitFor()
     }
     await refreshAs('three')

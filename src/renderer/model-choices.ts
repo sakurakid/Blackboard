@@ -1,4 +1,5 @@
 import { partnerProblem } from '../partner'
+import { refreshingFor } from './quota-info'
 import { current } from './provider-settings'
 import { family, names, providers, type Model, type Provider, type Snapshot } from '../shared'
 
@@ -24,7 +25,7 @@ function words(value: string) {
 // Browsing keeps the CLI's family order intact. A search includes all effort
 // variants and gives exact identifiers priority over substrings.
 export function modelChoices(
-  db: Pick<Snapshot, 'tools' | 'refreshing'>,
+  db: Pick<Snapshot, 'tools' | 'refreshing' | 'refreshingProviders'>,
   provider: Provider,
   query: string,
   browse: Model[],
@@ -60,7 +61,7 @@ export function modelChoices(
         : [...items, ...extra]
     const source = (names[p] + ' ' + aliases[p]).toLowerCase()
     for (const model of catalog) {
-      if (!model.id && db.refreshing && catalog.length <= 1) continue
+      if (!model.id && refreshingFor(db, p) && catalog.length <= 1) continue
       let rank = 0
       if (terms.length) {
         const label = model.label.toLowerCase()

@@ -47,6 +47,14 @@ export function runtimeDirs() {
 // A shim may have exited while a descendant still holds its pipes. Release
 // our handles, but never issue taskkill for an exited child or retry its PID.
 const stopping = new WeakSet<ChildProcess>()
+// The worker normally stays alive while taskkill runs. On quit, wait for
+// those bounded helpers before terminating the Electron utility process.
+const helpers = new Set<ChildProcess>()
+export function drainStops() {
+  return Promise.all(
+    [...helpers].map((child) => new Promise<void>((done) => child.once('close', () => done()))),
+  )
+}
 export function stopWindows(child: ChildProcess) {
   if (stopping.has(child)) return
   stopping.add(child)
@@ -60,15 +68,16 @@ export function stopWindows(child: ChildProcess) {
     if (running()) child.kill('SIGKILL')
   }
   try {
-    spawnNative(tool, ['/PID', String(child.pid), '/T', '/F'], {
+    const helper = spawnNative(tool, ['/PID', String(child.pid), '/T', '/F'], {
       stdio: 'ignore',
       windowsHide: true,
       timeout: 4000,
     })
-      .once('error', fallback)
-      .once('close', (code) => {
-        if (code !== 0) fallback()
-      })
+    helpers.add(helper)
+    helper.once('error', fallback).once('close', (code) => {
+      helpers.delete(helper)
+      if (code !== 0) fallback()
+    })
   } catch {
     fallback()
   }

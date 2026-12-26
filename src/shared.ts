@@ -298,6 +298,7 @@ export type Detail = {
 export type Snapshot = State & {
   detail?: Detail
   refreshing?: boolean
+  refreshingProviders?: Provider[]
   saveIssue?: string
   confirmPartner?: true
   runRevision?: string

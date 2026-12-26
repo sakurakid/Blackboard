@@ -363,11 +363,22 @@ function App() {
       else void refresh()
     })
     const update = () => resize()
-    const tick = setInterval(() => setDB((x) => (x ? { ...x } : x)), 30000)
+    const clock = () => setDB((x) => (x ? { ...x } : x))
+    let tick: number | undefined
+    const visibility = () => {
+      window.clearInterval(tick)
+      if (!document.hidden) {
+        clock()
+        tick = window.setInterval(clock, 30000)
+      }
+    }
+    visibility()
+    document.addEventListener('visibilitychange', visibility)
     window.addEventListener('resize', update)
     return () => {
       unsub()
-      clearInterval(tick)
+      document.removeEventListener('visibilitychange', visibility)
+      window.clearInterval(tick)
       window.removeEventListener('resize', update)
     }
   }, [])

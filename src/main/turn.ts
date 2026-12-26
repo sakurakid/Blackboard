@@ -69,6 +69,7 @@ export function selection(engine: Engine, t: Task, provider: Provider) {
   return {
     tool,
     native,
+    afterUse: native && provider !== 'claude' ? engine.accounts?.onUsage(provider) : undefined,
     error,
     settings: {
       provider,
@@ -155,6 +156,7 @@ export function prepareTurn(
   const mode = writing ? '修改' : readable ? '审阅' : '讨论'
   const instructions = writing ? workInstructions : readable ? reviewInstructions : readInstructions
   const workspace = writing ? new NativeWork(engine, t) : undefined
+  const used = new Set<Provider>()
   const choices = new Map(providers.map((p) => [p, selection(engine, t, p)]))
   if (partner) {
     const google = choices.get('google')!
@@ -452,6 +454,7 @@ export function prepareTurn(
           },
         ),
       )
+      used.add(r.provider)
     } catch (e) {
       r.finishedAt = Date.now()
       r.state = '失败'
@@ -671,12 +674,7 @@ export function prepareTurn(
         t.attachments = attachments.slice()
         t.single = single
       }
-      if (
-        [root, ...runs.values()].some(
-          (x) => x.provider !== 'claude' && choices.get(x.provider)?.native,
-        )
-      )
-        void engine.accounts?.refresh(true)
+      for (const p of used) choices.get(p)?.afterUse?.()
     }
     if (!active.size && writing) {
       if (

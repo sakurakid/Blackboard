@@ -1,9 +1,11 @@
 // Share local account discovery and usage responses across the Windows quota tests.
-const mock = String.raw`#!/usr/bin/env node
+function usageMock(before = '') {
+  return String.raw`#!/usr/bin/env node
 const fs = require('node:fs')
 const path = require('node:path')
 const args = process.argv.slice(2)
 const mode = fs.readFileSync(path.join(__dirname, 'mode'), 'utf8')
+${before}
 const expired = mode === 'logout'
 const partner=mode.startsWith('partner-')
 function reply(data) { console.log(JSON.stringify(data)) }
@@ -59,5 +61,5 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   reply({id,result})
 })
 `
-
-module.exports = {mock}
+}
+module.exports = { mock: usageMock(), usageMock }
