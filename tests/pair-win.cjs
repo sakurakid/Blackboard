@@ -180,7 +180,7 @@ if(index===0&&name==='claude'&&process.argv.includes('acceptEdits')){
     }
     const summary = panel.locator('.context-raw summary')
     await fit(summary)
-    const left=(await panel.boundingBox()).x
+    const left = (await panel.boundingBox()).x
     await shot('context')
     await summary.click()
     await panel.locator('.context-text').waitFor()
@@ -199,6 +199,7 @@ if(index===0&&name==='claude'&&process.argv.includes('acceptEdits')){
     await retry.waitFor()
     await active.getByText('复核未完成', { exact: true }).waitFor()
     await shot('retry')
+    assert.equal(await page.locator('[aria-label="引用这条意见"]').count(), 0)
     const commit = page.getByText('提交到分支', { exact: true })
     assert(!(await commit.evaluate((el) => el.classList.contains('primary'))))
     await commit.click()
@@ -262,6 +263,15 @@ if(index===0&&name==='claude'&&process.argv.includes('acceptEdits')){
     )
     assert(!(await commit.evaluate((el) => el.classList.contains('primary'))))
     await shot('review')
+    await page.getByRole('button', { name: '引用这条意见' }).click()
+    const opinion = page.locator('.box .opinion')
+    await opinion.getByText('Codex 复核', { exact: true }).waitFor()
+    assert.match(await opinion.innerText(), /缺少升级前的备份步骤/)
+    assert.equal(await text.inputValue(), next)
+    await opinion.getByLabel('移除引用').click()
+    await opinion.waitFor({ state: 'detached' })
+    assert.equal(await text.inputValue(), next)
+    assert.deepEqual(calls(), ['claude', 'codex', 'codex'])
     fs.appendFileSync(path.join(state.dir, '升级说明.md'), '请在安装前先备份。')
     await page.reload()
     await inspect('复核针对旧版', false)

@@ -1,6 +1,13 @@
+import { quoteContext, selectQuote } from './review-quote'
 import { startMerge } from './branch-merge'
 import { undo } from './checkpoints'
-import { directKey, matchesAnswer, reviewRevision, synthesisPrompt } from '../direct'
+import {
+  directKey,
+  matchesAnswer,
+  reviewRevision,
+  reviewSnapshot,
+  synthesisPrompt,
+} from '../direct'
 import { partnerProblem } from '../partner'
 import { checkDirect, prepareTurn } from './turn'
 import { firstTitle, turnScope } from '../turn-options'
@@ -214,7 +221,8 @@ export class Engine {
         ) {
           t.draft = r.dispatch?.message || r.prompt
           t.attachments = r.attachments?.slice()
-          t.single = !!r.solo
+          if (r.quote) t.quote = r.quote
+          else t.single = !!r.solo
           if (r.dispatch?.direct && !r.dispatch.direct.reviewerKey) t.direct = r.dispatch.direct
           if (r.dispatch?.direct?.defaultReview) t.draft = ''
         }
@@ -587,9 +595,18 @@ export class Engine {
         if (reference?.clipped) d.selectedExcerpt = true
       }
       const reviewing = direct?.kind === 'review'
-      const basis = reviewing
-        ? reviewRequests(t, new Set(material.map((c) => pathKey(c.path))), !!d.customLog)
-        : undefined
+      const quote = t.quote && !excluding && !direct ? t.quote : undefined
+      const opinion = quote && quoteContext(t, d, quote)
+      if (quote) d.quoteStatus = opinion?.state ?? 'unknown'
+      const basis =
+        reviewing || quote
+          ? reviewRequests(
+              t,
+              new Set(material.map((c) => pathKey(c.path))),
+              !!d.customLog,
+              !!quote,
+            )
+          : undefined
       const test = t.test
       const state = basis && t.commit && d.changes.length && test ? '已过期' : test?.state
       if (basis) {
@@ -613,6 +630,7 @@ export class Engine {
             : basis
               ? basis.text
               : 'thread-log.md\n' + tail,
+          opinion?.text,
           t.restored
             ? '用户曾撤回以下文件的一轮修改，历史回答可能已过时，以当前工作树为准：' +
               t.restored.files.join('、')
@@ -620,7 +638,7 @@ export class Engine {
           ...input,
           material.length ? '变更路径\n' + material.map((x) => x.path).join('\n') : '',
           diff,
-          projectEvidence(test, !!t.includeOutput, reviewing, state),
+          projectEvidence(test, !!t.includeOutput, !!basis, state),
         ]
           .filter(Boolean)
           .join('\n\n'),
@@ -719,7 +737,10 @@ export class Engine {
     }
     if (t && !live && detail && !detail.warning && !detail.customLog)
       snapshot.runRevision = this.history.savedRuns(t)
-    if (t && !live && detail) snapshot.reviewKey = this.quickReview(t, detail)?.key
+    if (t && !live && detail) {
+      snapshot.reviewKey = this.quickReview(t, detail)?.key
+      if (t.quote) snapshot.quoteKey = this.quoteKey(t, detail)
+    }
     if (!this.db.current && !this.db.tasks.length) snapshot.firstChoice = this.firstChoice()
     if (this.saveIssue) snapshot.saveIssue = this.saveIssue
     if (
@@ -935,6 +956,29 @@ export class Engine {
     activity(t, (checkout ? '检出已有分支 · ' : '创建独立工作树 · ') + t.branch)
     this.save()
   }
+  private quoteKey(t: Task, d: Detail) {
+    if (
+      !t.quote ||
+      t.closed ||
+      d.warning ||
+      !d.quoteStatus ||
+      d.quoteStatus === 'unknown' ||
+      t.direct ||
+      t.proposal
+    )
+      return
+    return hash(
+      JSON.stringify([
+        t.id,
+        t.quote,
+        t.access,
+        reviewSnapshot(t, d),
+        recipientRevision(this, t, [t.provider]),
+        t.attachments?.map((x) => x.src),
+      ]),
+    )
+  }
+
   // One click names exactly the current model. A different account, changed
   // files, replaced attachments or another task require a fresh click.
   private quickReview(t: Task, d?: Detail) {
@@ -958,6 +1002,7 @@ export class Engine {
   previewReview(id?: string, key?: string) {
     const task = this.db.tasks.find((t) => t.id === id && id === this.db.current)
     if (!task || this.stops.has(task.id)) throw Error('请回到当前任务后再查看')
+    if (task.quote) throw Error('请先移除引用再查看独立审查资料')
     const direct: Direct = { kind: 'review', providers: [task.provider] }
     const detail = this.detail({ ...task, direct })
     const choice = this.quickReview(task, detail)
@@ -973,16 +1018,24 @@ export class Engine {
       retry,
       route,
       reviewKey,
+      quoteKey,
     }: {
       retry?: string
       route?: { provider: Provider; step: string }
       reviewKey?: string
+      quoteKey?: string
     } = {},
   ) {
     const target: LogTarget = { file: path.join(this.board(t), 'thread-log.md') }
     const d = this.detail(t, undefined, target)
     if (d.warning) throw Error(d.warning)
     if (!expected || expected !== hash(d.context)) throw Error('上下文已变化，请刷新后重新发送')
+    if (t.quote) {
+      if (retry || reviewKey !== undefined) throw Error('请先移除引用再发起独立审查或重试')
+      if (!t.draft.trim()) throw Error('请写下你的要求再发送引用')
+      if (!quoteKey || quoteKey !== this.quoteKey(t, d))
+        throw Error('意见、版本或接收者已变化，请核对后重新发送')
+    }
     const quick = reviewKey !== undefined ? this.quickReview(t, d) : undefined
     if (reviewKey !== undefined && (!quick || reviewKey !== quick.key))
       throw Error('改动、型号或账号已变化，请核对后重新发送审查')
@@ -1049,6 +1102,11 @@ export class Engine {
       }
       const original = this.detail(t, retry)
       if (original.warning) throw Error(original.warning)
+      if (
+        t.quote &&
+        (expected !== hash(original.context) || quoteKey !== this.quoteKey(t, original))
+      )
+        throw Error('意见、版本或接收者已变化，请核对后重新发送')
 
       wave = prepareTurn(
         this,
@@ -1500,7 +1558,21 @@ export class Engine {
             activity(t, '人工确认命令结果，仅允许当前版本的本地提交')
             break
           }
+          case 'quote': {
+            if (t.id !== db.current) throw Error('任务已切换，请重新选择意见')
+            if (!step) {
+              if (!t.quote || version !== t.quote.id || v) throw Error('引用已变化，请重新核对')
+              delete t.quote
+            } else {
+              const d = this.detail(t)
+              if (!version || version !== reviewSnapshot(t, d))
+                throw Error('文件已变化，请刷新后重新选择意见')
+              t.quote = selectQuote(t, d, step, v)
+            }
+            break
+          }
           case 'direct': {
+            if (t.quote) throw Error('请先移除引用再指定分工')
             if (!v) {
               if (t.direct?.held) restoreQuestion(t, this.detail(t))
               if (
@@ -1617,6 +1689,7 @@ export class Engine {
             t.access = v === 'read' || v === 'write' ? v : undefined
             break
           case 'single':
+            if (t.quote) throw Error('引用意见仅发送给当前模型')
             if (t.direct) throw Error('请先取消指定接收者')
             t.single = v === 'yes'
             break
@@ -1733,10 +1806,10 @@ export class Engine {
             )
               throw Error('讨论、型号或账号已变化，请核对后重新发送')
             if (desktop && t.id !== db.current) throw Error('任务已切换，请核对后重新发送')
-            if (expectedDirect !== directKey(t.direct))
+            if (!t.quote && expectedDirect !== directKey(t.direct))
               throw Error('接收模型已变化，请核对后重新发送')
             if ((desktop || v) && v !== t.draft) throw Error('草稿有变化，请重新发送')
-            return this.send(t, version)
+            return this.send(t, version, { quoteKey: expectedDirect })
           case 'discard':
             if (!t.proposal) throw Error('没有待处理建议')
             t.proposal = undefined

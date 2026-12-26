@@ -197,7 +197,7 @@ export class History {
 
   summaryView(t: Task): Task {
     const summary = this.summary(t)
-    if (t.draft.trim()) summary.hasDraft = true
+    if (t.draft.trim() || t.quote) summary.hasDraft = true
     // Keep the on-disk status for crash recovery if the file is restored.
     if (this.unreadable.has(t)) summary.status = '待核对'
     return { ...metadata(t), runs: [], summary }
@@ -207,6 +207,7 @@ export class History {
     return {
       ...this.summaryView(t),
       earlierWrites: undefined,
+      quote: undefined,
       draft: '',
       board: '',
       events: [],

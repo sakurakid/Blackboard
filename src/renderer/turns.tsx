@@ -1,5 +1,5 @@
 import { reviewRole, reviewStatus } from '../direct'
-import { sender } from '../partner'
+import { displaySender, sender } from '../partner'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { names, type AnswerSource, type Task, type Run } from '../shared'
 import { sameAnswer } from './same-answer'
+import { Opinion, QuoteButton } from './review-quote'
 import { Rich } from './outputs'
 import { Logo } from './pickers'
 export function PreviewImage({ src: key, name }: { src: string; name: string }) {
@@ -68,6 +69,7 @@ function Question({ run }: { run: Run }) {
   const long = text.length > 270 || text.split('\n').length > 6
   return (
     <div className="question">
+      {run.quote && <Opinion quote={run.quote} />}
       {source && (
         <div className="source-heading">
           <CornerDownRight /> 沿 {names[source.provider]} 的回答继续
@@ -102,13 +104,6 @@ function Time({ since }: { since: number }) {
       {seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒'}
     </small>
   ) : null
-}
-function displaySender(run: Run) {
-  return run.dispatch?.direct?.reviewerKey &&
-    run.provider === 'google' &&
-    run.modelId?.startsWith('gemini-')
-    ? run.model
-    : sender(run)
 }
 function Working({ runs }: { runs: Run[] }) {
   const active = runs.filter((x) => x.state === '执行中' && !x.preview)
@@ -285,6 +280,13 @@ function Answer({
     (answer.startsWith(prefix) && !/\n\s*\*\*[^*]+[：:]/.test(answer)
       ? answer.slice(prefix.length).trim()
       : answer)
+  const quotable =
+    run.state === '已完成' &&
+    !run.preview &&
+    !run.isolated &&
+    !!text &&
+    !!run.reviewedVersion &&
+    !!reviewRole(run)
   const error = run.error
   const continuation = run.dispatch?.direct?.kind === 'compare' && run.state === '已完成' && (
     <FollowAnswer run={run} />
@@ -297,7 +299,11 @@ function Answer({
     (grouped || !!run.files?.length) &&
     (text.length > 360 || text.split('\n').length > 8)
   return (
-    <section className="message" id={'run-' + run.id}>
+    <section
+      className="message"
+      id={'run-' + run.id}
+      data-review={quotable ? run.id : undefined}
+    >
       <div className="by row">
         <Logo p={run.provider} />
         <b className="ellipsis" title={run.model}>
@@ -315,6 +321,7 @@ function Answer({
         ) : null}
         <small title={run.time}>{run.time.split(' ').at(-1)?.slice(0, 5)}</small>
         <div className="row msg-tools">
+          {quotable && <QuoteButton id={run.id} />}
           {text && (
             <button
               title={copied ? '已复制' : '复制回复'}

@@ -1,0 +1,83 @@
+.quote-selected {
+  position: fixed;
+  z-index: 12;
+  gap: 5px;
+  height: 33px;
+  padding: 0 8px;
+  background: #29292f;
+  border: 1px solid #47474f;
+  border-radius: 9px;
+  box-shadow: 0 3px 12px #0005;
+  color: var(--text);
+  font-size: 13px;
+}
+.quote-selected:hover {
+  background: #373740;
+}
+.quote-selected kbd {
+  color: var(--soft);
+  font: inherit;
+  font-size: 12px;
+}
+.quote-selected svg.lucide,
+.opinion svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.opinion {
+  max-width: 100%;
+  background: #ffffff08;
+  border-inline-start: 2px solid var(--blue);
+  border-radius: 3px 9px 9px 3px;
+  margin-block: 0 7px;
+}
+.box .opinion {
+  margin: 8px 10px 0;
+}
+.opinion .row {
+  gap: 1px;
+}
+.opinion button {
+  min-height: 30px;
+  font-size: 12.5px;
+  padding: 3px 8px;
+  color: var(--soft);
+  gap: 7px;
+  white-space: nowrap;
+}
+.opinion .opinion-preview {
+  min-width: 0;
+  color: var(--blue);
+}
+.opinion-preview .opinion-label {
+  max-width: 42%;
+}
+.opinion-preview .ellipsis.grow {
+  text-align: left;
+  white-space: nowrap;
+  color: #c5c6d0;
+}
+.opinion .remove-opinion {
+  height: 30px;
+  width: 30px;
+}
+.opinion .opinion-text {
+  padding: 0 10px 8px;
+  max-height: min(118px, 16vh);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.opinion.open .lucide-chevron-down {
+  transform: rotate(180deg);
+}
+.question .opinion {
+  width: min(365px, 38vw);
+  max-width: 100%;
+  margin-bottom: 6px;
+}
+.question .opinion .opinion-preview {
+  font-size: 12px;
+}

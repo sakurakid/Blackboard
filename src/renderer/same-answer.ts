@@ -22,6 +22,17 @@ export function sameAnswer(prev: Run, next: Run) {
     const a = prev[key]
     const b = next[key]
     if (Object.is(a, b)) continue
+    if (
+      key === 'quote' &&
+      prev.quote &&
+      next.quote &&
+      prev.quote.id === next.quote.id &&
+      prev.quote.revision === next.quote.revision &&
+      prev.quote.label === next.quote.label &&
+      prev.quote.stale === next.quote.stale &&
+      prev.quote.text === next.quote.text
+    )
+      continue
     if (key === 'attachments' && Array.isArray(a) && !a.length && Array.isArray(b) && !b.length)
       continue
     return false

@@ -133,7 +133,10 @@ export type Dispatch = {
     finishedAt: number
   }
 }
+export const quoteLimit = 4000
+export type ReviewQuote = { id: string; label: string; text: string; revision: string; stale?: true }
 export type Run = {
+  quote?: ReviewQuote
   reviewGap?: string
   reviewedVersion?: string
   conflicts?: string[]
@@ -242,6 +245,7 @@ export type Task = {
   branch: string
   head: string
   draft: string
+  quote?: ReviewQuote
   attachments?: Attachment[]
   direct?: Direct
   single?: boolean
@@ -285,6 +289,7 @@ export type State = {
   profilesRoot: string
 }
 export type Detail = {
+  quoteStatus?: 'current' | 'stale' | 'unknown'
   answers?: AnswerSource[]
   selectedExcerpt?: boolean
   reviewBasis?: { count: number; clipped: boolean; partial: boolean; test?: TestResult['state'] }
@@ -312,6 +317,7 @@ export type Detail = {
 export type ReviewPreview = Pick<Detail, 'context' | 'reviewBasis'>
 export type Snapshot = State & {
   firstChoice?: Pick<Task, 'provider' | 'model' | 'modelId'> & { key: string }
+  quoteKey?: string
   reviewKey?: string
   detail?: Detail
   refreshing?: boolean

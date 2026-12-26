@@ -248,7 +248,7 @@ export function Picker({
       : partnerUsage.belowOne
         ? '<1%'
         : partnerUsage.value + '%'
-  const partnerBlocked = t?.closed || t?.access === 'write' || t?.proposal
+  const partnerBlocked = t?.quote || t?.closed || t?.access === 'write' || t?.proposal
   const previewExpired =
     preview && page === 'model' && (!canChoose || !currentTarget(db, preview))
   const rows =
@@ -493,7 +493,7 @@ export function Picker({
                   </small>
                 </button>
               ))}
-              {!reviewers && (
+              {!reviewers && !t.quote && (
                 <div className="collaboration-choice" role="group" aria-label="本轮协作">
                   {[false, true].map((single) => (
                     <button
@@ -602,7 +602,9 @@ export function Picker({
                           ? id +
                             ' · 反重力，' +
                             (partnerBlocked
-                              ? '请先恢复只读提问'
+                              ? t?.quote
+                                ? '请先移除引用再使用本轮专用型号'
+                                : '请先恢复只读提问'
                               : '只读提问一次，保留当前默认型号')
                           : id || '沿用 CLI 配置'
                       }
@@ -630,7 +632,9 @@ export function Picker({
                       {preview ? null : choice.model.partner ? (
                         <small className="partner-origin">
                           {partnerBlocked
-                            ? '须先恢复只读'
+                            ? t?.quote
+                              ? '须先移除引用'
+                              : '须先恢复只读'
                             : disabled
                               ? '共享额度用尽'
                               : q

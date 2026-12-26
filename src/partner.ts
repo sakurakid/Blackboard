@@ -28,6 +28,14 @@ export function partnerLabel(models: readonly Model[]) {
     : 'GPT'
 }
 
+export function displaySender(run: Run) {
+  return run.dispatch?.direct?.reviewerKey &&
+    run.provider === 'google' &&
+    run.modelId?.startsWith('gemini-')
+    ? run.model
+    : sender(run)
+}
+
 export function sender(r: Pick<Run, 'provider' | 'model' | 'dispatch'>) {
   return r.dispatch?.direct?.kind === 'partner' ? r.model + ' · 反重力' : names[r.provider]
 }

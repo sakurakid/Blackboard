@@ -141,13 +141,15 @@ function Materials({
       ? '预览已过期，请重新打开核对'
       : info.changed
         ? '来源已变化，请重新选择'
-        : db.detail?.warning
-          ? '资料暂时不可用'
-          : info.invalid
-            ? pairing && (!draft.trim() || !info.write)
-              ? '请先明确需要修改的内容'
-              : '请先核对接收者'
-            : ''
+        : db.detail?.quoteStatus === 'unknown'
+          ? '无法确认引用的意见，请移除后重选'
+          : db.detail?.warning
+            ? '资料暂时不可用'
+            : info.invalid
+              ? pairing && (!draft.trim() || !info.write)
+                ? '请先明确需要修改的内容'
+                : '请先核对接收者'
+              : ''
   return (
     <div className="usage-panel context-panel">
       <div className="row">
@@ -167,7 +169,7 @@ function Materials({
                 synthesis: '综合意见',
                 partner: '仅本轮',
               }[direct.kind]
-            : t.single
+            : t.single || t.quote
               ? '仅当前模型'
               : '自动协作'}
         </span>
@@ -216,7 +218,7 @@ function Materials({
         ) : (
           <>
             {info.place && <div className="context-place">{info.place}</div>}
-            {!direct && !t.single && (
+            {!direct && !t.single && !t.quote && (
               <div className="context-hint">如有分工，参与模型也会收到消息和资料。</div>
             )}
           </>
@@ -241,7 +243,7 @@ function Materials({
         )}
         {basis && (
           <div className="context-hint">
-            未附历史回复。
+            {t.quote ? '只附选中的意见。其他回复未附。' : '未附历史回复。'}
             {db.detail?.customLog
               ? '记录已编辑，请在草稿补充要求。'
               : basis.partial

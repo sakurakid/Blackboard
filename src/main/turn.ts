@@ -180,7 +180,8 @@ export function prepareTurn(
   const attachmentKey = attachments.length
     ? hash(JSON.stringify(attachments.map((a) => hash(loadImage(engine.root, a.src)))))
     : undefined
-  const single = !!t.single
+  const quote = t.quote
+  const single = !!(t.single || quote)
   const saved = new Map(previous.map((r) => [plan?.steps[r.dispatch!.index]?.id, r]))
   const leader = plan?.planner?.provider || t.provider
   const project = engine.db.projects.find((p) => p.id === t.pid)
@@ -256,6 +257,7 @@ export function prepareTurn(
     }
   }
   const root = create(leader, message, base)
+  if (quote) root.quote = { ...quote, stale: detail.quoteStatus === 'stale' || undefined }
   root.planning = !single
   root.solo = single
   if (retry) {
@@ -351,6 +353,7 @@ export function prepareTurn(
       JSON.stringify(t.attachments || []) === JSON.stringify(attachments))
   ) {
     delete t.direct
+    delete t.quote
     t.draft = ''
     t.attachments = []
   }
@@ -786,7 +789,8 @@ export function prepareTurn(
         if (direct && !direct.reviewerKey) t.direct = direct
         t.draft = direct?.defaultReview ? '' : message
         t.attachments = attachments.slice()
-        t.single = single
+        if (quote) t.quote = quote
+        else t.single = single
       }
       for (const p of used) choices.get(p)?.afterUse?.()
       used.clear()

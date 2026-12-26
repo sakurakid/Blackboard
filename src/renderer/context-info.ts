@@ -68,6 +68,7 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
   const invalid =
     (direct?.kind === 'pair' && (!draft.trim() || !write)) ||
     !!d?.warning ||
+    d?.quoteStatus === 'unknown' ||
     !d ||
     !rows.length ||
     !!changed ||
@@ -76,6 +77,7 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
   const route = JSON.stringify([
     t.id,
     directKey(direct),
+    db.quoteKey,
     t.single,
     t.branch,
     write,
@@ -96,6 +98,7 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
   const sources = [
     !!t.board && '黑板',
     d?.hasThread && '近期对话',
+    t.quote && t.quote.label + '意见',
     direct?.source &&
       matchesAnswer(direct.source, d) &&
       names[direct.source.provider] + ' 的回答' + (d?.selectedExcerpt ? '（有省略）' : ''),

@@ -26,8 +26,12 @@ if (name==='claude' && args.includes('acceptEdits')){
   if(!input.includes('独立审阅当前改动') || !input.includes('必须保留用户配置') || !input.includes('覆盖全部文件') || input.includes('新版已验证')) process.exit(15)
   const next=input.includes('再核对一下')
   fs.writeFileSync(__dirname+(next?'/second':'/first'),input,{flag:'wx'})
-  const response=next?'仍需补充备份和还原步骤。':'**升级会覆盖用户配置。** 升级说明.md 第 3 行要求覆盖全部文件。请先备份配置，升级后再还原。'
+  const response=next?'仍需补充备份和还原步骤。':'**升级会覆盖用户配置。** 升级说明.md 第 3 行要求覆盖全部文件。请先备份配置，升级后再还原。'+(fs.existsSync(__dirname+'/long-quote')?'\n\n'+('恢复后需要比对配置文件格式。'.repeat(60)+'\n\n'+'example'.repeat(318)):'')
   console.log(JSON.stringify({event:'result', result:{status:'SUCCESS',response}}))
+}else if(name==='codex' && args.includes('read-only') && input.includes('这样做有什么风险？')){
+ fs.writeFileSync(__dirname+'/quoted',input,{flag:'wx'})
+ console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'还要核对配置版本是否兼容。'}}))
+ console.log(JSON.stringify({type:'turn.completed'}))
 }else process.exit(17)
 `
 
@@ -38,6 +42,7 @@ async function run() {
   fs.mkdirSync(screens, { recursive: true })
   const dir = fs.mkdtempSync(path.join(base, 'check-ui-'))
   const bins = ['codex', 'claude', 'agy'].map((k) => writeCli(dir, k, script))
+  if (process.argv.includes('--long-quote')) fs.writeFileSync(path.join(dir, 'long-quote'), '1')
   const env = desktopEnv(dir)
   for (const key of ['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR']) env[key] = dir
   delete env.ANTHROPIC_BASE_URL
@@ -46,9 +51,11 @@ async function run() {
     ? 1.25
     : process.argv.includes('--150')
       ? 1.5
-      : process.argv.includes('--100')
-        ? 1
-        : 0
+      : process.argv.includes('--200')
+        ? 2
+        : process.argv.includes('--100')
+          ? 1
+          : 0
   const app = await _electron.launch({
     args: [
       ...(env.DESK_APP ? [] : ['.']),
@@ -355,6 +362,17 @@ async function run() {
     assert.equal(read('calls'), 'claude\nagy\nagy\n')
     assert(read('second').includes('再核对一下恢复步骤'))
     assert(!read('second').includes('升级会覆盖用户配置。'))
+    await require('./review-quote-win.cjs')({
+      p,
+      box,
+      choose,
+      invoke,
+      fit,
+      shot,
+      read,
+      current,
+      resize,
+    })
     await invoke('talk')
     await p.reload()
     await box.waitFor()

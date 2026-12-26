@@ -41,6 +41,8 @@ import { partnerProblem } from '../partner'
 import { turnScope } from '../turn-options'
 import { FollowBar, PairBar, PartnerBar, RecipientBar } from './recipients'
 import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
+import { quoteLimit } from '../shared'
+import { Opinion, Quoting, QuoteSelection, selectedOpinion } from './review-quote'
 import { Turns, PreviewImage, commitAnchor } from './turns'
 import { RunWindow } from './run-window'
 import { useImages } from './attachments'
@@ -307,7 +309,7 @@ function App() {
       if (outgoing) outgoing.readOnly = true
       setBusyAction(c.action)
       if (c.action === 'model') setUnsent('')
-      if (c.action === 'direct') {
+      if (c.action === 'direct' || c.action === 'quote') {
         // Let the user type immediately. A late reply must never steal focus back.
         setUnsent('')
         input.current?.focus({ preventScroll: true })
@@ -328,7 +330,7 @@ function App() {
         return
       }
       if (
-        c.action === 'direct' &&
+        (c.action === 'direct' || c.action === 'quote') &&
         (pending.current !== c || c.id !== currentId.current || snapshot.current !== c.id)
       ) {
         updates.request()
@@ -516,7 +518,11 @@ function App() {
     [draft, access],
   )
   const suspendedWrite = restricted && access === 'write'
-  const hasMessage = !!draft.trim() || !!t?.attachments?.length || direct?.kind === 'review'
+  const quote = t?.quote
+  const oneModel = !!(t?.single || quote)
+  const hasMessage = quote
+    ? !!draft.trim() && !!db?.quoteKey
+    : !!draft.trim() || !!t?.attachments?.length || direct?.kind === 'review'
   const r = t?.runs.at(-1),
     testing = t?.test?.state === '测试中',
     executing = !!t?.runs.some((x) => x.state === '执行中'),
@@ -601,10 +607,10 @@ function App() {
     discussion: discussing || !!db?.firstChoice,
     begin: !offline && db?.firstChoice ? beginDiscussion : undefined,
     assign:
-      !direct && options?.pairs.length
+      !direct && !quote && options?.pairs.length
         ? () => setRecipients('pair', options.pairs[0])
         : undefined,
-    compare: direct ? undefined : options?.compare,
+    compare: direct || quote ? undefined : options?.compare,
     choose: compare,
   })
   const proposed = edits(t?.proposal)
@@ -616,6 +622,29 @@ function App() {
     )
   )
   const snapshot = t && reviewSnapshot(t, d)
+  const hasReviews = React.useMemo(
+    () => t?.runs.some((r) => r.reviewedVersion && r.state === '已完成'),
+    [t?.runs],
+  )
+  const quoteReady = !!(
+    t &&
+    hasReviews &&
+    snapshot &&
+    !direct &&
+    !t.proposal &&
+    !busy &&
+    !running &&
+    !db?.saveIssue &&
+    !offline
+  )
+  const chooseQuote = (step: string, text: string) => {
+    if (!quoteReady || !t || t.id !== currentId.current || pending.current) return
+    if (quote) return setError('请先移除输入框中的引用')
+    if (text.trim().length > quoteLimit)
+      return setError('意见较长，请选取不超过 ' + quoteLimit + ' 字的段落')
+    window.getSelection()?.removeAllRanges()
+    void act({ action: 'quote', id: t.id, step, value: text, version: snapshot })
+  }
   const pairResult = r?.dispatch?.direct?.kind === 'pair' && !running && !t?.commit
   const pairReview =
     pairResult && r.dispatch?.index === 1 ? reviewStatus(r, snapshot) : undefined
@@ -857,6 +886,8 @@ function App() {
     // A key press can arrive in the same event as the selection, before React
     // commits the busy state. Do not queue a send against either set of recipients.
     if (
+      pending.current?.action === 'quote' ||
+      busyAction === 'quote' ||
       pending.current?.action === 'direct' ||
       busyAction === 'direct' ||
       pending.current?.action === 'model' ||
@@ -881,7 +912,11 @@ function App() {
       missingRecipient ||
       t?.proposal ||
       (review
-        ? !t || !db?.reviewKey || !!direct || !options?.reviewers.includes(t.provider)
+        ? !t ||
+          !db?.reviewKey ||
+          !!direct ||
+          !!quote ||
+          !options?.reviewers.includes(t.provider)
         : !hasMessage)
     )
       return
@@ -914,7 +949,7 @@ function App() {
         value: draft,
         version,
         firstKey: first?.key,
-        directKey: review ? db?.reviewKey : directKey(direct),
+        directKey: review ? db?.reviewKey : quote ? db?.quoteKey : directKey(direct),
       })
     ) {
       latest()
@@ -970,6 +1005,23 @@ function App() {
     )
       return
     const cmd = e.metaKey || e.ctrlKey
+    if (
+      quoteReady &&
+      !cmd &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.repeat &&
+      e.keyCode !== 229 &&
+      e.key.toLowerCase() === 'r' &&
+      !(e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable]')
+    ) {
+      const part = selectedOpinion()
+      if (part) {
+        e.preventDefault()
+        chooseQuote(part.id, part.text)
+        return
+      }
+    }
     if (e.key === 'F8' && !cmd && !e.shiftKey && !e.altKey) {
       if (
         e.repeat ||
@@ -1506,23 +1558,25 @@ function App() {
             ? '先写下一条，完成后可发送…'
             : t.proposal
               ? '写入或放弃建议后可发送…'
-              : direct?.kind === 'pair'
-                ? '写下要改什么，以及复核时要注意什么…'
-                : direct?.kind === 'review'
-                  ? reviewPrompt
-                  : direct?.kind === 'follow'
-                    ? '围绕选中的回答继续提问…'
-                    : direct?.kind === 'synthesis'
-                      ? '希望怎样比较上轮回答？'
-                      : direct?.kind === 'partner'
-                        ? '写下问题，只问本轮选中的型号…'
-                        : direct
-                          ? '写下问题，每家独立回答…'
-                          : discussing
-                            ? '说说你的想法，也可以粘贴截图…'
-                            : t.runs.length
-                              ? '继续提问，或说说要改什么…'
-                              : '输入需求，粘贴图片，或直接点名模型…'
+              : quote
+                ? '想让当前模型核对或处理什么？'
+                : direct?.kind === 'pair'
+                  ? '写下要改什么，以及复核时要注意什么…'
+                  : direct?.kind === 'review'
+                    ? reviewPrompt
+                    : direct?.kind === 'follow'
+                      ? '围绕选中的回答继续提问…'
+                      : direct?.kind === 'synthesis'
+                        ? '希望怎样比较上轮回答？'
+                        : direct?.kind === 'partner'
+                          ? '写下问题，只问本轮选中的型号…'
+                          : direct
+                            ? '写下问题，每家独立回答…'
+                            : discussing
+                              ? '说说你的想法，也可以粘贴截图…'
+                              : t.runs.length
+                                ? '继续提问，或说说要改什么…'
+                                : '输入需求，粘贴图片，或直接点名模型…'
       }
       onChange={(e) => updateDraft(e.target.value)}
       onKeyDown={(e) => {
@@ -1548,7 +1602,7 @@ function App() {
   const sendButton = (
     <button
       className={'send' + (running ? ' stopping' : '')}
-      title={running ? stopLabel : '发送'}
+      title={running ? stopLabel : quote && !draft.trim() ? '请写下你的要求再发送引用' : '发送'}
       aria-label={running ? stopLabel : '发送'}
       disabled={
         busy ||
@@ -1608,23 +1662,25 @@ function App() {
   const collaboration = (
     <button
       className="agency"
-      aria-pressed={!t?.single}
-      aria-label={t?.single ? '仅当前模型' : '自动协作'}
-      disabled={running || (!t && (busy || pictures.uploading || !!db.saveIssue))}
+      aria-pressed={!oneModel}
+      aria-label={oneModel ? '仅当前模型' : '自动协作'}
+      disabled={running || !!quote || (!t && (busy || pictures.uploading || !!db.saveIssue))}
       title={
-        t?.single
-          ? '仅使用当前模型，点击恢复自动协作'
-          : !t || discussing
-            ? '参与模型可收到本轮消息、图片与讨论资料。点击仅使用当前模型'
-            : '参与模型可收到本轮消息、图片与任务资料。修改时还可读写项目、运行测试。点击仅使用当前模型'
+        quote
+          ? '引用意见仅发送给当前模型'
+          : t?.single
+            ? '仅使用当前模型，点击恢复自动协作'
+            : !t || discussing
+              ? '参与模型可收到本轮消息、图片与讨论资料。点击仅使用当前模型'
+              : '参与模型可收到本轮消息、图片与任务资料。修改时还可读写项目、运行测试。点击仅使用当前模型'
       }
       onClick={async () => {
         const id = t?.id || (await beginDiscussion())
         if (id) await act({ action: 'single', id, value: t?.single ? 'no' : 'yes' })
       }}
     >
-      {t?.single ? <UserRound /> : <UsersRound />}
-      <span>{t?.single ? '仅当前模型' : '自动协作'}</span>
+      {oneModel ? <UserRound /> : <UsersRound />}
+      <span>{oneModel ? '仅当前模型' : '自动协作'}</span>
     </button>
   )
   const brand = (
@@ -2098,48 +2154,57 @@ function App() {
                     {starters}
                   </div>
                 )}
-                <Turns
-                  task={t}
-                  snapshot={snapshot}
-                  show={show}
-                  pin={running || t.closed ? undefined : pin}
-                  answers={
-                    !running &&
-                    !t.closed &&
-                    !t.proposal &&
-                    !d.warning &&
-                    t.access !== 'write' &&
-                    (!direct || direct.kind === 'follow' || direct.kind === 'compare')
-                      ? d.answers
-                      : undefined
-                  }
-                  busy={busy || !!db.saveIssue}
-                  choose={(source) =>
-                    direct?.source?.id === source.id
-                      ? action('direct', '')
-                      : setRecipients(
-                          'follow',
-                          [direct?.kind === 'follow' ? direct.providers[0] : source.provider],
-                          source,
-                        )
-                  }
-                  receipt={
-                    t.commit ? (
-                      <div className="row receipt">
-                        <button
-                          onClick={() => showRevision(true)}
-                          title={'本地提交 · ' + t.commit}
-                        >
-                          <CircleCheck className="green" />
-                          本地提交 · {t.commit.slice(0, 8)}
-                        </button>
-                        {!pageInFooter && openPage}
-                        {testButton}
-                      </div>
-                    ) : null
-                  }
-                />
+                {quoteReady && !quote && !pop && !modal && (
+                  <QuoteSelection key={t.id} choose={chooseQuote} />
+                )}
+                <Quoting.Provider
+                  value={quoteReady ? (quote ? 'held' : chooseQuote) : undefined}
+                >
+                  <Turns
+                    task={t}
+                    snapshot={snapshot}
+                    show={show}
+                    pin={running || t.closed ? undefined : pin}
+                    answers={
+                      !running &&
+                      !t.closed &&
+                      !t.proposal &&
+                      !d.warning &&
+                      t.access !== 'write' &&
+                      !quote &&
+                      (!direct || direct.kind === 'follow' || direct.kind === 'compare')
+                        ? d.answers
+                        : undefined
+                    }
+                    busy={busy || !!db.saveIssue}
+                    choose={(source) =>
+                      direct?.source?.id === source.id
+                        ? action('direct', '')
+                        : setRecipients(
+                            'follow',
+                            [direct?.kind === 'follow' ? direct.providers[0] : source.provider],
+                            source,
+                          )
+                    }
+                    receipt={
+                      t.commit ? (
+                        <div className="row receipt">
+                          <button
+                            onClick={() => showRevision(true)}
+                            title={'本地提交 · ' + t.commit}
+                          >
+                            <CircleCheck className="green" />
+                            本地提交 · {t.commit.slice(0, 8)}
+                          </button>
+                          {!pageInFooter && openPage}
+                          {testButton}
+                        </div>
+                      ) : null
+                    }
+                  />
+                </Quoting.Provider>
                 {!running &&
+                  !quote &&
                   (!pairReview || pairReview === 'current') &&
                   direct?.kind !== 'partner' &&
                   r?.dispatch?.direct?.kind !== 'partner' &&
@@ -2189,6 +2254,7 @@ function App() {
                   }
                 />
                 {!running &&
+                  !quote &&
                   !direct &&
                   !t.closed &&
                   !t.proposal &&
@@ -2333,6 +2399,14 @@ function App() {
                     />
                   )
                 )}
+                {quote && (
+                  <Opinion
+                    key={quote.id}
+                    quote={quote}
+                    status={d.quoteStatus}
+                    remove={() => void action('quote', '', quote.id)}
+                  />
+                )}
                 {pictures.dragging && <div className="dropzone">松开添加图片</div>}
                 {(!!t.attachments?.length || pictures.uploading) && (
                   <div className="attachments">
@@ -2456,7 +2530,17 @@ function App() {
                     options &&
                     !running &&
                     !direct &&
-                    (options.reviewers.includes(t.provider) ? (
+                    (quote ? (
+                      <button
+                        type="button"
+                        className="send-review"
+                        disabled
+                        title="移除引用后可独立审查"
+                      >
+                        <ScanEye aria-hidden="true" />
+                        发送审查
+                      </button>
+                    ) : options.reviewers.includes(t.provider) ? (
                       <button
                         type="button"
                         className="send-review"
@@ -2864,9 +2948,13 @@ function App() {
               db={db}
               act={act}
               draft={draft}
-              pending={['direct', 'model', 'single', 'access', 'account'].includes(busyAction)}
+              pending={['direct', 'quote', 'model', 'single', 'access', 'account'].includes(
+                busyAction,
+              )}
               kind={pop.kind === 'reviewer' ? 'model' : pop.kind}
-              canReview={!!(db.reviewKey && t && options?.reviewers.includes(t.provider))}
+              canReview={
+                !!(db.reviewKey && t && !quote && options?.reviewers.includes(t.provider))
+              }
               reviewers={pop.kind === 'reviewer' ? options?.reviewers : undefined}
               canChoose={!!t && !direct && !running && !busy}
               close={() => {

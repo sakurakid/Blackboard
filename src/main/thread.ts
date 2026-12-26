@@ -72,7 +72,12 @@ function excerpt(text: string, budget: number) {
 // The task log contains both voices. For a dedicated review, use only the
 // user's request from each turn that touched an in-scope file. Never reconstruct
 // a prompt from an edited log or copy the planner's step instructions.
-export function reviewRequests(t: Pick<Task, 'runs'>, files: Set<string>, edited: boolean) {
+export function reviewRequests(
+  t: Pick<Task, 'runs'>,
+  files: Set<string>,
+  edited: boolean,
+  quoting = false,
+) {
   const requests = new Map<string, string>()
   const covered = new Set<string>()
   if (!edited) {
@@ -84,7 +89,12 @@ export function reviewRequests(t: Pick<Task, 'runs'>, files: Set<string>, edited
         const key = pathKey(file)
         if (!files.has(key)) continue
         covered.add(key)
-        requests.set(turnRoot(run), message)
+        requests.set(
+          turnRoot(run),
+          run.quote
+            ? message + '\n（本条要求曾引用模型意见，未附原意见。指代不明时请标明，勿猜测。）'
+            : message,
+        )
       }
     }
   }
@@ -113,7 +123,9 @@ export function reviewRequests(t: Pick<Task, 'runs'>, files: Set<string>, edited
   const parts = first ? [original, ...tail] : []
   const clipped = parts.length !== entries.length || parts.some((msg, i) => msg !== entries[i])
   const text = [
-    '复核依据 · 未附以往的模型回复。黑板与引用资料可能含作者意见，不能据此认定测试或验收通过。',
+    quoting
+      ? '仅附本次选中的意见，其他历史回答已省略。'
+      : '复核依据 · 未附以往的模型回复。黑板与引用资料可能含作者意见，不能据此认定测试或验收通过。',
     notes,
     parts.length
       ? '与当前改动相关的用户要求' +
