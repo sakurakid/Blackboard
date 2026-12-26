@@ -8,11 +8,34 @@ import { batchedPatches } from './diff-batch'
 import { rasterType } from './images'
 import { edits, type Change, type Project, type Task, type Proposal } from '../shared'
 export const hash = (s: string | Buffer) => createHash('sha256').update(s).digest('hex')
-export function atomic(file: string, content: string) {
+export function atomic(file: string, content: string | Buffer) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   const tmp = file + '.' + randomUUID() + '.tmp'
-  fs.writeFileSync(tmp, content, { mode: 0o600, flush: true })
-  fs.renameSync(tmp, file)
+  // Only clean up after a successful exclusive open. Never delete a file
+  // belonging to another writer in the event of a name collision.
+  const fd = fs.openSync(tmp, 'wx', 0o600)
+  let open = true
+  try {
+    fs.writeFileSync(fd, content)
+    fs.fsyncSync(fd)
+    open = false
+    fs.closeSync(fd)
+    fs.renameSync(tmp, file)
+  } catch (error) {
+    if (open) {
+      try {
+        fs.closeSync(fd)
+      } catch {
+        // Preserve the original write error.
+      }
+    }
+    try {
+      fs.unlinkSync(tmp)
+    } catch {
+      // A locked temporary file must not hide the publication failure.
+    }
+    throw error
+  }
 }
 export function git(dir: string, ...args: string[]) {
   return executeGit(dir, {}, args)

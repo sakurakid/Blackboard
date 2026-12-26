@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer'
 import fs from 'node:fs'
 import path from 'node:path'
 import { providers, status, type Task, type Run, type State, type Snapshot } from '../shared'
@@ -45,14 +46,19 @@ function checkRuns(runs: unknown): asserts runs is Run[] {
 function read(file: string) {
   const stat = fs.lstatSync(file)
   if (!stat.isFile() || stat.nlink !== 1) throw Error('任务历史文件异常')
-  return fs.readFileSync(file, 'utf8')
+  return fs.readFileSync(file)
+}
+
+function parse(raw: Buffer) {
+  if (!isUtf8(raw)) throw Error('任务历史编码异常，已停止保存，请检查文件或恢复备份')
+  return JSON.parse(raw.toString('utf8'))
 }
 
 // A task revision is immutable. Publish all new files before replacing the
 // index. After interruption, the old index still points to complete revisions.
-function create(file: string, contents: string) {
+function create(file: string, contents: Buffer) {
   if (fs.lstatSync(file, { throwIfNoEntry: false })) {
-    if (read(file) !== contents) throw Error('任务历史同名文件内容不同，已停止保存')
+    if (!read(file).equals(contents)) throw Error('任务历史同名文件内容不同，已停止保存')
     return
   }
   atomic(file, contents)
@@ -78,7 +84,7 @@ export class History {
   load(): State | undefined {
     if (!fs.lstatSync(this.file, { throwIfNoEntry: false })) return undefined
     const raw = read(this.file)
-    const state = JSON.parse(raw)
+    const state = parse(raw)
     const { historyVersion, tasks } = state
     if (!Array.isArray(tasks) || (historyVersion !== undefined && historyVersion !== 1))
       throw Error('不支持的任务索引版本')
@@ -123,7 +129,7 @@ export class History {
         try {
           const raw = read(this.revision(t, ref.digest!))
           if (hash(raw) !== ref.digest) throw Error()
-          const value = JSON.parse(raw)
+          const value = parse(raw)
           checkRuns(value.runs)
           if (value.task !== t.id || value.runs.length !== ref.runs) throw Error()
           this.unreadable.delete(t)
@@ -197,15 +203,20 @@ export class History {
       const prior = this.index.get(t)
       let digest = prior?.digest
       if (!prior || this.dirty.has(t) || (this.loaded(t) && prior.runs !== t.runs.length)) {
-        const data = t.runs.length ? JSON.stringify({ task: t.id, runs: t.runs }) : ''
+        // Reuse exactly the bytes hashed for the immutable revision.
+        const data = t.runs.length
+          ? Buffer.from(JSON.stringify({ task: t.id, runs: t.runs }))
+          : undefined
         digest = data ? hash(data) : undefined
         if (digest !== prior?.digest) {
           if (prior?.digest) {
             const file = this.revision(t, prior.digest)
-            if (hash(read(file)) !== prior.digest) throw Error('任务历史已变化，已停止保存')
+            const previous = read(file)
+            if (!isUtf8(previous) || hash(previous) !== prior.digest)
+              throw Error('任务历史已变化，已停止保存')
             old.push(file)
           }
-          if (digest) create(this.revision(t, digest), data)
+          if (digest && data) create(this.revision(t, digest), data)
         }
       }
       const history = { ...this.summary(t), digest }

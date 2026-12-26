@@ -156,6 +156,111 @@ test('迁移途中遇同名文件保留旧索引、已有内容及先写好的�
   )
 })
 
+// A real replacement character and one substituted during decoding are
+// visually indistinguishable. Keep the prior bytes authoritative.
+function corruptReplacement(raw: Buffer) {
+  const marker = Buffer.from('�')
+  const offset = raw.indexOf(marker)
+  assert(offset >= 0)
+  return Buffer.concat([
+    raw.subarray(0, offset),
+    Buffer.from([0xff]),
+    raw.subarray(offset + marker.length),
+  ])
+}
+
+test('中文、表情和替换字符逐字保存，原件字节损坏时拒绝覆盖，修复后可补存', (ctx) => {
+  const { e, t, root, revision } = setup(ctx)
+  t.runs.push(entry({ context: '一行\r\n第二行✨', answer: '保留 � 与 🧑🏽‍💻' }))
+  e.save()
+  const file = revision(t.id)
+  const raw = fs.readFileSync(file)
+  const before = fs.readFileSync(e.file)
+  assert(raw.equals(Buffer.from(JSON.stringify({ task: t.id, runs: t.runs }))))
+  assert.equal(path.basename(file), 'runs-' + hash(raw) + '.json')
+  const broken = corruptReplacement(raw)
+  assert.equal(broken.toString('utf8'), raw.toString('utf8'))
+  fs.writeFileSync(file, broken)
+  t.runs.push(entry({ answer: '第二轮回复 🧭' }))
+  assert.throws(() => e.save(), /历史已变化.*停止保存/)
+  assert(fs.readFileSync(file).equals(broken))
+  assert(fs.readFileSync(e.file).equals(before))
+  assert.equal(t.runs[1].answer, '第二轮回复 🧭')
+  fs.writeFileSync(file, raw)
+  e.save()
+  assert.deepEqual(new Engine(root).db.tasks[0].runs, t.runs)
+})
+
+test('非法 UTF-8 索引不静默修复、不迁移，保留原始字节', (ctx) => {
+  const { e, t, root, legacy } = setup(ctx)
+  t.draft = '草稿�'
+  const broken = corruptReplacement(Buffer.from(legacy()))
+  fs.writeFileSync(e.file, broken)
+  const listing = fs.readdirSync(root)
+  assert.throws(() => new Engine(root), /编码.*停止保存/)
+  assert(fs.readFileSync(e.file).equals(broken))
+  assert.deepEqual(fs.readdirSync(root), listing)
+})
+
+test('即使摘要对应坏字节也不接受非法 UTF-8 分片，其他任务仍可操作', (ctx) => {
+  const { e, t, root, revision, index } = setup(ctx)
+  t.runs.push(entry({ answer: '文本�' }))
+  const other = e.newTask(t.pid, '独立草稿', '', '')
+  e.save()
+  const file = revision(t.id)
+  const broken = corruptReplacement(fs.readFileSync(file))
+  const state = index()
+  const digest = hash(broken)
+  const name = path.join(path.dirname(file), 'runs-' + digest + '.json')
+  fs.writeFileSync(name, broken)
+  state.tasks.find((item: Task) => item.id === t.id).history.digest = digest
+  fs.writeFileSync(e.file, JSON.stringify(state))
+  const opened = new Engine(root)
+  const target = opened.db.tasks[1]
+  assert(lazy(target))
+  assert.throws(() => target.runs, /无法读取/)
+  opened.handle({ action: 'draft', id: other.id, value: '可继续写作' })
+  assert(fs.readFileSync(name).equals(broken))
+  assert.equal(revision(t.id), name)
+})
+
+test('按字节比较已有同名文件，迁移时不能把非法编码当成原文中的替换字符', (ctx) => {
+  const { e, t, root, legacy } = setup(ctx)
+  t.runs.push(entry({ answer: '原文包含 �' }))
+  const original = legacy()
+  const raw = Buffer.from(JSON.stringify({ task: t.id, runs: t.runs }))
+  const collision = path.join(root, 'tasks', t.id, 'runs-' + hash(raw) + '.json')
+  fs.mkdirSync(path.dirname(collision), { recursive: true })
+  const broken = corruptReplacement(raw)
+  fs.writeFileSync(collision, broken)
+  assert.throws(() => new Engine(root), /同名/)
+  assert(fs.readFileSync(collision).equals(broken))
+  assert.equal(fs.readFileSync(e.file, 'utf8'), original)
+  fs.writeFileSync(collision, raw)
+  assert.deepEqual(new Engine(root).db.tasks[0].runs, t.runs)
+})
+
+test('索引不从硬链接读取，换版前发现旧历史有多个链接也不覆盖', (ctx) => {
+  const { e, t, root, revision } = setup(ctx)
+  t.runs.push(entry())
+  e.save()
+  const file = revision(t.id)
+  const original = fs.readFileSync(file)
+  const link = path.join(root, '共享文件')
+  fs.linkSync(e.file, link)
+  assert.throws(() => new Engine(root), /历史文件异常/)
+  fs.unlinkSync(link)
+  fs.linkSync(file, link)
+  t.runs.push(entry({ answer: '新增对话' }))
+  assert.throws(() => e.save(), /历史文件异常/)
+  assert.equal(revision(t.id), file)
+  assert.equal(fs.statSync(file).nlink, 2)
+  assert(fs.readFileSync(link).equals(original))
+  fs.unlinkSync(link)
+  e.save()
+  assert.deepEqual(new Engine(root).db.tasks[0].runs, t.runs)
+})
+
 test('损坏历史不能被空数组覆盖，非选中任务仍能正常显示和保存', (ctx) => {
   const { e, t, root, revision } = setup(ctx)
   t.runs.push(entry())
@@ -249,6 +354,10 @@ test('历史已写入但索引发布失败时，旧索引与分片仍配对，�
   try {
     assert.throws(() => e.save())
     assert.equal(fs.readFileSync(file, 'utf8'), original)
+    assert.deepEqual(
+      fs.readdirSync(path.dirname(e.file)).filter((name) => name.endsWith('.tmp')),
+      [],
+    )
   } finally {
     fs.rmdirSync(e.file)
     fs.renameSync(prior, e.file)
