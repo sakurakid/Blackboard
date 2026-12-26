@@ -3,6 +3,7 @@ import { undo } from './checkpoints'
 import { directKey, reviewRevision } from '../direct'
 import { checkDirect, startTurn } from './turn'
 import { canWrite } from '../intent'
+import { thread, threadView } from './thread'
 import { History } from './history'
 import { pinAnswer, repairDraft, ruleFiles } from './task-context'
 import { attach, storeImages } from './images'
@@ -25,7 +26,6 @@ import {
   defaultModel,
   aliases,
   type Model,
-  names,
   type Project,
   type Task,
   type State,
@@ -77,15 +77,6 @@ const schema = z.object({
   version: z.string().optional(),
 })
 const activity = (t: Task, text: string) => t.events.unshift(date() + '  ' + text)
-function thread(t: Task, legacy = false) {
-  return t.runs
-    .filter((r) => r.state === '已完成')
-    .map(
-      (r) =>
-        `## ${names[r.provider]} · ${legacy ? r.model + ' · ' + r.account + ' · ' : ''}${r.time}\n\n${r.dispatch?.index === 0 ? r.dispatch.message : r.prompt}\n\n${r.isolated ? '此步的改动未合入任务工作树。\n' : ''}${r.answer}`,
-    )
-    .join('\n\n')
-}
 const pendingSuffix = '（建议待确认）'
 type Notify = (progress?: Pick<PreviewFrame, 'task' | 'root'> | PreviewFrame) => void
 
@@ -392,13 +383,7 @@ export class Engine {
       if (!p.discussion && !t.closed) d.rules = ruleFiles(t.dir)
       const notes = fs.readFileSync(path.join(this.board(t), 'issue.md'), 'utf8')
       const stored = fs.readFileSync(path.join(this.board(t), 'thread-log.md'), 'utf8')
-      if (excluding && stored !== thread(t, true) && stored !== thread(t))
-        throw Error('历史内容已变化，请重新发送')
-      const log = excluding
-        ? thread({ ...t, runs: t.runs.filter((r) => r.dispatch?.id !== excluding) })
-        : stored === thread(t, true)
-          ? thread(t)
-          : stored
+      const { log, tail } = threadView(t, stored, d.log, excluding)
       d.log = log
       if (notes !== t.board) {
         t.board = notes
@@ -464,7 +449,6 @@ export class Engine {
               : '')
           : ''
 
-      const tail = log.length > 16000 ? '（仅最近 16000 字）\n' + log.slice(-16000) : log
       d.context = redact(
         [
           '任务目标\n' + t.title,

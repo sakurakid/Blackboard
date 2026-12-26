@@ -22,7 +22,9 @@ if (text.includes('对照长答') || text.includes('继续讨论')) {
   const point = name === 'codex' ? '用数据库约束保证同一时段只写入一次。'
     : name === 'agy' ? '把写入放在事务里，并发失败后提示重试。'
     : '先保留时段，超过五分钟再释放。'
-  const answer = Array.from({length:56}, (_,i)=>point+'示例 '+(i+1)+'。').join('\n\n')
+  if(text.includes('综合刚才的三份结论')) fs.writeFileSync(path.join(__dirname,'followup.call'),text,{flag:'wx'})
+  const extra = text.includes('综合刚才的三份结论') ? '' : '\n\n开头-'+name+'\n\n'+point.repeat(460)+'\n\n结论-'+name
+  const answer = Array.from({length:56}, (_,i)=>point+'示例 '+(i+1)+'。').join('\n\n') + extra
   const done = () => {
     if(name==='codex') {
       console.log(JSON.stringify({type:'item.completed', item:{type:'agent_message',text:answer}}))
@@ -192,9 +194,38 @@ async function exercise(count) {
       await shot('long-compare')
       await jumps.getByText('原问题').click()
       assert.match(await p.locator('.question:focus').textContent(), /对照长答/)
-      await box.fill('继续讨论')
+      const { detail } = await state()
+      assert(detail.log.length > 20000)
+      await p.getByTitle('查看下轮上下文').click()
+      const preview = p.locator('.float .context-text')
+      await preview.waitFor()
+      assert.equal(await preview.textContent(), detail.context)
+      const recent = detail.context.split('thread-log.md\n').at(-1)
+      const sources = ['codex', 'agy', 'claude']
+      console.log(
+        'Follow-up includes original question and both ends of each answer',
+        JSON.stringify({
+          length: recent.length,
+          question: recent.includes('对照长答，三种预约方案'),
+          providers: sources.filter(
+            (x) => recent.includes('开头-' + x) && recent.includes('结论-' + x),
+          ),
+        }),
+      )
+      assert(recent.length <= 16000)
+      assert.equal(recent.split('对照长答，三种预约方案').length, 2)
+      for (const source of sources) {
+        assert(recent.includes('开头-' + source))
+        assert(recent.includes('结论-' + source))
+      }
+      assert.match(recent, /省略/)
+      assert.doesNotMatch(recent, /独立回答用户原始请求/)
+      await p.keyboard.press('Escape')
+      await preview.waitFor({ state: 'hidden' })
+      await box.fill('继续讨论，请综合刚才的三份结论。')
       await box.press('Enter')
       await p.locator('article').nth(2).locator('.message .prose p').first().waitFor()
+      assert(fs.readFileSync(path.join(root, 'followup.call'), 'utf8').includes(detail.context))
       assert.equal(await jumps.count(), 1)
       await p.waitForFunction(
         () =>

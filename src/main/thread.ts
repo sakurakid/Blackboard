@@ -1,0 +1,86 @@
+import { names, type Run, type Task } from '../shared'
+
+export function thread(t: Pick<Task, 'runs'>, legacy = false) {
+  return t.runs
+    .filter((r) => r.state === '已完成')
+    .map(
+      (r) =>
+        `## ${names[r.provider]} · ${legacy ? r.model + ' · ' + r.account + ' · ' : ''}${r.time}\n\n${r.dispatch?.index === 0 ? r.dispatch.message : r.prompt}\n\n${r.isolated ? '此步的改动未合入任务工作树。\n' : ''}${r.answer}`,
+    )
+    .join('\n\n')
+}
+
+const limit = 16000
+const gap = '\n…（中间内容已省略）…\n'
+const previousGap = '（已省略较早的对话）\n'
+let segmenter: Intl.Segmenter | undefined
+function segments(text: string) {
+  segmenter ??= new Intl.Segmenter('zh', { granularity: 'grapheme' })
+  return segmenter.segment(text)
+}
+
+function excerpt(text: string, budget: number) {
+  if (text.length <= budget) return text
+  const room = budget - gap.length
+  if (room <= 0) return ''
+  const head = Math.floor(room / 2)
+  const end = text.length - (room - head)
+  const chunks = segments(text)
+  const prefix = chunks.containing(head)!
+  const suffix = chunks.containing(end - 1)!
+  return text.slice(0, prefix.index) + gap + text.slice(suffix.index + suffix.segment.length)
+}
+
+function comparison(runs: Run[], log: string) {
+  const dispatch = runs.at(-1)?.dispatch
+  const target = dispatch?.direct
+  if (!dispatch || target?.kind !== 'compare' || ![2, 3].includes(target.providers?.length))
+    return
+  let start = runs.length - 1
+  while (start > 0 && runs[start - 1].dispatch?.id === dispatch.id) start--
+  const group = runs.slice(start)
+  if (!group.some((r) => r.state === '已完成') || group.some((r) => r.state === '执行中'))
+    return
+
+  // A retry can append the first provider last. Keep the requested order and
+  // never pass the old independent-answer instructions as a user's question.
+  const parts = [
+    { heading: '## 上轮问题（分别回答）\n', body: dispatch.message },
+    ...target.providers.map((provider) => {
+      const r = group.find((x) => x.provider === provider)
+      const body = r?.state === '已完成' ? r.answer : ''
+      return {
+        heading: '## ' + names[provider] + ' · ' + (r?.state ?? '未执行') + (body ? '\n' : ''),
+        body,
+      }
+    }),
+  ]
+  let space = limit - parts.map((x) => x.heading).join('\n\n').length
+  // Give short replies their exact cost first, then share remaining space.
+  const byLength = parts.slice().sort((a, b) => a.body.length - b.body.length)
+  byLength.forEach((part, i) => {
+    part.body = excerpt(part.body, Math.floor(space / (parts.length - i)))
+    space -= part.body.length
+  })
+  const latest = parts.map((x) => x.heading + x.body).join('\n\n')
+  if (start === 0 || space === 0) return latest
+  // The original prefix includes its separator before the comparison.
+  const prior = log.slice(0, log.length - thread({ runs: group }).length)
+  if (prior.length <= space) return prior + latest
+  if (space <= previousGap.length + 2) return latest
+  const skip = prior.length - space + previousGap.length
+  const last = segments(prior).containing(skip - 1)!
+  return previousGap + prior.slice(last.index + last.segment.length) + latest
+}
+
+export function threadView(t: Task, stored: string, generated: string, excluding?: string) {
+  const automatic = stored === generated || stored === thread(t, true)
+  if (excluding && !automatic) throw Error('历史内容已变化，请重新发送')
+  const runs = excluding ? t.runs.filter((r) => r.dispatch?.id !== excluding) : t.runs
+  const log = excluding ? thread({ runs }) : automatic ? generated : stored
+  const recent = automatic ? comparison(runs, log) : undefined
+  return {
+    log,
+    tail: recent ?? (log.length > limit ? '（仅最近 16000 字）\n' + log.slice(-limit) : log),
+  }
+}

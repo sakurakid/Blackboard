@@ -1257,6 +1257,56 @@ test('分别回答只启动指定的两家，禁写且不派规划者，失败�
   assert.equal(final.at(-1)?.answer, '二次成功')
 })
 
+test('首家失败不丢原问题，重试综合步骤只读到上轮完整的比较资料', async (ctx) => {
+  const { t, e, act, send, done, stdin, calls } = scenario(ctx, {
+    codex: [
+      { answer: '', fail: true, partial: '未完成的早期猜测' },
+      { answer: '采用甲方案，末尾的要求不能省略。' },
+      plan(step('assess', 'google'), step('combine', 'claude', 'assess')),
+    ],
+    claude: [
+      { answer: '采用乙方案，成本更低。' },
+      { answer: '', fail: true },
+      { answer: '综合完成' },
+    ],
+    google: [{ answer: '复核约束完成' }],
+  })
+  const question = '两种恢复方案在断电后有什么区别？'
+  const retry = () => act('retry', t.runs.at(-1)!.dispatch!.id, hash(e.detail(t).context))
+  e.handle({ action: 'direct', value: 'compare', id: t.id, recipients: ['codex', 'claude'] })
+  send(question)
+  await done()
+  const partial = e.detail(t).context
+  assert(partial.includes(question))
+  assert.match(partial, /Codex · 失败/)
+  assert.match(partial, /Claude · 已完成\n采用乙方案/)
+  assert.doesNotMatch(partial, /未完成的早期猜测|独立回答用户原始请求/)
+  retry()
+  await done()
+  const view = e.detail(t)
+  assert(view.context.includes('采用甲方案') && view.context.includes('采用乙方案'))
+  assert(view.context.indexOf('采用甲方案') < view.context.indexOf('采用乙方案'))
+  assert.equal(view.context.split(question).length, 2)
+  assert.doesNotMatch(view.context, /Codex · 失败|独立回答用户原始请求/)
+  send('只读，请复核约束并综合两份回答。')
+  await done()
+  assert(stdin('codex-2').includes(view.context))
+  assert.equal(t.runs.at(-1)?.state, '失败')
+  const file = path.join(e.board(t), 'thread-log.md')
+  const saved = fs.readFileSync(file, 'utf8')
+  fs.writeFileSync(file, '用户自己记下的结论')
+  assert.throws(retry, /历史内容已变化/)
+  fs.writeFileSync(file, saved)
+  retry()
+  await done()
+  assert.equal(t.runs.at(-1)?.answer, '综合完成')
+  for (const name of ['claude-1', 'claude-2']) {
+    assert(stdin(name).includes(view.context))
+    assert.equal(stdin(name).split('复核约束完成').length, 2)
+  }
+  assert.equal(calls().length, 7)
+})
+
 test('三家只读直发先核对全部接收者，再最多同时两路，回答中的调度示例保持原文', async (ctx) => {
   const example = plan(step('sample', 'claude')).answer
   const { t, e, act, send, done, calls, called, disk, release } = scenario(ctx, {
