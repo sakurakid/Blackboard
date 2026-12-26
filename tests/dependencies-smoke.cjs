@@ -29,7 +29,8 @@ const { execFileSync } = require('node:child_process')
       { stdio: 'pipe' },
     )
   git('init', '-b', 'main')
-  const version = JSON.parse(fs.readFileSync('node_modules/diff/package.json')).version
+  const diff = path.resolve(__dirname, '../node_modules/diff')
+  const version = JSON.parse(fs.readFileSync(path.join(diff, 'package.json'))).version
   const pkg = {
     name: 'compare-text',
     version: '1.0.0',
@@ -48,10 +49,7 @@ const { execFileSync } = require('node:child_process')
   )
   git('add', '.')
   git('commit', '-m', 'initial')
-  require('../scripts/copy-tree.cjs').copyTree(
-    'node_modules/diff',
-    path.join(repo, 'node_modules/diff'),
-  )
+  require('../scripts/copy-tree.cjs').copyTree(diff, path.join(repo, 'node_modules/diff'))
   fs.writeFileSync(path.join(repo, '.env.local'), 'EXAMPLE=fake')
   let stateFile
   const app = await _electron.launch({
