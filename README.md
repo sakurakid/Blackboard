@@ -2,7 +2,7 @@
 
 Blackboard 是一款本地桌面开发工作台。你可以在同一段对话中让 Codex、Claude Code 和 Google Antigravity 分工，查看各自改了什么，核对项目测试结果，再决定是否提交到本地 Git 分支。
 
-[开发指南](docs/developing.md) · [架构说明](docs/architecture-design.md) · [验收标准](docs/task-lifecycle-spec.md) · [早期交互原型](docs/ui-prototype.html)
+[开发计划与竞品对照](docs/roadmap.md) · [开发指南](docs/developing.md) · [架构说明](docs/architecture-design.md) · [验收标准](docs/task-lifecycle-spec.md) · [早期交互原型](docs/ui-prototype.html)
 
 ## 快速开始
 
