@@ -6,7 +6,6 @@ import {
   CornerDownRight,
   ChevronDown,
   Check,
-  Copy,
   Layers,
   ExternalLink,
   X,
@@ -17,7 +16,7 @@ import {
 import { names, type AnswerSource, type Task, type Run } from '../shared'
 import { sameAnswer } from './same-answer'
 import { Opinion, QuoteButton } from './review-quote'
-import { Rich } from './outputs'
+import { CopyText, Rich } from './outputs'
 import { Logo } from './pickers'
 export function PreviewImage({ src: key, name }: { src: string; name: string }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -271,7 +270,6 @@ function Answer({
   show: (id: string) => void
   grouped?: boolean
 }) {
-  const [copied, copy] = useState(false)
   const [expanded, expand] = useState(false)
   const answer = run.native ? run.answer : summary(run.answer)
   const prefix = '**' + sender(run) + '：**'
@@ -291,7 +289,6 @@ function Answer({
   const continuation = run.dispatch?.direct?.kind === 'compare' && run.state === '已完成' && (
     <FollowAnswer run={run} />
   )
-  const atEnd = !!continuation && needsNavigation(run)
   const applied = !run.native && /（已写入 ([^\n]+)）$/.exec(run.answer)
   const long =
     !run.preview &&
@@ -320,29 +317,6 @@ function Answer({
           </span>
         ) : null}
         <small title={run.time}>{run.time.split(' ').at(-1)?.slice(0, 5)}</small>
-        <div className="row msg-tools">
-          {quotable && <QuoteButton id={run.id} />}
-          {text && (
-            <button
-              title={copied ? '已复制' : '复制回复'}
-              onClick={async () => {
-                await navigator.clipboard.writeText(text)
-                copy(true)
-                setTimeout(() => copy(false), 1600)
-              }}
-            >
-              {copied ? <Check /> : <Copy />}
-            </button>
-          )}
-          {text && !run.isolated && run.state === '已完成' && <PinAnswer id={run.id} />}
-          <button title="在子窗口查看" onClick={() => window.desk.openRun(run.id)}>
-            <ExternalLink />
-          </button>
-          <button title="发送时的上下文" onClick={() => show(run.id)}>
-            <Layers />
-          </button>
-        </div>
-        {!atEnd && continuation}
       </div>
       <div className={'answer' + (run.preview ? ' streaming' : '')}>
         {text && (
@@ -375,7 +349,20 @@ function Answer({
           <small>已放弃，未写入</small>
         )}
       </div>
-      {atEnd && continuation}
+      <div className="row msg-tools">
+        {text && <CopyText title="复制回复" text={text} />}
+        {quotable && <QuoteButton id={run.id} />}
+        {continuation}
+        <div className="row reply-extra">
+          {text && !run.isolated && run.state === '已完成' && <PinAnswer id={run.id} />}
+          <button title="在子窗口查看" onClick={() => window.desk.openRun(run.id)}>
+            <ExternalLink />
+          </button>
+          <button title="发送时的上下文" onClick={() => show(run.id)}>
+            <Layers />
+          </button>
+        </div>
+      </div>
     </section>
   )
 }

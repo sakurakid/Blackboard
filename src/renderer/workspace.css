@@ -796,8 +796,7 @@ main header .branch-link {
   color: var(--gold);
 }
 @container (max-width: 662px) {
-  .tools .foot .agency span,
-  .tools .jump-latest span {
+  .tools .foot .agency span {
     display: none;
   }
   .tools .foot {
@@ -822,9 +821,6 @@ main header .branch-link {
 }
 @container (max-width: 770px) {
   .tools:has(.send-review, .review-wait) .context-size span {
-    display: none;
-  }
-  .tools:has(.send-review, .review-wait) .jump-latest span {
     display: none;
   }
 }
@@ -1085,26 +1081,72 @@ main header .branch-link {
 .send-note:not(:empty) + button {
   margin-left: auto;
 }
-.tools .jump-latest {
-  color: var(--blue);
-  border-radius: 8px;
-  white-space: nowrap;
-  flex-shrink: 0;
+/* The same target docks outside the reading column when the margin fits
+   it. Narrow windows keep it by the title, away from the editor. */
+main header button.jump-latest {
+  position: relative;
+  flex: none;
+  padding: 5px 10px;
+  height: 29px;
+  font-size: 12px;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--soft);
 }
-.tools .jump-latest.new-result {
+main header button.jump-latest.new-result {
+  color: var(--blue);
   background: var(--blue-tint);
 }
-.tools .jump-latest:hover:not(:disabled) {
+main header .jump-latest:hover:not(:disabled) {
   background: #283852;
+  color: var(--blue);
 }
-@container (max-width: 620px) {
-  .tools .jump-latest.new-result::after {
-    content: '';
-    width: 6px;
-    height: 6px;
-    background: var(--blue);
-    border-radius: 50%;
+.jump-latest svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+@container (max-width: 570px) or (min-width: 890px) {
+  main header button.jump-latest {
+    width: 30px;
+    padding: 5px;
   }
+  .jump-latest span {
+    display: none;
+  }
+  .jump-latest.new-result::after {
+    content: '';
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--blue);
+  }
+}
+@supports (bottom: anchor(--compose top)) {
+  .compose {
+    anchor-name: --compose;
+  }
+  @container (min-width: 890px) {
+    main header button.jump-latest {
+      position: absolute;
+      right: calc(anchor(--compose right) - 47px);
+      bottom: calc(anchor(--compose top) + 14px);
+      width: 34px;
+      height: 34px;
+      border: 1px solid var(--stroke);
+      z-index: 1;
+    }
+  }
+}
+main:has(.jump-latest) .compose::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: -10px 0 auto;
+  height: 10px;
+  background: linear-gradient(transparent, var(--canvas));
 }
 
 .thread-find {

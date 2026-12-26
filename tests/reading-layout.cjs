@@ -37,7 +37,31 @@ async function verifyLayout(app, page, state, shot) {
     assert(Math.abs(top - 6) < 3, 'Reading position changed ' + JSON.stringify(delta))
     const current = await state()
     assert(current.tasks.find((row) => row.id === current.current).unread)
-    assert.equal(await page.locator('.jump-latest').count(), 1)
+    const target = await page.locator('.jump-latest').evaluate((button) => {
+      const rect = (s) => document.querySelector(s).getBoundingClientRect()
+      const r = button.getBoundingClientRect()
+      const main = rect('main')
+      const stream = rect('.stream')
+      const reading = rect('.reading')
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return {
+        width: main.width,
+        height: r.height,
+        hit: button.contains(hit),
+        inside: r.left >= main.left && r.right <= main.right - 8 && r.bottom <= stream.bottom,
+        above: r.bottom <= stream.top,
+        beside:
+          r.left >= reading.right + 5 && r.top > stream.top && r.bottom >= stream.bottom - 30,
+        title: rect('.tab-title').width,
+        action: button.getAttribute('aria-label'),
+      }
+    })
+    assert(
+      target.hit && target.inside && target.height >= 28 && target.title >= 50,
+      JSON.stringify(target),
+    )
+    assert(target.width >= 890 ? target.beside : target.above, JSON.stringify(target))
+    assert.equal(target.action, '有新结果 · 回到底部')
   }
   await resize(1420, 880)
   await item.evaluate((el) => {
@@ -64,6 +88,10 @@ async function verifyLayout(app, page, state, shot) {
   await page.getByTitle('黑板与进展').click()
   await page.locator('.side').waitFor()
   await check()
+  // A wide right pane must not move the jump target into the inspector.
+  await resize(1660, 820)
+  await check()
+  await shot('reading-board')
   await resize(892, 620)
   assert.equal(await page.locator('aside, .side').count(), 1)
   await page.getByTitle('收起右栏').click()

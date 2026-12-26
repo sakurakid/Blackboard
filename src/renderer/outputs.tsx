@@ -11,21 +11,40 @@ import './outputs.css'
 const markdown = optionalModule(() => import('./markdown'))
 const formulas = optionalModule(() => import('./math'))
 
+export function CopyText({ title, text }: { title: string; text: string | (() => string) }) {
+  const [status, set] = useState<'已复制' | '复制失败' | ''>('')
+  React.useEffect(() => {
+    if (!status) return
+    const timer = window.setTimeout(() => set(''), status === '已复制' ? 1600 : 4000)
+    return () => window.clearTimeout(timer)
+  }, [status])
+  const label = status === '复制失败' ? '复制失败，请选中文字后手动复制' : status || title
+  return (
+    <button
+      type="button"
+      className={status === '复制失败' ? 'copy-failed' : undefined}
+      title={label}
+      aria-label={label}
+      aria-live="polite"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(typeof text === 'string' ? text : text())
+          set('已复制')
+        } catch {
+          set('复制失败')
+        }
+      }}
+    >
+      {status === '已复制' ? <Check /> : <Copy />}
+    </button>
+  )
+}
+
 function Snippet({ children }: { children: React.ReactNode }) {
   const ref = React.useRef<HTMLPreElement>(null)
-  const [copied, set] = React.useState(false)
   return (
     <div className="code-block">
-      <button
-        title={copied ? '已复制' : '复制代码'}
-        onClick={async () => {
-          await navigator.clipboard.writeText(ref.current?.textContent || '')
-          set(true)
-          setTimeout(() => set(false), 1600)
-        }}
-      >
-        {copied ? <Check /> : <Copy />}
-      </button>
+      <CopyText title="复制代码" text={() => ref.current?.textContent || ''} />
       <pre ref={ref}>{children}</pre>
     </div>
   )

@@ -1972,6 +1972,21 @@ function App() {
                 </span>
               )}
             </div>
+            {t && paused && (
+              <button
+                aria-label={t.unread ? '有新结果 · 回到底部' : '回到底部'}
+                className={'jump-latest' + (t.unread ? ' new-result' : '')}
+                title={t.unread ? '有新结果 · 回到底部' : '回到底部'}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={(event) => {
+                  latest()
+                  if (!event.detail) input.current?.focus({ preventScroll: true })
+                }}
+              >
+                <ArrowDown />
+                <span>{t.unread ? '有新结果' : '回到底部'}</span>
+              </button>
+            )}
             <button
               title={t && !discussing ? '在当前项目新建对话' : '新建讨论'}
               onClick={() => newChat()}
@@ -2503,17 +2518,6 @@ function App() {
                     <Layers />
                     <span>上下文</span>
                   </button>
-                  {paused && (
-                    <button
-                      aria-label={t.unread ? '有新结果 · 回到底部' : '回到底部'}
-                      className={'jump-latest' + (t.unread ? ' new-result' : '')}
-                      title={t.unread ? '有新结果 · 回到底部' : '回到底部'}
-                      onClick={latest}
-                    >
-                      <ArrowDown />
-                      <span>{t.unread ? '有新结果 · 回到底部' : '回到底部'}</span>
-                    </button>
-                  )}
                   <span className="send-note grow" role="status">
                     {unsent === t.id &&
                       (busyAction === 'direct'

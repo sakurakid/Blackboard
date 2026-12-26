@@ -145,6 +145,7 @@ else {
       .getByText('重试成功。')
       .waitFor({ timeout: 6800 })
     await p.getByTitle('复制代码').waitFor()
+    await require('./reply-copy-win.cjs')(p, p.getByTitle('复制代码'), /^const x=42\s*$/)
     assert.match(
       await active.textContent(),
       /黑板/,

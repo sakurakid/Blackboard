@@ -23,25 +23,6 @@
     margin-top: 12px;
   }
 }
-.follow-answer {
-  margin: 6px 0 -5px -6px;
-  padding: 5px 7px;
-  font-size: 12px;
-  gap: 5px;
-  color: var(--soft);
-}
-.message .by .follow-answer {
-  margin: 0 0 0 auto;
-  color: var(--soft);
-  font-size: 12px;
-  padding: 4px 7px;
-  white-space: nowrap;
-}
-.message .by:has(.follow-answer) {
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-.message .by .follow-answer[aria-pressed=true],
 .follow-answer:hover:not(:disabled),
 .follow-answer[aria-pressed=true] {
   background: var(--selected);

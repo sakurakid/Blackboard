@@ -33,7 +33,15 @@ function answer(){
 answer()`,
   )
   const env = desktopEnv(dir)
-  const scale = process.argv.includes('--scale') ? 1.25 : process.argv.includes('--100') ? 1 : 0
+  const scale = process.argv.includes('--scale')
+    ? 1.25
+    : process.argv.includes('--150')
+      ? 1.5
+      : process.argv.includes('--200')
+        ? 2
+        : process.argv.includes('--100')
+          ? 1
+          : 0
   const app = await _electron.launch({
     args: [
       ...(env.DESK_APP ? [] : ['.']),
@@ -74,6 +82,38 @@ answer()`,
       )
     })
     await p.getByTitle('发送', { exact: true }).waitFor()
+    const toolbar = p.locator('.message .msg-tools').first()
+    await toolbar.waitFor()
+    const footer = await toolbar.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const body = el.closest('.message').querySelector('.answer').getBoundingClientRect()
+      const pane = el.closest('.stream').getBoundingClientRect()
+      return r.top >= body.bottom && r.bottom <= pane.bottom && body.top < pane.top
+    })
+    assert(footer, '读完长文要能直接复制整条回复')
+    await require('./reply-copy-win.cjs')(
+      p,
+      toolbar.getByTitle('复制回复'),
+      /^1\. 记录讨论结论[\s\S]*API-\*\*v2\*\*[\s\S]*70\. 记录讨论结论/,
+    )
+    const open = toolbar.getByTitle('在子窗口查看')
+    await open.focus()
+    await p.mouse.move(12, 20)
+    assert.equal(await open.evaluate((el) => getComputedStyle(el.parentElement).opacity), '1')
+    await p.keyboard.press('Tab')
+    assert(
+      await toolbar
+        .getByTitle('发送时的上下文')
+        .evaluate((el) => el === document.activeElement),
+    )
+    await box.focus()
+    assert.equal(
+      await toolbar.locator('.reply-extra').evaluate((el) => getComputedStyle(el).opacity),
+      await p.evaluate(() =>
+        matchMedia('(hover:hover) and (pointer:fine)').matches ? '0' : '1',
+      ),
+    )
+    assert.equal(await jump.count(), 0)
     await send('继续补充')
     await chat('阅读长回复').locator('.task-indicator').filter({ hasText: '执行中' }).waitFor()
     await stream.evaluate((el) => {
@@ -103,7 +143,7 @@ answer()`,
     await project.click()
     await chat('阅读长回复').click()
     await p.getByText('这是最后一条新回复。', { exact: true }).waitFor()
-    await p.getByText('有新结果 · 回到底部', { exact: true }).waitFor()
+    await p.getByRole('button', { name: '有新结果 · 回到底部', exact: true }).waitFor()
     assert.equal(await box.inputValue(), '长回复的下一条草稿')
     assert(Math.abs((await stream.evaluate((el) => el.scrollTop)) - previous) < 3)
     const snapshot = await state()
@@ -118,11 +158,6 @@ answer()`,
     assert(mark.x + mark.width <= (await menu.boundingBox()).x - 1, '操作按钮遮挡了失败提示')
     await p.mouse.move(260, 100)
     await require('./reading-layout.cjs').verifyLayout(app, p, state, shot)
-    const streamBounds = await stream.boundingBox()
-    assert(
-      (await jump.boundingBox()).y >= streamBounds.y + streamBounds.height,
-      '回到底部挡住正文',
-    )
     const key = process.platform === 'darwin' ? 'Meta+f' : 'Control+f'
     const query = p.getByLabel('查找当前对话', { exact: true })
     const status = (text) =>
@@ -164,6 +199,7 @@ answer()`,
       ),
     )
     await jump.click()
+    assert(await box.evaluate((el) => el === document.activeElement))
     await p.waitForFunction(() => {
       const el = document.querySelector('.stream')
       return el.scrollHeight - el.scrollTop - el.clientHeight < 3
@@ -187,12 +223,13 @@ answer()`,
     await status('无匹配')
     fs.writeFileSync(path.join(dir, 'third'), 'ok')
     await p.getByText('第三条也到了。', { exact: true }).waitFor()
-    await p.getByText('有新结果 · 回到底部', { exact: true }).waitFor()
+    await p.getByRole('button', { name: '有新结果 · 回到底部', exact: true }).waitFor()
     await status('1 / 1')
     assert(await query.evaluate((el) => el === document.activeElement))
     assert(Math.abs((await stream.evaluate((el) => el.scrollTop)) - 240) < 3)
     await query.press('Escape')
-    await jump.click()
+    await jump.press('Enter')
+    assert(await box.evaluate((el) => el === document.activeElement))
     await chat('阅读长回复').locator('.unread-dot').waitFor({ state: 'detached' })
     await box.fill('   ')
     await p.getByTitle('任务详情').click()

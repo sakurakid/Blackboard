@@ -28,6 +28,7 @@ export function QuoteButton({ id }: { id: string }) {
   return (
     <button
       title={choose === 'held' ? '先移除输入框中的引用' : '引用这条意见 · 也可选中文字按 R'}
+      className="quote-opinion"
       aria-label="引用这条意见"
       disabled={choose === 'held'}
       onMouseDown={(e) => e.preventDefault()}
@@ -42,6 +43,7 @@ export function QuoteButton({ id }: { id: string }) {
       }}
     >
       <Quote />
+      引用
     </button>
   )
 }
