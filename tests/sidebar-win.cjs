@@ -30,11 +30,8 @@ finish()
 `
   const bins = ['codex', 'agy', 'claude'].map((name) => writeCli(dir, name, mock))
   const env = desktopEnv(dir)
-  const factor = process.argv.includes('--scale')
-    ? 1.25
-    : process.argv.includes('--100')
-      ? 1
-      : 0
+  const scale = ['100', '125', '150', '175', '200'].find((x) => process.argv.includes('--' + x))
+  const factor = scale ? Number(scale) / 100 : process.argv.includes('--scale') ? 1.25 : 0
   const app = await _electron.launch({
     executablePath: env.DESK_APP || path.resolve('dist/windows/Blackboard.exe'),
     args: factor ? ['--force-device-scale-factor=' + factor] : [],
@@ -195,6 +192,89 @@ finish()
         )
       }),
     )
+    const fullRows = await p.locator('.tree').evaluate((el) => {
+      const { top, bottom } = el.getBoundingClientRect()
+      return [...el.querySelectorAll('.task')].filter((task) => {
+        const rect = task.getBoundingClientRect()
+        return rect.top >= top && rect.bottom <= bottom
+      }).length
+    })
+    console.log('Visible tasks', fullRows, 'at', await p.evaluate(() => devicePixelRatio))
+    assert(fullRows >= 7)
+    assert.equal(await p.locator('.task img').count(), 0)
+    await active.click()
+    await p.locator('.empty-list').filter({ hasText: '暂无进行中任务' }).click()
+    // Distinguish identically named reviews. All test records go through the
+    // normal command handler, including a valid zero and a three-digit limit.
+    const record = (remaining) =>
+      p.evaluate(async (remaining) => {
+        const windows = [
+          { label: '5 小时', remaining, reset: new Date(Date.now() + 7200000).toISOString() },
+        ]
+        await window.desk.invoke({
+          action: 'limit',
+          provider: 'codex',
+          value: JSON.stringify(windows),
+        })
+      }, remaining)
+    const sample = await p.evaluate(async () => {
+      const work = await window.desk.invoke({ action: 'sample' })
+      const project = work.projects.find((p) => !p.discussion)
+      for (const branch of ['review/cache', 'review/cli']) {
+        await window.desk.invoke({
+          action: 'new',
+          id: project.id,
+          value: '回归测试',
+          base: project.base,
+          branch,
+        })
+      }
+      await window.desk.invoke({
+        action: 'new',
+        id: project.id,
+        value: '整理接口文档并补齐多语言错误提示的验收标准',
+      })
+      await window.desk.invoke({ action: 'select', id: work.current })
+      return work.current
+    })
+    await record(0)
+    await p.reload()
+    const entry = p.locator('aside .quota-entry')
+    await entry.locator('.quota-ring.low').waitFor()
+    assert.equal(await entry.locator('.quota-value').innerText(), '记录 0%')
+    await entry.click()
+    assert.equal(await p.locator('.account-overview .meter b').innerText(), '0%')
+    await p.keyboard.press('Escape')
+    assert(await entry.evaluate((el) => el === document.activeElement))
+    await record(100)
+    await p.reload()
+    await p.locator('#task-' + sample + '.active').waitFor()
+    await entry.locator('.quota-value').filter({ hasText: '记录 100%' }).waitFor()
+    assert.equal(await entry.locator('.low').count(), 0)
+    assert(await entry.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    const other = row('整理接口文档')
+    assert(await other.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    assert((await other.getAttribute('title')).includes('验收标准'))
+    assert.deepEqual(await row('回归测试').locator('.task-hint').allTextContents(), [
+      'review/cli',
+      'review/cache',
+    ])
+    await group.locator('button.grow').click()
+    await p.locator('.project-counts .unread-dot').waitFor()
+    await p.mouse.move(260, 100)
+    await screenshot('sidebar-compact')
+    const gap = await p.locator('.tree .task.active').evaluate((item) => {
+      const parent = item.closest('.tree').getBoundingClientRect()
+      const rect = item.getBoundingClientRect()
+      return Math.min(rect.top - parent.top, parent.bottom - rect.bottom)
+    })
+    console.log('Active row clearance after folding', gap)
+    assert(gap >= 3, '折叠上方分组后，当前任务不能被顶栏或底栏遮住')
+
+    await search.fill('review/cache')
+    assert.equal(await p.locator('.task.highlight .task-hint').innerText(), 'review/cache')
+    await search.press('Escape')
+    assert.equal((await state()).current, sample)
     assert.deepEqual(
       fs
         .readdirSync(dir)

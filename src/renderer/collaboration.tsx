@@ -20,6 +20,7 @@ import {
   type Task,
 } from '../shared'
 import { current, Floating, Logo, type Act } from './pickers'
+import { taskAgent } from './sidebar-info'
 import { Rich } from './outputs'
 import './collaboration.css'
 
@@ -57,34 +58,12 @@ export function shortcuts(db: Snapshot, task: Task) {
   }
 }
 
-export function TaskLogo({ task, detail }: { task: Task; detail?: 'branch' | 'model' }) {
-  const last = task.runs.at(-1)
-  const compared = task.direct
-    ? task.direct.kind === 'compare'
-    : task.summary?.compared || last?.dispatch?.direct?.kind === 'compare'
-  const provider =
-    task.direct?.providers[0] ||
-    task.summary?.provider ||
-    last?.dispatch?.planner?.provider ||
-    last?.provider ||
-    task.provider
-  return (
-    <>
-      {compared ? (
-        <UsersRound className="compared" role="img" aria-label="分别回答" />
-      ) : (
-        <Logo p={provider} />
-      )}
-      {detail && (
-        <span className="grow ellipsis">
-          {detail === 'branch'
-            ? task.branch || '当前目录'
-            : compared
-              ? '分别回答'
-              : names[provider]}
-        </span>
-      )}
-    </>
+export function TaskLogo({ task }: { task: Task }) {
+  const { compared, provider } = taskAgent(task)
+  return compared ? (
+    <UsersRound className="compared" role="img" aria-label="分别回答" />
+  ) : (
+    <Logo p={provider} />
   )
 }
 

@@ -56,7 +56,11 @@ const { _electron } = require('playwright-core'),
         await p.locator('img').evaluateAll((imgs) => imgs.every((i) => i.naturalWidth > 0)),
         'broken logo',
       )
+      const quotaEntry = p.locator('aside .quota-entry')
+      assert.equal(await quotaEntry.innerText(), '模型与额度')
+      assert.equal(await quotaEntry.locator('img,.quota-ring').count(), 0)
       await title('账号与剩余额度')
+      assert.equal(await quotaEntry.getAttribute('aria-expanded'), 'true')
       await shot('usage')
       await click('额度设置')
       await shot('prefs')
@@ -76,10 +80,20 @@ const { _electron } = require('playwright-core'),
       }
       await click('保存记录')
       await p.locator('dialog details[open]').first().waitFor({ state: 'hidden' })
-      await p.getByText('46%', { exact: true }).first().waitFor()
+      await quotaEntry.locator('.quota-value').filter({ hasText: '记录 46%' }).waitFor()
+      assert.equal(
+        await quotaEntry
+          .locator('.quota-ring circle:last-child')
+          .getAttribute('stroke-dasharray'),
+        '46 100',
+      )
       await p.keyboard.press('Escape')
       await title('账号与剩余额度')
       await shot('quota')
+      assert.deepEqual(
+        await p.locator('.account-overview [data-provider=codex] .meter b').allTextContents(),
+        ['46%', '68%'],
+      )
       const bar = await p.getByTitle('账号与剩余额度', { exact: true }).boundingBox()
       const panel = await p.locator('.float').boundingBox()
       assert(Math.abs(bar.y - 8 - panel.y - panel.height) < 2, 'usage menu not anchored')
@@ -89,6 +103,8 @@ const { _electron } = require('playwright-core'),
         clip: { x: 0, y: panel.y - 12, width: panel.width + 24, height: panel.height + 66 },
       })
       await p.keyboard.press('Escape')
+      assert.equal(await quotaEntry.getAttribute('aria-expanded'), 'false')
+      assert(await quotaEntry.evaluate((el) => document.activeElement === el))
       await title('切换模型')
       await shot('model')
       const trigger = await p.locator('.tools .model').boundingBox()

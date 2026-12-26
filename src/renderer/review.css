@@ -17,11 +17,6 @@
   background: #80bfff;
   margin: 0 5px;
 }
-.filters .seg button {
-  font-size: 11.5px;
-  padding: 5px 3px;
-  white-space: nowrap;
-}
 .archive-toggle,
 .empty-list {
   width: 100%;

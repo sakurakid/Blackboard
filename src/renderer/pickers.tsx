@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Plus,
   Search,
   X,
@@ -24,11 +25,13 @@ import {
   type Provider,
   type Profile,
   type Snapshot,
+  type Task,
   type Command,
 } from '../shared'
 import codex from './codex.svg'
 import claude from './claude.svg'
 import agy from './antigravity.svg'
+import { freshQuota, quotaTarget } from './sidebar-info'
 import { active, providerStatus } from './provider-settings'
 import { activeChoice, modelChoices, moveChoice, namedProvider } from './model-choices'
 import './model-picker.css'
@@ -78,32 +81,40 @@ function Bar({ pct }: { pct: string }) {
     </span>
   )
 }
-export function Usage({ db }: { db: Snapshot }) {
+export function Usage({ db, task }: { db: Snapshot; task?: Task }) {
+  const { providers: targets, account: frozen } = quotaTarget(task)
+  const count = targets.length
+  const provider = count === 1 ? targets[0] : undefined
+  const account =
+    provider && db.tools[provider].version && (!frozen || frozen === db.tools[provider].account)
+      ? current(db, provider)
+      : undefined
+  const pct = account && freshQuota(account)
   return (
     <>
-      <small>剩余</small>
-      {providers.map((p) => {
-        const acct = current(db, p),
-          pct = displayQuota(acct)
-        return (
-          <span
-            key={p}
-            title={
-              (p === 'google' ? 'Google Gemini' : names[p]) +
-              ' · ' +
-              accountName(acct) +
-              ' · ' +
-              source(acct)
-            }
-            className="mini"
+      {provider && pct !== undefined ? (
+        <>
+          <svg
+            className={'quota-ring' + (pct <= 20 ? ' low' : '')}
+            viewBox="0 0 20 20"
+            aria-hidden="true"
           >
-            <Logo p={p} />
-            {pct}
-            {pct.endsWith('%') && <Bar pct={pct} />}
+            <circle cx="10" cy="10" r="7.5" />
+            <circle cx="10" cy="10" r="7.5" pathLength="100" strokeDasharray={pct + ' 100'} />
+          </svg>
+          <span>{names[provider]}</span>
+          <span className={'quota-value' + (pct <= 20 ? ' low' : '')}>
+            {account?.manual ? '记录' : '剩余'} {pct}%
           </span>
-        )
-      })}
-      <ChevronDown size={13} />
+        </>
+      ) : (
+        <>
+          <Gauge className="quota-symbol" />
+          <span>模型与额度</span>
+          {count > 1 && <small>{count} 家</small>}
+        </>
+      )}
+      <ChevronUp className="quota-toggle" />
     </>
   )
 }
@@ -383,7 +394,11 @@ export function Picker({
                   </button>
                 )}
               </div>
-              {!acct.info?.relay ? (
+              {!db.tools[k].version && !acct.manual ? (
+                <p className="muted">{db.tools[k].path ? 'CLI 检测失败' : '未找到本机 CLI'}</p>
+              ) : acct.native && !acct.info && !db.refreshing ? (
+                <p className="muted">暂无额度数据</p>
+              ) : !acct.info?.relay ? (
                 <Meters account={acct} />
               ) : (
                 <p className="muted">使用本机中转配置，无需记录额度</p>
@@ -392,11 +407,7 @@ export function Picker({
           )
         })}
         <div className="row border">
-          <small className="grow">
-            {current(db, 'google').updated
-              ? '自动更新 · ' + new Date(current(db, 'google').updated!).toLocaleTimeString('zh-CN')
-              : '底栏显示各窗口最低剩余值'}
-          </small>
+          <small className="grow">底栏显示当前模型的最低余量</small>
           <button onClick={() => settings()}>额度设置</button>
         </div>
       </div>

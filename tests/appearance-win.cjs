@@ -182,7 +182,9 @@ async function run() {
     const emptyChecks = [
       '.greeting h1',
       '.task.active',
-      '.task.active small',
+      '.task.active .task-title',
+      '.project button.grow',
+      '.quota-entry',
       '.talk',
       '.sidebar-actions .open-project',
       '.starters button',

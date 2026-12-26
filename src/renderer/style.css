@@ -11,7 +11,7 @@
 :root {
   color-scheme: dark;
   --canvas: #111216;
-  --navigation: #0b0c0f;
+  --navigation: #0c0d11;
   --panel: #131419;
   --surface: #1a1b22;
   --floating: #1c1e26;
@@ -216,7 +216,7 @@ main,
   min-width: 0;
 }
 aside {
-  width: clamp(228px, 17.25vw, 284px);
+  width: clamp(228px, 18.5vw, 284px);
   background: var(--navigation);
   border-right: 1px solid var(--line);
 }
@@ -232,8 +232,8 @@ header {
 aside header {
   background: none;
   border: none;
-  padding-inline: 16px 9px;
-  height: 58px;
+  height: 56px;
+  padding-inline: 18px 12px;
 }
 header b {
   font-size: 14px;
@@ -241,17 +241,6 @@ header b {
 .mac aside header,
 .mac main:first-child header {
   padding-left: 88px;
-}
-.find {
-  padding: 6px 11px 10px;
-  gap: 5px;
-}
-.find label {
-  background: #ffffff08;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0 10px;
-  color: var(--dim);
 }
 .find input,
 .search input {
@@ -263,10 +252,6 @@ header b {
 }
 .find kbd {
   white-space: nowrap;
-}
-.filters {
-  padding: 0 10px 10px;
-  border-bottom: 1px solid var(--line);
 }
 .seg {
   gap: 4px;
@@ -281,67 +266,14 @@ header b {
 .sidebody {
   overflow: auto;
 }
-.tree {
-  padding: 6px 9px;
-}
-.project {
-  margin: 6px 0 3px;
-}
-.project button {
-  padding: 6px 5px;
-  gap: 6px;
-  font-size: 13px;
-}
-.project button.grow > svg:first-child {
-  width: 12px;
-}
-.project button.grow > svg:nth-child(2) {
-  width: 15px;
-  color: var(--dim);
-}
-.task {
-  display: block;
-  width: 100%;
-  margin: 2px 0;
-  border-radius: 9px;
-  padding: 7px 10px 7px 14px;
-  font-size: 13px;
-}
-.task small {
-  margin-top: 3px;
-  gap: 6px;
-}
-.task svg,
-.task img,
 header small svg.lucide {
   width: 13px;
   height: 13px;
-}
-.task.active small {
-  color: #b8b4d0;
 }
 .usage {
   border-top: 1px solid var(--line);
   padding: 6px 8px;
   gap: 2px;
-}
-.usage button.grow {
-  justify-content: space-evenly;
-  padding: 3px;
-  gap: 6px;
-}
-.usage button.grow svg {
-  transform: rotate(180deg);
-}
-.mini {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 0;
-  color: #f2f2f2;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
 }
 .rail {
   height: 6px;
@@ -354,13 +286,6 @@ header small svg.lucide {
   height: 100%;
   border-radius: inherit;
   background: var(--green);
-}
-.mini .rail {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3px;
 }
 main {
   background: var(--canvas);
@@ -1013,7 +938,35 @@ details form {
   }
 }
 .account-overview {
-  width: 398px;
+  width: 388px;
+  padding: 12px 16px;
+}
+.account-overview > section,
+.account-overview .border {
+  border-color: var(--stroke);
+}
+.account-overview > section {
+  padding: 10px 0 12px;
+}
+.account-overview .rail {
+  background: #383b48;
+  height: 5px;
+}
+.account-overview .rail i {
+  background: var(--accent);
+}
+.account-overview .meter {
+  grid-template-columns: 48px 1fr 36px 114px;
+  color: var(--dim);
+  gap: 8px;
+  margin: 6px 0;
+}
+.account-overview .meter b {
+  color: var(--text);
+  font-size: 13px;
+}
+.account-overview .border button {
+  color: var(--blue);
 }
 .account-overview .account-id {
   max-width: 218px;
@@ -1030,13 +983,15 @@ details form {
   margin: 0;
 }
 .account-overview section p {
-  padding: 3px 0;
+  padding: 2px 0 1px 24px;
 }
 .account-overview .panel-head {
-  margin-bottom: 5px;
+  font-size: 15px;
+  margin-bottom: 9px;
 }
 .account-overview .panel-head button {
-  padding-right: 0;
+  color: var(--blue);
+  padding-right: 4px;
   font-size: 12px;
 }
 .account-overview .panel-head svg,
@@ -1044,24 +999,6 @@ details form {
   width: 13px;
   height: 13px;
 }
-.usage button.grow {
-  gap: 4px;
-  padding: 3px 0;
-}
-.mini {
-  flex: none;
-  gap: 3px;
-  font-size: 12px;
-}
-@media (max-width: 1250px) {
-  .usage button.grow {
-    gap: 2px;
-  }
-  .usage button.grow > small {
-    display: none;
-  }
-}
-
 .login-note {
   padding: 2px 8px 6px;
   color: var(--gold);

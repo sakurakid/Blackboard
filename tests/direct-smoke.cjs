@@ -169,6 +169,9 @@ async function exercise(count, pair = false) {
     const label = count === 2 ? '两家分别回答' : '三家分别回答'
     await p.locator('.starters').getByText(label).click()
     await p.locator('.direct-recipients').waitFor()
+    assert.equal(await p.locator('aside .quota-entry small').textContent(), count + ' 家')
+    assert.equal(await p.locator('aside .quota-ring').count(), 0)
+    await p.locator('.task.active .compared').waitFor()
     assert.equal(await box.inputValue(), '')
     await box.fill('预约冲突如何处理？请比较可靠性和用户体验。')
     await p.getByTitle('取消本轮指定').click()
@@ -271,9 +274,15 @@ async function exercise(count, pair = false) {
       await p.getByTitle('新建讨论', { exact: true }).click()
       await p.locator('.tab').getByText('新对话').waitFor()
       assert.equal(await suggestion.count(), 0)
-      await item.getByRole('img', { name: 'Codex' }).waitFor()
+      const checkRecipient = async () => {
+        await item.waitFor()
+        assert.match(await item.getAttribute('title'), / · Codex$/)
+        assert.equal(await groupIcon(item).count(), 0)
+        assert.equal(await item.locator('img').count(), 0)
+      }
+      await checkRecipient()
       await p.reload()
-      await item.getByRole('img', { name: 'Codex' }).waitFor()
+      await checkRecipient()
       await item.click()
       await synthesis.waitFor()
       assert.equal(await box.inputValue(), prompt)

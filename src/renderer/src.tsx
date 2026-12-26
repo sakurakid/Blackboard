@@ -4,6 +4,7 @@ import { ThreadFind, type FindHandle } from './thread-find'
 import { projectHints, projectLabel, searchText } from './project-labels'
 import { rememberTask, recentTasks } from './recent'
 import { TaskSwitcher, hasPendingNote } from './task-switcher'
+import { taskAgent, taskHints } from './sidebar-info'
 import { taskIndicator } from './task-indicator'
 import { useReadingPosition } from './reading-position'
 import { applyPreview, RefreshQueue, restoreRuns, savedRuns, type SavedRuns } from './refresh'
@@ -57,6 +58,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   Settings2,
   Square,
   SquareCheck,
@@ -842,6 +844,7 @@ function App() {
       </button>
     </div>
   )
+  const rowHints = React.useMemo(() => taskHints(db?.tasks ?? []), [db?.tasks])
   const taskRows = db?.tasks ?? []
   const states = new Map(
     taskRows.map((item) => [
@@ -907,16 +910,8 @@ function App() {
     return tasks.map((task) => {
       const { project } = projects.get(task.pid)!
       const info = states.get(task)!
-      const sameName = tasks.filter((row) => task.pid === row.pid && task.title === row.title)
-      let detail = projectLabel(project, hints)
-      if (sameName.length > 1) {
-        const suffix = task.branch || names[task.provider]
-        detail += ' · ' + suffix
-        if (
-          sameName.some((row) => row !== task && (row.branch || names[row.provider]) === suffix)
-        )
-          detail += ' · ' + task.id.slice(0, 4)
-      }
+      const hint = rowHints.get(task.id)
+      const detail = projectLabel(project, hints) + (hint ? ' · ' + hint : '')
       return {
         id: task.id,
         title: task.title,
@@ -949,12 +944,23 @@ function App() {
     if (cursor === undefined && highlighted) setCursor(highlighted)
     else if (cursor && !highlighted) setCursor(null)
   }, [searching, cursor, highlighted])
+  // Do not jump back to the current task if the user is browsing another
+  // group. After folding, reveal just the clipped edge of a visible row.
   React.useLayoutEffect(() => {
-    const node = document.querySelector(
-      searching ? '.tree .task.highlight' : '.tree .task.active',
-    )
-    if (!node) return
+    const active = document.querySelector('.tree .task.active')
+    const tree = active?.closest('.tree')
+    if (!active || !tree) return
+    const row = active.getBoundingClientRect()
+    const area = tree.getBoundingClientRect()
+    if (row.bottom > area.top && row.top < area.bottom)
+      active.scrollIntoView({ block: 'nearest' })
+  }, [collapsed])
+  React.useLayoutEffect(() => {
     const reveal = () => {
+      const node = document.querySelector(
+        searching ? '.tree .task.highlight' : '.tree .task.active',
+      )
+      if (!node) return
       if (node.matches('.recent-tasks button:first-of-type')) {
         const tree = node.closest('.tree')
         if (tree) tree.scrollTop = 0
@@ -1321,7 +1327,7 @@ function App() {
                     onClick={() => setFilter(name)}
                   >
                     {name}
-                    {count !== undefined && (
+                    {count !== undefined && count > 0 && (
                       <span className="filter-count">{count > 99 ? '99+' : count}</span>
                     )}
                   </button>
@@ -1397,7 +1403,6 @@ function App() {
                         }
                       >
                         {hidden ? <ChevronRight /> : <ChevronDown />}
-                        {project.discussion ? <MessagesSquare /> : <FolderOpen />}
                         {hints.has(project.id) ? (
                           <span className="project-identity">
                             <b className="ellipsis">{project.name}</b>
@@ -1434,45 +1439,66 @@ function App() {
                       </button>
                     </div>
                     {(!hidden || q || filter !== '全部') &&
-                      items.map((item) => (
-                        <button
-                          id={'task-' + item.id}
-                          aria-current={item === t ? 'true' : undefined}
-                          title={item.title + (item.branch ? ' · ' + item.branch : '')}
-                          className={
-                            'task ' +
-                            (item === t ? 'active' : '') +
-                            (highlighted === item.id ? ' highlight' : '')
-                          }
-                          key={item.id}
-                          onMouseDown={(e) => {
-                            if (searching) e.preventDefault()
-                          }}
-                          onClick={() => choose(item.id)}
-                        >
-                          <span className="row">
-                            <span className="grow ellipsis">{item.title}</span>
-                            {item.unread && (
-                              <span
-                                className="unread-dot"
-                                title="有新结果"
-                                aria-label="有新结果"
-                              />
-                            )}
-                          </span>
-                          <small className="row">
-                            <TaskLogo
-                              task={item}
-                              detail={project.discussion ? 'model' : 'branch'}
-                            />
-                            {states.get(item)?.text && (
-                              <span className={'task-indicator ' + states.get(item)!.tone}>
-                                {states.get(item)!.text}
-                              </span>
-                            )}
-                          </small>
-                        </button>
-                      ))}
+                      items.map((item) => {
+                        const { compared, provider } = taskAgent(item)
+                        const who = compared ? '分别回答' : names[provider]
+                        const branch = item.branch || (!project.discussion ? '当前目录' : '')
+                        const hint =
+                          rowHints.get(item.id) ||
+                          (terms.some((term) => searchText(item.branch).includes(term))
+                            ? item.branch
+                            : '')
+                        const info = states.get(item)!
+                        const detail = [
+                          item.title,
+                          branch,
+                          who,
+                          hint && hint !== branch && hint !== who ? hint : undefined,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                        return (
+                          <button
+                            id={'task-' + item.id}
+                            aria-current={item === t ? 'true' : undefined}
+                            title={detail}
+                            className={
+                              'task ' +
+                              (item === t ? 'active' : '') +
+                              (highlighted === item.id ? ' highlight' : '')
+                            }
+                            key={item.id}
+                            onMouseDown={(e) => {
+                              if (searching) e.preventDefault()
+                            }}
+                            onClick={() => choose(item.id)}
+                          >
+                            <span className="task-line row">
+                              {item.unread && (
+                                <span
+                                  className="unread-dot"
+                                  title="有新结果"
+                                  aria-label="有新结果"
+                                />
+                              )}
+                              {compared && (
+                                <UsersRound
+                                  className="compared"
+                                  role="img"
+                                  aria-label="分别回答"
+                                />
+                              )}
+                              <span className="task-title grow ellipsis">{item.title}</span>
+                              {info.text && (
+                                <span className={'task-indicator ' + info.tone}>
+                                  {info.text}
+                                </span>
+                              )}
+                            </span>
+                            {hint && <small className="task-hint ellipsis">{hint}</small>}
+                          </button>
+                        )
+                      })}
                   </section>
                 )
               })}
@@ -1487,11 +1513,22 @@ function App() {
             )}
           </div>
           <div className="usage row">
-            <button title="设置" onClick={() => show('prefs')}>
-              <Settings2 />
+            <button
+              title="账号与剩余额度"
+              aria-haspopup="dialog"
+              aria-expanded={pop?.kind === 'usage'}
+              className="quota-entry grow"
+              onClick={picker('usage')}
+            >
+              <Usage db={db} task={t} />
             </button>
-            <button title="账号与剩余额度" className="grow" onClick={picker('usage')}>
-              <Usage db={db} />
+            <button
+              className="sidebar-settings"
+              title="设置"
+              aria-label="设置"
+              onClick={() => show('prefs')}
+            >
+              <Settings />
             </button>
           </div>
         </aside>
