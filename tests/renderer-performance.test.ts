@@ -1,10 +1,61 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
+import { sameAnswer } from '../src/renderer/same-answer'
 import { taskIndicator } from '../src/renderer/task-indicator'
 import type { Run, Snapshot } from '../src/shared'
 import { applyPreview, RefreshQueue } from '../src/renderer/refresh'
 import { mayHaveMath, optionalModule } from '../src/renderer/formatting'
+
+test('追加回复时，仅复用字段完全相同的已完成独立回答', () => {
+  const reply = {
+    id: 'stable',
+    provider: 'codex',
+    state: '已完成',
+    time: '2026-01-01',
+    mode: '讨论',
+    answer: '甲的答复',
+    prompt: '原问题',
+    context: '',
+    attachments: [],
+    account: 'local',
+    model: 'example',
+  } satisfies Run
+  const copy = structuredClone(reply)
+  assert.notEqual(copy.attachments, reply.attachments)
+  assert(sameAnswer(reply, copy))
+  assert(sameAnswer(copy, reply))
+
+  // Any field added to Run in the future also participates in the comparison.
+  for (const key of Object.keys(reply)) {
+    const altered = { ...copy, [key]: 'changed' }
+    assert(!sameAnswer(reply, altered), key)
+  }
+  assert(!sameAnswer(reply, { ...copy, error: undefined }))
+  assert(!sameAnswer({ ...reply, error: undefined }, { ...copy, effort: undefined }))
+  const future = { ...reply, statusText: '未发送' }
+  const changed = { ...future, statusText: '已重试' }
+  assert(!sameAnswer(future, changed))
+})
+
+test('预览、附件和调度等复杂记录不递归比较，同引用的其他步骤仍可复用', () => {
+  for (const data of [
+    { state: '执行中' },
+    { state: '失败' },
+    { state: '已中断' },
+    { preview: '流式内容' },
+    { attachments: [{ src: 'image' }] },
+    { dispatch: { id: 'group' } },
+    { images: [{ src: 'image' }] },
+    { files: ['src/a.ts'] },
+    { actions: ['检查'] },
+    { nextField: { value: true } },
+  ]) {
+    const record = { id: 'r', state: '已完成', ...data } as Run
+    assert(sameAnswer(record, record))
+    assert(!sameAnswer(record, structuredClone(record)))
+  }
+})
 
 test('并发刷新合并为一次在途读取和一次尾刷新，用户操作结束后再读取', async () => {
   const calls: (() => void)[] = []

@@ -11,6 +11,7 @@ import {
   Pin,
 } from 'lucide-react'
 import { type Task, type Run, names } from '../shared'
+import { sameAnswer } from './same-answer'
 import { Rich } from './outputs'
 import { Logo } from './pickers'
 export function PreviewImage({ src: key, name }: { src: string; name: string }) {
@@ -163,19 +164,38 @@ export const summary = (s: string) =>
     )
     .trim()
 type Pin = (id: string) => Promise<boolean>
+// Only this button subscribes to busy / idle changes. A new request does
+// not need to redraw every older turn to temporarily hide one action.
+const PinAction = React.createContext<Pin | undefined>(undefined)
+
+function PinAnswer({ id }: { id: string }) {
+  const pin = React.useContext(PinAction)
+  const [pinned, setPinned] = useState(false)
+  if (!pin) return null
+  return (
+    <button
+      title={pinned ? '已记到黑板' : '记到黑板'}
+      onClick={async () => {
+        if (pinned || !(await pin(id))) return
+        setPinned(true)
+        setTimeout(() => setPinned(false), 1600)
+      }}
+    >
+      {pinned ? <Check className="green" /> : <Pin />}
+    </button>
+  )
+}
+
 function Answer({
   run,
   show,
   grouped,
-  pin,
 }: {
   run: Run
   show: (id: string) => void
   grouped?: boolean
-  pin?: Pin
 }) {
   const [copied, copy] = useState(false)
-  const [pinned, setPinned] = useState(false)
   const [expanded, expand] = useState(false)
   const answer = run.native ? run.answer : summary(run.answer)
   const prefix = '**' + names[run.provider] + '：**'
@@ -217,18 +237,7 @@ function Answer({
               {copied ? <Check /> : <Copy />}
             </button>
           )}
-          {pin && text && !run.isolated && run.state === '已完成' && (
-            <button
-              title={pinned ? '已记到黑板' : '记到黑板'}
-              onClick={async () => {
-                if (pinned || !(await pin(run.id))) return
-                setPinned(true)
-                setTimeout(() => setPinned(false), 1600)
-              }}
-            >
-              {pinned ? <Check className="green" /> : <Pin />}
-            </button>
-          )}
+          {text && !run.isolated && run.state === '已完成' && <PinAnswer id={run.id} />}
           <button title="在子窗口查看" onClick={() => window.desk.openRun(run.id)}>
             <ExternalLink />
           </button>
@@ -313,7 +322,7 @@ function ComparisonLinks({ finished }: { finished: Run[] }) {
   )
 }
 
-function Turn({ runs, show, pin }: { runs: Run[]; show: (id: string) => void; pin?: Pin }) {
+function Turn({ runs, show }: { runs: Run[]; show: (id: string) => void }) {
   const first = runs[0]
   const dispatch = first.dispatch
   const active = runs.some((r) => r.state === '执行中')
@@ -373,12 +382,12 @@ function Turn({ runs, show, pin }: { runs: Run[]; show: (id: string) => void; pi
             <ChevronDown />
           </summary>
           {collapsed.map((r) => (
-            <Answer key={r.id} run={r} show={show} grouped={!!grouped} pin={pin} />
+            <Answer key={r.id} run={r} show={show} grouped={!!grouped} />
           ))}
         </details>
       )}
       {answers.map((r) => (
-        <Answer key={r.id} run={r} show={show} grouped={!!grouped} pin={pin} />
+        <Answer key={r.id} run={r} show={show} grouped={!!grouped} />
       ))}
       {grouped && applied && (
         <small className="applied-files">
@@ -422,15 +431,13 @@ export function commitAnchor(task: Task) {
       .at(-1)?.id
   )
 }
-// A preview changes one run and rebuilds the arrays, preserving all other
-// run objects. Compare references within each group, never the answer text.
+// Live previews preserve references. A new turn can clone all older replies.
 const MemoTurn = React.memo(
   Turn,
   (a, b) =>
     a.show === b.show &&
-    a.pin === b.pin &&
     a.runs.length === b.runs.length &&
-    a.runs.every((r, i) => r === b.runs[i]),
+    a.runs.every((r, i) => sameAnswer(r, b.runs[i])),
 )
 
 export function Turns({
@@ -465,11 +472,11 @@ export function Turns({
   }, [task.runs])
   const anchor = receipt && commitAnchor(task)
   return (
-    <>
+    <PinAction.Provider value={pin ? pinCurrent : undefined}>
       {(!anchor || anchor === 'initial') && receipt}
       {groups.map((g) => (
         <React.Fragment key={g[0].dispatch?.planner?.id || g[0].dispatch?.id || g[0].id}>
-          <MemoTurn runs={g} show={show} pin={pin ? pinCurrent : undefined} />
+          <MemoTurn runs={g} show={show} />
           {task.restored && (g[0].dispatch?.id || g[0].id) === task.restored.group && (
             <small className="restored" title={task.restored.files.join('\n')}>
               已撤回本轮 {task.restored.files.length} 个文件的改动
@@ -478,6 +485,6 @@ export function Turns({
           {g.some((r) => r.id === anchor) && receipt}
         </React.Fragment>
       ))}
-    </>
+    </PinAction.Provider>
   )
 }

@@ -89,6 +89,10 @@ async function run() {
     const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
     assert.equal((await state()).tools.codex.path, bins[0])
     if (project) return await probe.sample(app, p, session, box, '80 files')
+    const reportAppend =
+      !probe && process.argv.includes('--append')
+        ? await require('./append-win.cjs').observeAppend(p)
+        : undefined
     for (let turn = 1; turn <= 60; turn++) {
       await box.fill('检查项目配置的边界条件，第 ' + turn + ' 轮。')
       await box.press('Enter')
@@ -129,6 +133,7 @@ async function run() {
       await profile('draft ' + turn)
     }
     if (probe) return
+    if (reportAppend) await reportAppend()
     if (process.argv.includes('--refresh')) {
       await wait(250)
       await require('./refresh-win.cjs').measureRefresh(p, 60)
@@ -136,6 +141,7 @@ async function run() {
     await wait(3000)
     await profile('after idle')
     if (rendering) {
+      if (reportAppend) await rendering.rendererInfo(app, software)
       await rendering.scrollProfile(app, p)
       await wait(1000)
       await profile('after scroll')

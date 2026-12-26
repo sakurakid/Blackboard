@@ -350,6 +350,10 @@ async function exercise(count, pair = false) {
         .getByText('把写入放在事务里，并发失败后提示重试。示例 2。', { exact: true })
         .waitFor()
       assert.equal(await jumps.count(), 0)
+      // The first turn is complete but its pin action is unavailable while
+      // a later group is running. It becomes available again on completion.
+      const pin = p.locator('article').first().getByTitle('记到黑板').first()
+      await pin.waitFor({ state: 'hidden' })
       // A panel opened from a completed sibling still follows this direct turn.
       const sibling = (await state()).tasks[0].runs.findLast((r) => r.provider === 'codex')
       const opening = app.waitForEvent('window', { timeout: 8000 })
@@ -371,6 +375,7 @@ async function exercise(count, pair = false) {
       fs.writeFileSync(path.join(root, 'last-ready'), '')
       await jumps.waitFor()
       await p.locator('.send:not(.stopping)').waitFor()
+      await pin.waitFor()
       await p.evaluate(
         () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
       )
