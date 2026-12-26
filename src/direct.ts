@@ -20,6 +20,8 @@ export function matchesComparison(target: Direct, source: Detail['comparison']) 
 }
 
 export function directKey(target?: Direct) {
+  if (target?.kind === 'partner')
+    return [target.kind, target.model?.id, target.revision].join('/')
   return target && [target.kind, ...target.providers, target.revision].join('/')
 }
 

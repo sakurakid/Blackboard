@@ -1,0 +1,211 @@
+// All model calls use local CLIs. No login, credentials or provider traffic.
+const assert = require('node:assert/strict')
+const { _electron } = require('playwright-core')
+const fs = require('node:fs')
+const path = require('node:path')
+const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+const { mock } = require('./usage-fixture.cjs')
+
+async function run() {
+  const base = path.resolve('.local-data/checks'),
+    screens = path.resolve('.local-data/screens')
+  for (const dir of [base, screens]) fs.mkdirSync(dir, { recursive: true })
+  const root = fs.mkdtempSync(path.join(base, 'partner-test-'))
+  const mode = (value) => fs.writeFileSync(path.join(root, 'mode'), 'partner-' + value)
+  mode('start')
+  const bins = ['codex', 'agy', 'claude'].map((name) => writeCli(root, name, mock))
+  const env = desktopEnv(root)
+  for (const key of ['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) env[key] = root
+  env.DESK_TEST_ACCOUNTS = '1'
+  delete env.ANTHROPIC_BASE_URL
+  const scale =
+    Number(process.argv.find((arg) => /^--(100|125|150|175|200)$/.test(arg))?.slice(2) ?? 125) /
+    100
+  const app = await _electron.launch({
+    executablePath: env.DESK_APP || path.resolve('dist/windows/Blackboard.exe'),
+    args: ['--force-device-scale-factor=' + scale],
+    env,
+    timeout: 25000,
+  })
+  try {
+    const p = await app.firstWindow(),
+      errors = []
+    p.setDefaultTimeout(12000)
+    p.on('pageerror', (error) => errors.push(error.message))
+    const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
+    const capture = async (name) => {
+      await p.mouse.move(50, 20)
+      await p.screenshot({
+        path: path.join(screens, name + '.png'),
+        animations: 'disabled',
+        scale: 'css',
+      })
+    }
+    const size = (x, y) =>
+      app.evaluate(
+        ({ BrowserWindow }, [x, y]) => BrowserWindow.getAllWindows()[0].setSize(x, y),
+        [x, y],
+      )
+    const footer = p.locator('footer .quota-entry')
+    const third = footer.locator('[data-provider=partner]')
+    const amounts = footer.locator('.quota-value')
+    const panel = p.locator('.account-overview')
+    const refresh = async (value) => {
+      mode(value)
+      await footer.click()
+      await panel.getByTitle('刷新本机账号与额度').click()
+      await panel.locator('button[title^=刷新]:enabled').waitFor()
+      await p.keyboard.press('Escape')
+    }
+    const contained = async () =>
+      assert(
+        await footer.evaluate((el) => {
+          const b = el.getBoundingClientRect(),
+            left = document.querySelector('footer>button').getBoundingClientRect()
+          return (
+            el.scrollWidth <= el.clientWidth + 1 &&
+            b.left > left.right &&
+            b.right <= innerWidth &&
+            b.bottom <= innerHeight &&
+            b.top >= document.querySelector('main').getBoundingClientRect().bottom
+          )
+        }),
+        '底栏溢出',
+      )
+    const sent = () => {
+      const file = path.join(root, 'sent.jsonl')
+      if (!fs.existsSync(file)) return []
+      return fs
+        .readFileSync(file, 'utf8')
+        .trim()
+        .split('\n')
+        .map((s) => JSON.parse(s))
+    }
+    await third.filter({ hasText: '39%' }).waitFor()
+    await footer.locator('[data-provider=codex]').filter({ hasText: '62%' }).waitFor()
+    const db = await state()
+    assert.deepEqual(
+      ['codex', 'google', 'claude'].map((k) => db.tools[k].path),
+      bins,
+    )
+    assert.deepEqual(await amounts.allTextContents(), ['62%', '76%', '39%'])
+    assert.equal(await p.evaluate(() => devicePixelRatio), scale)
+    await p.locator('.start-choice').first().click()
+    const input = p.locator('.compose textarea'),
+      send = p.locator('.tools .send')
+    const draft = '先讨论方案和取舍，列出需要进一步核实的假设。'
+    await input.fill(draft)
+    await size(860, 600)
+    await contained()
+    await footer.click()
+    await panel
+      .locator('[data-provider=partner]')
+      .getByText('共享额度', { exact: true })
+      .waitFor()
+    const group = panel.locator('[data-provider=partner]')
+    assert.deepEqual(await group.locator('.meter b').allTextContents(), ['39%', '71%'])
+    assert.match(await group.innerText(), /2 个型号/)
+    await capture('partner-overview')
+    assert(
+      await panel.evaluate((el) => {
+        const popup = el.closest('.float')
+        return (
+          popup.scrollHeight <= popup.clientHeight + 1 &&
+          popup.scrollWidth <= popup.clientWidth + 1
+        )
+      }),
+      '三组额度和未登录提示要完整显示',
+    )
+    await group.locator('summary').click()
+    assert.match(await group.innerText(), /Claude Opus 5.5.*Claude Sonnet 5.5/s)
+    await p.keyboard.press('Escape')
+    const model = p.getByTitle('切换模型'),
+      picker = p.locator('.model-picker')
+    await model.click()
+    await picker.locator('.rail-list button').filter({ hasText: 'Claude' }).click()
+    const rows = picker.locator('.model-row[data-route=partner]')
+    assert.equal(await rows.count(), 2)
+    await capture('partner-menu')
+    await rows.filter({ hasText: 'Claude Opus' }).click()
+    const bar = p.locator('.partner-recipients'),
+      select = bar.locator('select')
+    await select.waitFor()
+    assert.equal(await select.inputValue(), 'claude-opus-high')
+    await select.selectOption('claude-opus-low')
+    await p.waitForFunction(
+      () => document.querySelector('.partner-recipients select')?.title === 'claude-opus-low',
+    )
+    await capture('partner-choice')
+    await bar.getByRole('button', { name: '取消本轮指定' }).click()
+    await model.click()
+    const search = picker.getByPlaceholder('搜索模型…')
+    await search.fill('claude-sonnet-high')
+    await search.press('Enter')
+    await select.waitFor()
+    assert.equal(await select.inputValue(), 'claude-sonnet-high')
+    await refresh('zero')
+    await bar.getByText(/用尽/).waitFor()
+    assert(await send.isDisabled())
+    await input.press('Enter')
+    await refresh('gone')
+    await bar.getByText(/未提供/).waitFor()
+    assert.equal(await third.count(), 0)
+    assert.equal(await input.inputValue(), draft)
+    assert(await send.isDisabled())
+    await refresh('tiny')
+    await third.filter({ hasText: '<1%' }).waitFor()
+    assert(await send.isEnabled())
+    await refresh('unknown')
+    await third.filter({ hasText: '未知' }).waitFor()
+    assert(await send.isEnabled())
+    assert.deepEqual(sent(), [])
+    mode('fail')
+    await input.press('Enter')
+    const confirm = bar.getByRole('button', { name: '确认型号' })
+    await confirm.waitFor()
+    assert.equal(sent().length, 1)
+    assert.equal(await input.inputValue(), draft)
+    assert(await send.isDisabled())
+    await capture('partner-failure')
+    await refresh('all')
+    await third.filter({ hasText: 'Claude/GPT' }).waitFor()
+    assert.equal(await footer.locator('.quota-item').count(), 4)
+    await contained()
+    await capture('partner-four')
+    await input.press('Enter')
+    await confirm.click()
+    await p.locator('.send:enabled').waitFor()
+    assert.equal(sent().length, 1)
+    await input.press('Enter')
+    await p.locator('.message .prose').filter({ hasText: '只读提问已完成' }).waitFor()
+    await model.waitFor()
+    assert.deepEqual(
+      sent().map((x) => x.id),
+      ['claude-sonnet-high', 'claude-sonnet-high'],
+    )
+    for (const x of sent()) {
+      assert(x.prompt.includes(draft))
+      assert(!x.args.includes('accept-edits'))
+    }
+    const after = await state()
+    const task = after.tasks.find((x) => x.id === after.current)
+    assert.equal(task.provider, 'codex')
+    assert.equal(task.direct, undefined)
+    assert.equal(task.runs.length, 2)
+    assert.match(await p.locator('.message .by b').last().innerText(), /Sonnet.*反重力/)
+    assert.deepEqual(errors, [])
+    assert(!fs.existsSync(path.join(root, 'unexpected-call')))
+    await size(1280, 820)
+    await capture('partner-completed')
+    console.log(
+      'Antigravity partner group, availability, one-off consent and failure recovery verified at',
+      scale,
+    )
+  } finally {
+    await app.close()
+  }
+}
+run().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})

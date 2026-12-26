@@ -420,6 +420,12 @@ main header > .header-changes {
 .quota-item[data-provider='google'] .quota-track {
   color: var(--blue);
 }
+.quota-item[data-provider='partner'] .quota-track {
+  color: #c9afff;
+}
+.account-overview [data-provider='partner'] .rail i {
+  background: #c9afff;
+}
 .quota-item .quota-track.low {
   color: var(--gold);
 }
@@ -471,6 +477,19 @@ main header > .header-changes {
 .quota-models[open] .ellipsis {
   display: none;
 }
+.account-overview .unavailable-provider,
+.account-overview .unavailable-provider b {
+  color: var(--dim);
+}
+.account-overview .unavailable-provider button {
+  color: var(--blue);
+  font-size: 12px;
+  padding: 4px 0 4px 6px;
+}
+.account-overview .unavailable-provider svg.lucide {
+  width: 13px;
+  height: 13px;
+}
 .account-overview .quota-models p {
   padding: 2px 4px 4px 22px;
   color: var(--soft);
@@ -482,6 +501,46 @@ main header > .header-changes {
   }
   .quota-item + .quota-item {
     padding-left: 10px;
+  }
+}
+@media (max-height: 660px) {
+  .account-overview[data-partner] {
+    padding-block: 5px;
+  }
+  .account-overview[data-partner] > section {
+    padding-block: 4px;
+  }
+  .account-overview[data-partner] section .row {
+    min-height: 25px;
+  }
+  .account-overview[data-partner] .meter {
+    margin: 3px 0;
+  }
+  .account-overview[data-partner] .quota-models {
+    margin-bottom: 0;
+  }
+  .account-overview[data-partner] .quota-models summary {
+    min-height: 21px;
+    padding-block: 0;
+  }
+  .account-overview[data-partner] .account-id {
+    padding-block: 2px;
+  }
+  .account-overview[data-partner] .panel-head {
+    margin-bottom: 2px;
+  }
+}
+@media (max-width: 1060px) {
+  .quota-entry:has(.quota-item:nth-of-type(5)) .quota-track {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .quota-entry:has(.quota-item:nth-of-type(5)) {
+    gap: 7px;
+  }
+  .quota-entry:has(.quota-item:nth-of-type(5)) .quota-item {
+    gap: 5px;
   }
 }
 @media (max-width: 790px) {
@@ -915,6 +974,10 @@ main header > .header-changes {
   font: inherit;
   padding: 3px 7px;
   cursor: pointer;
+}
+.partner-recipients select {
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 .direct-recipients select:hover:not(:disabled) {
   border-color: var(--accent);

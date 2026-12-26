@@ -178,3 +178,16 @@
   display: flex;
   flex: none;
 }
+.model-picker .partner-heading {
+  color: var(--dim);
+  font-size: 12px;
+  padding: 7px 10px 3px;
+}
+.model-picker .partner-heading:not(:first-child) {
+  border-top: 1px solid var(--line);
+  margin-top: 5px;
+}
+.model-picker .model-row .partner-origin {
+  flex: none;
+  color: #bdb3e0;
+}

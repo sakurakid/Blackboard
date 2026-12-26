@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { levels, aliases, type Model } from '../shared'
+import { levels, aliases, partnerId, type Model } from '../shared'
 
 function unique(items: Model[]) {
   const ids = new Set<string>(),
@@ -46,14 +46,22 @@ export function codexModels(data: unknown): Model[] {
   )
 }
 export function googleModels(stdout: string): Model[] {
+  return agyModels(stdout, false)
+}
+// Partners are one-off choices only. Never mix them into the default catalog.
+export function partnerModels(stdout: string): Model[] {
+  return agyModels(stdout, true).map((m) => ({ ...m, partner: true }))
+}
+function agyModels(stdout: string, partner: boolean) {
   // Preserve the family order from agy, ranking reasoning levels within each family.
   const groups = new Map<string, Model[]>()
   const levels = ['xhigh', 'high', 'medium', 'low']
   const rank = (id: string) => levels.indexOf(id.split('-').at(-1)!)
   for (const line of stdout.split(/\r?\n/)) {
-    const match = /^(gemini-[\w.-]+)\s+(.+)$/.exec(line.trim())
+    const match = /^([\w.-]+)\s+(.+)$/.exec(line.trim())
     if (!match) continue
     const [, id, label] = match
+    if (partner ? !partnerId(id) : !/^gemini-[\w.-]+$/.test(id)) continue
     const family = id.replace(/-(xhigh|high|medium|low)$/, '')
     if (!groups.has(family)) groups.set(family, [])
     groups.get(family)!.push({ id, label })

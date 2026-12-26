@@ -1,9 +1,86 @@
 import React, { useState } from 'react'
 import { Check, Plus, X } from 'lucide-react'
 import type { recipientState } from '../direct'
-import { names, type Direct, type Provider } from '../shared'
+import { names, type Model, type Direct, type Provider } from '../shared'
 
 const list = (providers: Provider[]) => providers.map((p) => names[p]).join(' · ')
+
+export function PartnerBar({
+  target,
+  models,
+  issue,
+  confirm,
+  busy,
+  refreshing,
+  choose,
+  refresh,
+  cancel,
+}: {
+  target: Direct
+  models: Model[]
+  issue: string
+  confirm: boolean
+  busy: boolean
+  refreshing: boolean
+  choose: (id: string) => void
+  refresh: () => void
+  cancel: () => void
+}) {
+  const id = target.model?.id || ''
+  const found = models.some((m) => m.id === id)
+  return (
+    <div className="direct-recipients partner-recipients">
+      <div className="row">
+        <b>反重力 · 仅本轮</b>
+        <select
+          aria-label="反重力本轮型号"
+          title={id}
+          value={id}
+          disabled={busy || !models.length}
+          onChange={(e) => choose(e.target.value)}
+        >
+          {!found && (
+            <option disabled value={id}>
+              {target.model?.label || '型号不可用'}
+            </option>
+          )}
+          {models.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="cancel-recipients"
+          title="取消本轮指定，保留草稿"
+          aria-label="取消本轮指定"
+          disabled={busy}
+          onClick={cancel}
+        >
+          <X />
+        </button>
+      </div>
+      {issue ? (
+        <div role="status" className="row recipient-warning">
+          <span>{issue}</span>
+          <button type="button" disabled={busy || refreshing} onClick={refresh}>
+            {refreshing ? '刷新中' : '刷新'}
+          </button>
+        </div>
+      ) : (
+        confirm && (
+          <div role="status" className="row recipient-warning">
+            <span>草稿已保留，请确认本轮型号</span>
+            <button type="button" disabled={busy} onClick={() => choose(id)}>
+              确认型号
+            </button>
+          </div>
+        )
+      )}
+    </div>
+  )
+}
 
 export function RecipientBar({
   target,

@@ -1,6 +1,7 @@
 import { startMerge } from './branch-merge'
 import { undo } from './checkpoints'
 import { directKey, reviewRevision, synthesisPrompt } from '../direct'
+import { partnerProblem } from '../partner'
 import { checkDirect, prepareTurn } from './turn'
 import { canWrite } from '../intent'
 import { thread, threadView } from './thread'
@@ -28,6 +29,7 @@ import {
   defaultModel,
   aliases,
   type Model,
+  type Direct,
   type Project,
   type Task,
   type State,
@@ -565,6 +567,43 @@ export class Engine {
     if (p === 'google') return items || []
     return [...(items || (p === 'claude' ? aliases : [])), defaultModel]
   }
+  // Consent belongs to this in-memory selection only, never to a saved
+  // draft, a recovered turn, another account or a retry.
+  private partnerApprovals = new WeakMap<Direct, string>()
+  private partnerScope(target: Direct) {
+    const { path, account } = this.db.tools.google
+    const info = this.accounts?.info.google
+    const label = info?.partner?.models.find((m) => m.id === target.model?.id)?.label
+    return JSON.stringify([path, account, info?.identity, directKey(target), label])
+  }
+  private partnerModel(id: string) {
+    const tool = this.db.tools.google
+    if (
+      !tool.version ||
+      !tool.path ||
+      !fs.existsSync(tool.path) ||
+      !tool.profiles.some((p) => p.name === tool.account && p.native)
+    )
+      throw Error('未找到反重力 CLI，请重新检测')
+    const info = this.accounts?.info.google
+    const error = partnerProblem(info, id)
+    if (error) throw Error(error)
+    return info!.partner!.models.find((m) => m.id === id)!
+  }
+  confirmedPartner(t: Task, target: Direct) {
+    const current = this.partnerModel(target.model?.id || '')
+    if (
+      t.direct !== target ||
+      t.closed ||
+      t.access === 'write' ||
+      target.providers.length !== 1 ||
+      target.providers[0] !== 'google' ||
+      this.partnerApprovals.get(target) !== this.partnerScope(target)
+    )
+      throw Error('请重新确认反重力型号')
+    if (current.label !== target.model?.label) throw Error('反重力型号已变更，请重新选择')
+    return current
+  }
   taskSummary(t: Task) {
     return this.history.summary(t)
   }
@@ -608,6 +647,12 @@ export class Engine {
     if (t && !live && detail && !detail.warning && !detail.customLog)
       snapshot.runRevision = this.history.savedRuns(t)
     if (this.saveIssue) snapshot.saveIssue = this.saveIssue
+    if (
+      !unavailable &&
+      t?.direct?.kind === 'partner' &&
+      this.partnerApprovals.get(t.direct) !== this.partnerScope(t.direct)
+    )
+      snapshot.confirmPartner = true
     snapshot.refreshing = this.accounts?.refreshing
     snapshot.tools = { ...this.db.tools }
     for (const key of providers) {
@@ -756,6 +801,8 @@ export class Engine {
     if (d.warning) throw Error(d.warning)
     if (!expected || expected !== hash(d.context)) throw Error('上下文已变化，请刷新后重新发送')
     const direct = retry ? t.runs.at(-1)?.dispatch?.direct : t.direct
+    if (retry && (direct?.kind === 'partner' || t.direct?.kind === 'partner'))
+      throw Error('请重新确认反重力型号后发送')
     if (direct && t.closed) throw Error('请先恢复任务工作目录')
     if (
       direct?.kind === 'review' &&
@@ -849,6 +896,7 @@ export class Engine {
     }
     // Execute outside the rollback block. Sending must never be reported as
     // unattempted once even one CLI might have observed the request.
+    if (direct?.kind === 'partner') this.partnerApprovals.delete(direct)
     for (const { launch } of wave) launch()
     return result
   }
@@ -1199,6 +1247,27 @@ export class Engine {
               delete t.direct
               break
             }
+            if (v === 'partner') {
+              if (
+                t.closed ||
+                t.proposal ||
+                t.access === 'write' ||
+                (t.direct && t.direct.kind !== 'partner') ||
+                expectedDirect !== directKey(t.direct) ||
+                (recipients && (recipients.length !== 1 || recipients[0] !== 'google'))
+              )
+                throw Error('请核对任务和接收者，只能通过反重力只读提问')
+              const option = this.partnerModel(model || '')
+              t.direct = {
+                kind: 'partner',
+                providers: ['google'],
+                model: { ...option },
+                revision: randomUUID(),
+              }
+              this.partnerApprovals.set(t.direct, this.partnerScope(t.direct))
+              break
+            }
+            if (t.direct?.kind === 'partner') throw Error('请先取消反重力本轮提问')
             if (
               !recipients ||
               (v !== 'compare' && v !== 'review' && v !== 'synthesis') ||

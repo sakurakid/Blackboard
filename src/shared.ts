@@ -4,6 +4,7 @@ export const names = { codex: 'Codex', google: 'Google', claude: 'Claude' }
 export type Model = {
   id: string
   label: string
+  partner?: true
   efforts?: string[]
   defaultEffort?: string
   fast?: boolean
@@ -19,8 +20,9 @@ export const levels: Record<string, string> = {
   ultra: '极高',
   persistent: '持续',
 }
+export const partnerId = (id: string) => /^(?:claude|gpt)-[a-z0-9][a-z0-9_.-]{0,91}$/.test(id)
 export const family = (m: Model) =>
-  m.id.startsWith('gemini-') ? m.id.replace(/-(xhigh|high|medium|low)$/, '') : m.id
+  m.id.startsWith('gemini-') || m.partner ? m.id.replace(/-(xhigh|high|medium|low)$/, '') : m.id
 export const displayModel = (m: Model) =>
   family(m) !== m.id ? m.label.replace(/ \((XHigh|High|Medium|Low)\)$/i, '') : m.label
 export function tuning(t: Task, models: Model[]) {
@@ -56,7 +58,9 @@ export type Project = {
   base: string
   refs: string[]
 }
+export type PartnerPool = { models: Model[]; windows: Profile['windows'] }
 export type AccountInfo = {
+  partner?: PartnerPool
   cached?: boolean
   signedOut?: boolean
   identity?: string
@@ -70,7 +74,7 @@ export type Profile = {
   native?: boolean
   info?: AccountInfo
   name: string
-  windows: { label: string; remaining: number; reset: string }[]
+  windows: { label: string; remaining: number; reset: string; belowOne?: true }[]
   updated?: number
   manual?: boolean
 }
@@ -104,7 +108,8 @@ export type Step = {
 }
 export type Recovery = { from: string; files: string[] }
 export type Direct = {
-  kind: 'compare' | 'review' | 'synthesis'
+  kind: 'compare' | 'review' | 'synthesis' | 'partner'
+  model?: Model
   providers: Provider[]
   revision?: string
 }
@@ -294,6 +299,7 @@ export type Snapshot = State & {
   detail?: Detail
   refreshing?: boolean
   saveIssue?: string
+  confirmPartner?: true
   runRevision?: string
   reuseRuns?: true
 }

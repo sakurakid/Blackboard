@@ -1,3 +1,4 @@
+import { sender } from '../partner'
 import React, { useState, useEffect } from 'react'
 import { type RunView, names } from '../shared'
 import { Logo } from './pickers'
@@ -63,7 +64,7 @@ export function RunWindow() {
             className={x.id === run.id ? 'active' : ''}
           >
             <Logo p={x.provider} />
-            {names[x.provider]}
+            {sender(x)}
             {runs.filter((r) => r.provider === x.provider).length > 1 && x.dispatch
               ? ' · ' + (x.dispatch.index + 1)
               : null}

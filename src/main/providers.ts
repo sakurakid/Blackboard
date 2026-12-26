@@ -1,3 +1,4 @@
+import { partnerId } from '../shared'
 import { capture } from './images'
 import { inputPictures, googleVision, claudeInput } from './vision'
 import fs from 'node:fs'
@@ -105,11 +106,30 @@ export function requestedChecks(workspace: string, prompt: string) {
   }
   return [...checks]
 }
+function googleModel(r: Run) {
+  const direct = r.dispatch?.direct
+  if (direct?.kind === 'partner') {
+    if (
+      !r.modelId ||
+      !partnerId(r.modelId) ||
+      r.modelId !== direct.model?.id ||
+      r.provider !== 'google' ||
+      r.native ||
+      r.mode === '修改'
+    )
+      throw Error('请重新选择反重力只读型号')
+  } else if (!r.modelId?.startsWith('gemini-')) throw Error('请重新选择 Gemini 型号')
+  return r.modelId
+}
 export function args(r: Run, workspace?: string, dir?: string, allowed = projectChecks) {
   const editable = !!workspace && r.mode === '修改'
-  const model = r.model === '默认模型' ? [] : ['--model', r.modelId || r.model.toLowerCase()]
+  const model =
+    r.provider === 'google'
+      ? ['--model', googleModel(r)]
+      : r.model === '默认模型'
+        ? []
+        : ['--model', r.modelId || r.model.toLowerCase()]
   if (r.provider === 'google') {
-    if (!r.modelId?.startsWith('gemini-')) throw Error('请重新选择 Gemini 型号')
     // agy requires a value for -p even with NDJSON input. Keep all task content off argv.
     return [
       '--no-server',
@@ -396,6 +416,7 @@ export function run(
   }
   const pictures = inputPictures(root, r)
   const vision = r.provider === 'google' && !!pictures.length
+  if (vision) googleModel(r)
   // Do not derive permissions from file contents or another agent's reply.
   const allowed = workspace
     ? requestedChecks(workspace, r.dispatch?.message || r.prompt || prompt)

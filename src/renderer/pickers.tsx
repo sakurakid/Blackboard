@@ -30,9 +30,23 @@ import {
 import codex from './codex.svg'
 import claude from './claude.svg'
 import agy from './antigravity.svg'
-import { quotaEntries, quotaName, quotaModels } from './quota-info'
+import {
+  quotaEntries,
+  quotaName,
+  quotaModels,
+  partnerProfile,
+  quotaPercent,
+  minimum,
+  quotaReading,
+} from './quota-info'
 import { active, current, providerStatus } from './provider-settings'
-import { activeChoice, modelChoices, moveChoice, namedProvider } from './model-choices'
+import {
+  activeChoice,
+  modelChoices,
+  moveChoice,
+  namedProvider,
+  type Choice,
+} from './model-choices'
 import './model-picker.css'
 export type Act = (c: Command) => Promise<Snapshot | undefined>
 export { providers, current }
@@ -58,9 +72,10 @@ function source(a: Profile) {
 }
 export function quota(a: Profile) {
   const w = active(a)
-  return w.length ? Math.min(...w.map((x) => x.remaining)) + '%' : '—'
+  return w.length ? quotaPercent(minimum(w)) : '—'
 }
 function Bar({ pct }: { pct: string }) {
+  if (pct === '<1%') pct = '1%'
   return (
     <span className="rail">
       <i
@@ -99,7 +114,7 @@ export function Usage({
     >
       {!entries.length && <Gauge />}
       <span className="quota-caption">{entries.length ? '剩余' : '模型与额度'}</span>
-      {entries.map(({ provider, name, value, window, source, description }) => {
+      {entries.map(({ provider, name, value, belowOne, window, source, description }) => {
         const low = value !== undefined && value <= 20
         return (
           <span
@@ -109,7 +124,7 @@ export function Usage({
             title={name + ' · ' + description}
           >
             <span aria-hidden="true">
-              <Logo p={provider} />
+              <Logo p={provider === 'partner' ? 'google' : provider} />
             </span>
             <span className="quota-name">{name}</span>
             {source && <span className="quota-source">{source}</span>}
@@ -117,7 +132,7 @@ export function Usage({
               <>
                 <span className="quota-window">{window}</span>
                 <span className={'quota-track' + (low ? ' low' : '')} aria-hidden="true">
-                  <i style={{ width: value + '%' }} />
+                  <i style={{ width: (belowOne ? 1 : value) + '%' }} />
                 </span>
                 <span className={'quota-value' + (low ? ' low' : '')}>
                   {low && (
@@ -125,7 +140,7 @@ export function Usage({
                       !
                     </span>
                   )}
-                  {value}%
+                  {belowOne ? '<1%' : value + '%'}
                 </span>
               </>
             )}
@@ -172,8 +187,8 @@ function Meters({ account: a }: { account: Profile }) {
       {windows.map((w) => (
         <div className="meter" key={w.label}>
           <span>{w.label}</span>
-          <Bar pct={w.remaining + '%'} />
-          <b>{w.remaining}%</b>
+          <Bar pct={quotaPercent(w)} />
+          <b>{quotaPercent(w)}</b>
           <span>
             {w.reset
               ? new Date(w.reset).toLocaleString('zh-CN', {
@@ -369,7 +384,21 @@ export function Picker({
     return [...groups.values()]
   }
 
-  const rows = page === 'model' ? modelChoices(db, p, q, catalog(p)) : []
+  const partner = partnerProfile(db)
+  const partnerUsage = partner && quotaReading(partner.profile, !!db.refreshing, Date.now())
+  const partnerAmount =
+    partnerUsage?.value === undefined
+      ? partnerUsage?.source
+      : partnerUsage.belowOne
+        ? '<1%'
+        : partnerUsage.value + '%'
+  const partnerBlocked = t?.closed || t?.access === 'write' || t?.proposal
+  const rows =
+    page === 'model'
+      ? modelChoices(db, p, q, catalog(p)).map((row) =>
+          row.model.partner && partnerBlocked ? { ...row, disabled: true } : row,
+        )
+      : []
   const target = activeChoice(rows, cursor, q)
   const activeId = target ? 'model-choice-' + rows.indexOf(target) : undefined
   useLayoutEffect(() => {
@@ -410,12 +439,20 @@ export function Picker({
     setP(key)
     setPage('accounts')
   }
-  async function select(model: string, k: Provider) {
-    if (await act({ action: 'model', provider: k, id: t!.id, model })) close()
+  async function select({ model, provider, disabled }: Choice) {
+    if (disabled) return
+    if (
+      await act(
+        model.partner
+          ? { action: 'direct', value: 'partner', id: t!.id, model: model.id }
+          : { action: 'model', provider, id: t!.id, model: model.label },
+      )
+    )
+      close()
   }
   if (page === 'usage')
     return (
-      <div className="usage-panel account-overview">
+      <div className="usage-panel account-overview" data-partner={!!partner || undefined}>
         <div className="row panel-head">
           <b className="grow">剩余额度</b>
           <button
@@ -427,8 +464,45 @@ export function Picker({
             {db.refreshing ? '刷新中' : '刷新'}
           </button>
         </div>
-        {providers.map((k) => {
+        {(partner && (!db.tools.claude.version || current(db, 'claude').info?.signedOut)
+          ? (['codex', 'google', 'partner', 'claude'] as const)
+          : [...providers, ...(partner ? ['partner' as const] : [])]
+        ).map((k) => {
+          if (k === 'partner')
+            return (
+              partner && (
+                <section key={k} data-provider={k}>
+                  <div className="row">
+                    <img src={agy} width="17" height="17" alt="Antigravity" />
+                    <b>{partner.name}</b>
+                    <small className="grow">共享额度</small>
+                    <small>仅本轮只读</small>
+                  </div>
+                  <Catalog names={[...new Set(partner.models.map(displayModel))]} />
+                  <Meters account={partner.profile} />
+                </section>
+              )
+            )
           const acct = current(db, k)
+          if (
+            partner &&
+            k === 'claude' &&
+            !acct.manual &&
+            (!db.tools[k].version || acct.info?.signedOut)
+          )
+            return (
+              <section key={k} data-provider={k}>
+                <div className="row unavailable-provider">
+                  <Logo p={k} />
+                  <b>Claude Code</b>
+                  <small className="grow">{providerStatus(db.tools[k], acct)}</small>
+                  <button onClick={() => settings(k)}>
+                    {db.tools[k].version ? '登录说明' : '检查设置'}
+                    <ChevronRight />
+                  </button>
+                </div>
+              </section>
+            )
           return (
             <section key={k} data-provider={k}>
               <div className="row">
@@ -437,7 +511,7 @@ export function Picker({
                 ) : (
                   <Logo p={k} />
                 )}
-                <b>{quotaName(k)}</b>
+                <b>{k === 'claude' && partner ? 'Claude Code' : quotaName(k)}</b>
                 <small className="grow ellipsis">
                   {k === 'google' ? 'Antigravity' : acct.info?.plan}
                 </small>
@@ -590,7 +664,7 @@ export function Picker({
               }
               if (e.key === 'Enter') {
                 e.preventDefault()
-                if (target && !e.repeat) void select(target.model.label, target.provider)
+                if (target && !e.repeat) void select(target)
               }
             }}
           />
@@ -617,7 +691,11 @@ export function Picker({
                 >
                   <Logo p={k} />
                   <span className="grow">{names[k]}</span>
-                  <small>{catalog(k).filter((m) => m.id).length || ''}</small>
+                  <small>
+                    {(partner
+                      ? modelChoices(db, k, '', catalog(k)).filter((x) => x.model.id).length
+                      : catalog(k).filter((m) => m.id).length) || ''}
+                  </small>
                 </button>
               ))}
               <div className="collaboration-choice" role="group" aria-label="本轮协作">
@@ -693,6 +771,7 @@ export function Picker({
                     disabled,
                   } = choice
                   const chosen =
+                    !choice.model.partner &&
                     t.provider === k &&
                     (t.modelId === undefined ? t.model === m : t.modelId === id)
                   const focused = choice === target
@@ -714,11 +793,20 @@ export function Picker({
                         if (q && !disabled && !focused && (e.movementX || e.movementY))
                           point(key)
                       }}
-                      title={id || '沿用 CLI 配置'}
+                      title={
+                        choice.model.partner
+                          ? id +
+                            ' · 反重力，' +
+                            (partnerBlocked
+                              ? '请先恢复只读提问'
+                              : '只读提问一次，保留当前默认型号')
+                          : id || '沿用 CLI 配置'
+                      }
+                      data-route={choice.model.partner ? 'partner' : undefined}
                       disabled={disabled}
                       className={'model-row ' + (chosen ? 'active' : '')}
                       onClick={() => {
-                        void select(m, k)
+                        void select(choice)
                       }}
                     >
                       {q && (
@@ -727,23 +815,45 @@ export function Picker({
                         </span>
                       )}
                       <span className="grow ellipsis">
-                        {q ? m : displayModel({ id, label: m })}
+                        {q ? m : displayModel(choice.model)}
                         {!q && !id && rows.length === 1 && !disabled && (
                           <small className="model-origin">沿用 {names[k]} CLI 配置</small>
                         )}
                       </span>
-                      {!q && !chosen && index === 0 && id && (
+                      {!choice.model.partner && !q && !chosen && index === 0 && id && (
                         <small className="recommended">推荐</small>
                       )}
-                      {q && (
-                        <small>
-                          {names[k]}
-                          {detail && !['—', '…'].includes(detail) ? ' · ' + detail : ''}
+                      {choice.model.partner ? (
+                        <small className="partner-origin">
+                          {partnerBlocked
+                            ? '须先恢复只读'
+                            : disabled
+                              ? '共享额度用尽'
+                              : q
+                                ? '反重力 · 本轮只读'
+                                : '本轮只读'}
                         </small>
+                      ) : (
+                        q && (
+                          <small>
+                            {names[k]}
+                            {detail && !['—', '…'].includes(detail) ? ' · ' + detail : ''}
+                          </small>
+                        )
                       )}
                       {chosen && <Check />}
                     </button>
                   )
+                  if (!q && choice.model.partner && !rows[index - 1]?.model.partner)
+                    return (
+                      <React.Fragment key={key}>
+                        <div className="partner-heading row">
+                          <span className="grow">反重力</span>
+                          <span>共享剩余 {partnerAmount}</span>
+                        </div>
+                        {row}
+                      </React.Fragment>
+                    )
                   if (!chosen || q) return row
                   return (
                     <div key={key} className="selected-model">
@@ -820,7 +930,8 @@ export function Picker({
           </div>
         ) : (
           <div className="row model-footer">
-            {p === 'google' ? (
+            {p === 'claude' && blocked && rows.some((x) => x.model.partner) ? null : p ===
+              'google' ? (
               <span className="row" title={accountName(a)}>
                 <Logo p={p} />
                 Antigravity
@@ -832,7 +943,14 @@ export function Picker({
                 <ChevronDown />
               </button>
             )}
-            {blocked ? (
+            {blocked && rows.some((x) => x.model.partner) ? (
+              <>
+                <small className="grow">Claude Code · {providerStatus(db.tools[p], a)}</small>
+                <button className="blue" onClick={() => settings(p)}>
+                  {db.tools[p].version ? '登录说明' : '检查设置'}
+                </button>
+              </>
+            ) : blocked ? (
               <>
                 <small className="grow">{providerStatus(db.tools[p], a)}</small>
                 <button className="blue" onClick={() => settings(p)}>

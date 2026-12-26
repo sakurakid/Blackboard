@@ -1,3 +1,4 @@
+import { sender } from '../partner'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
@@ -10,7 +11,7 @@ import {
   CircleAlert,
   Pin,
 } from 'lucide-react'
-import { type Task, type Run, names } from '../shared'
+import { type Task, type Run } from '../shared'
 import { sameAnswer } from './same-answer'
 import { Rich } from './outputs'
 import { Logo } from './pickers'
@@ -109,7 +110,7 @@ function Working({ runs }: { runs: Run[] }) {
               title={action + '\n在子窗口查看操作记录'}
             >
               <Logo p={r.provider} />
-              {names[r.provider]}
+              {sender(r)}
               <span className="sheen ellipsis">{action}</span>
               <Time since={r.startedAt || Date.now()} />
               <ExternalLink />
@@ -144,7 +145,7 @@ function Working({ runs }: { runs: Run[] }) {
         ))}
       </span>
       <span className="sheen">
-        {[...new Set(active.map((r) => names[r.provider]))].join('、')} {title}
+        {[...new Set(active.map((r) => sender(r)))].join('、')} {title}
       </span>
       {plan && (
         <small>
@@ -198,7 +199,7 @@ function Answer({
   const [copied, copy] = useState(false)
   const [expanded, expand] = useState(false)
   const answer = run.native ? run.answer : summary(run.answer)
-  const prefix = '**' + names[run.provider] + '：**'
+  const prefix = '**' + sender(run) + '：**'
   const text =
     run.preview ||
     (answer.startsWith(prefix) && !/\n\s*\*\*[^*]+[：:]/.test(answer)
@@ -215,7 +216,7 @@ function Answer({
     <section className="message" id={'run-' + run.id}>
       <div className="by row">
         <Logo p={run.provider} />
-        <b>{names[run.provider]}</b>
+        <b>{sender(run)}</b>
         {run.files?.length && (!run.native || grouped) ? (
           <span title={run.files.join('、')} className="role ellipsis">
             {run.native
@@ -310,12 +311,12 @@ function ComparisonLinks({ finished }: { finished: Run[] }) {
       {finished.map((r) => (
         <button
           key={r.id}
-          title={'跳到 ' + names[r.provider] + ' 的回答'}
+          title={'跳到 ' + sender(r) + ' 的回答'}
           aria-controls={'run-' + r.id}
           onClick={(e) => jump(e.currentTarget, r.id)}
         >
           <Logo p={r.provider} />
-          {names[r.provider]}
+          {sender(r)}
         </button>
       ))}
     </nav>

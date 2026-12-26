@@ -13,6 +13,7 @@ import {
   Loader,
   Terminal,
 } from 'lucide-react'
+import { sender } from '../partner'
 import { names, type Task, type Run } from '../shared'
 import { Logo } from './pickers'
 import './progress.css'
@@ -152,11 +153,13 @@ function Turn({
       >
         <b className="ellipsis">
           {plan?.direct
-            ? plan.direct.kind === 'review'
-              ? names[leader] + ' 审阅'
-              : plan.direct.kind === 'synthesis'
-                ? names[leader] + ' 综合'
-                : '分别回答'
+            ? plan.direct.kind === 'partner'
+              ? sender(first)
+              : plan.direct.kind === 'review'
+                ? names[leader] + ' 审阅'
+                : plan.direct.kind === 'synthesis'
+                  ? names[leader] + ' 综合'
+                  : '分别回答'
             : team
               ? plan?.planner
                 ? names[leader] + ' 分工'

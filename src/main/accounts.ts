@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import type { AccountInfo, Profile, State, Tool } from '../shared'
 import { providers, type Provider, type Model } from '../shared'
-import { googleModels, codexModels, claudeModels } from './catalog'
+import { googleModels, partnerModels, codexModels, claudeModels } from './catalog'
 
 const missing = (note: string): AccountInfo => ({ windows: [], note, updated: Date.now() })
 export function masked(value: unknown) {
@@ -40,30 +40,53 @@ function parseWindows(limits: any): Profile['windows'] {
         reset >= 1e11
       )
         return []
-      const label = mins === 10080 ? '7 天' : mins % 60 === 0 ? mins / 60 + ' 小时' : mins + ' 分钟'
-      return [
-        { label, remaining: Math.round(100 - used), reset: new Date(reset * 1000).toISOString() },
-      ]
+      const label =
+        mins === 10080 ? '7 天' : mins % 60 === 0 ? mins / 60 + ' 小时' : mins + ' 分钟'
+      return [{ label, ...percent(100 - used), reset: new Date(reset * 1000).toISOString() }]
     })
     .sort((x, y) => Number(x.label.split(' ')[0]) - Number(y.label.split(' ')[0]))
 }
+function percent(value: number) {
+  return value > 0 && value < 1
+    ? { remaining: 0, belowOne: true as const }
+    : { remaining: Math.round(value) }
+}
 export function googleWindows(result: any): Profile['windows'] {
+  return agyWindows(result, false)
+}
+export function partnerWindows(result: any): Profile['windows'] {
+  return agyWindows(result, true)
+}
+function agyWindows(result: any, partner: boolean): Profile['windows'] {
   const groups = result?.command?.data?.groups
   if (!Array.isArray(groups)) return []
-  // Third-party models in Antigravity have a separate quota. They are not the user's Codex or Claude balance.
-  const buckets = groups.find(
-    (g) => /^gemini\b/i.test(g.name) || g.buckets?.some((b: any) => b.id?.startsWith('gemini-')),
-  )?.buckets
-  if (!Array.isArray(buckets)) return []
-  return buckets
-    .flatMap((b) => {
-      const n = b.remaining_fraction,
-        reset = b.reset_time
-      if (!Number.isFinite(n) || n < 0 || n > 1 || (reset && !(Date.parse(reset) > Date.now())))
-        return []
-      const label = b.window === 'weekly' ? '7 天' : b.window === '5h' ? '5 小时' : b.window
-      if (!label) return []
-      return [{ label, remaining: Math.round(n * 100), reset: reset || '' }]
+  // An explicit pool ID wins over the label. Never mix in a different pool.
+  return groups
+    .flatMap((group) => {
+      if (!Array.isArray(group?.buckets)) return []
+      const matchingName = partner
+        ? /^Claude and GPT models$/i.test(group.name)
+        : /^Gemini\b/i.test(group.name)
+      return group.buckets.flatMap((b: any) => {
+        const n = b?.remaining_fraction,
+          reset = b?.reset_time
+        if (
+          b?.id
+            ? typeof b.id !== 'string' || !b.id.startsWith(partner ? '3p-' : 'gemini-')
+            : !matchingName
+        )
+          return []
+        if (
+          !Number.isFinite(n) ||
+          n < 0 ||
+          n > 1 ||
+          (reset && (typeof reset !== 'string' || !(Date.parse(reset) > Date.now())))
+        )
+          return []
+        const label = b.window === 'weekly' ? '7 天' : b.window === '5h' ? '5 小时' : b.window
+        if (!label || typeof label !== 'string' || label.length > 32) return []
+        return [{ label, ...percent(n * 100), reset: reset || '' }]
+      })
     })
     .sort((x, y) => (x.label === '5 小时' ? -1 : y.label === '5 小时' ? 1 : 0))
 }
@@ -260,10 +283,16 @@ async function googleAccount(bin: string, dir: string, signal: AbortSignal): Pro
       return { ...missing('未登录，请运行 agy login'), signedOut: true }
     return missing('无法读取 Google 登录状态')
   }
-  const info = { ...missing('未获取到 Gemini 额度'), identity }
+  const info: AccountInfo = {
+    ...missing('未获取到 Gemini 额度'),
+    identity,
+    partner: { models: [], windows: [] },
+  }
   try {
     const res = await exec(bin, ['usage', '--json'], options)
-    info.windows = googleWindows(JSON.parse(res.stdout))
+    const data = JSON.parse(res.stdout)
+    info.windows = googleWindows(data)
+    info.partner!.windows = partnerWindows(data)
     if (info.windows.length) info.note = ''
   } catch {}
   return info
@@ -397,6 +426,7 @@ export class Accounts {
                 data = local
               } else data = await selected
             } else if (p === 'google') {
+              let partners: Model[] = []
               const catalog = google.path
                 ? exec(google.path, ['models'], {
                     cwd: this.dir,
@@ -404,7 +434,10 @@ export class Accounts {
                     timeout: 15000,
                     windowsHide: true,
                   })
-                    .then((r) => googleModels(r.stdout))
+                    .then((r) => {
+                      partners = partnerModels(r.stdout)
+                      return googleModels(r.stdout)
+                    })
                     .catch(() => [])
                 : Promise.resolve([])
               const [account] = await Promise.all([
@@ -416,6 +449,8 @@ export class Accounts {
                   }
                 }),
               ])
+              if (account.partner && partners.length) account.partner.models = partners
+              else delete account.partner
               data = account
             } else {
               if (native) models.push(...claudeModels())

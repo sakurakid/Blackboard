@@ -1,6 +1,7 @@
+import { sender } from '../partner'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
-import { names, turnRoot, type Task } from '../shared'
+import { turnRoot, type Task } from '../shared'
 import { thread } from './thread'
 import { atomic, hash } from './workspace'
 
@@ -68,7 +69,7 @@ export class PendingSaves {
           const runs = t.runs.filter((r) => turnRoot(r) === root)
           lines.push(last.dispatch?.message || last.prompt)
           for (const r of runs) {
-            if (r.answer) lines.push(names[r.provider] + '\n' + r.answer)
+            if (r.answer) lines.push(sender(r) + '\n' + r.answer)
           }
         }
       }

@@ -1,5 +1,5 @@
+import { sender } from '../partner'
 import type { Task } from '../shared'
-import { names } from '../shared'
 import { redact } from './providers'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -20,7 +20,7 @@ export function pinAnswer(t: Task, id: string) {
   if (!r || r.state !== '已完成' || !r.answer.trim() || r.isolated)
     throw Error('请选一条已完成且已合入的回复')
   const value = redact(r.answer.trim())
-  const label = '### ' + names[r.provider] + ' · ' + r.time
+  const label = '### ' + sender(r) + ' · ' + r.time
   const block = label + '\n\n' + value
   if (t.board.includes(block)) throw Error('这条回复已在黑板中')
   const next = [t.board.trimEnd(), block].filter(Boolean).join('\n\n')

@@ -97,7 +97,7 @@ export function googleVision(
     } else if (m.id === 2) {
       sessionId = m.result?.sessionId
       if (!sessionId || !m.result.models?.availableModels?.some((v: any) => v.modelId === model))
-        return done('图片会话未提供当前 Gemini 型号')
+        return done('图片会话未提供所选反重力型号')
       send(3, 'session/set_model', { sessionId, modelId: model })
     } else if (m.id === 3 && checks) {
       send(5, 'session/set_mode', { sessionId, modeId: 'accept-edits' })
@@ -110,7 +110,7 @@ export function googleVision(
       done(
         m.result?.stopReason === 'end_turn' && answer.trim()
           ? undefined
-          : 'Gemini 没有完成图片回复',
+          : '反重力没有完成图片回复',
       )
   }
 }

@@ -1,3 +1,4 @@
+import { sender } from '../partner'
 import { hash } from './workspace'
 import { names, providers, type Detail, type Run, type Task } from '../shared'
 
@@ -6,7 +7,7 @@ export function thread(t: Pick<Task, 'runs'>, legacy = false) {
     .filter((r) => r.state === '已完成')
     .map(
       (r) =>
-        `## ${names[r.provider]} · ${legacy ? r.model + ' · ' + r.account + ' · ' : ''}${r.time}\n\n${r.dispatch?.index === 0 ? r.dispatch.message : r.prompt}\n\n${r.isolated ? '此步的改动未合入任务工作树。\n' : ''}${r.answer}`,
+        `## ${sender(r)} · ${legacy ? r.model + ' · ' + r.account + ' · ' : ''}${r.time}\n\n${r.dispatch?.index === 0 ? r.dispatch.message : r.prompt}\n\n${r.isolated ? '此步的改动未合入任务工作树。\n' : ''}${r.answer}`,
     )
     .join('\n\n')
 }

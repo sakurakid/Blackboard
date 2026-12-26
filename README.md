@@ -156,15 +156,16 @@ Windows 版需保留整个 `dist/windows` 目录。关闭应用后再重新打�
 | --- | --- |
 | Codex | 本机 CLI 的可见型号，按 CLI 返回顺序排列。默认模型放在最后 |
 | Google | 由 Antigravity 的 `agy models` 读取 Gemini，按原系列顺序排列，同系列合并显示，另选思考强度。搜索完整 ID 也能直接选档 |
-| Claude | 优先显示已配置的 Opus 型号。Opus、Sonnet、Haiku 为 CLI 别名，具体版本和权限由中转站决定 |
+| 反重力共享型号 | 登录后的 `agy models` 如列出 Claude 或 GPT，可从 Google 分类或按名称搜索。Claude 分类也能找到反重力的 Claude |
+| Claude Code | 优先显示已配置的 Opus 型号。Opus、Sonnet、Haiku 为 CLI 别名，具体版本和权限由中转站决定 |
 
-点选跨厂商型号只更新下次发送的选择。型号清单不保证每项都有调用权限。
+选中[反重力的共享型号](docs/previews/windows/partner-choice.png)后，输入区会标出「反重力 · 仅本轮」，可以换推理档位或取消。发送时只问这个型号一次，只读，保留原来的默认型号和协作设置。失败后保留问题，重新确认型号才会再发。重启后也要重新确认。型号清单不保证每项都有调用权限。
 
 ## 账号与额度
 
 按 Ctrl+, 打开[模型与账号](docs/previews/windows/settings.png)，用左右方向键切换工具。已检测表示能读到本机程序版本。登录状态以工具返回的信息为准。遇到问题时，点输入框上方的「配置方法」或「登录说明」直接查看当前工具。复制命令后自行在终端运行。独立账号的额度需要点「保存记录」才会写入。
 
-右下角的[额度栏](docs/previews/windows/quota-summary.png)并排显示当前可选的工具，收起侧栏、切换项目或让多家分别回答都不改变顺序。每家显示当前账号剩余比例最低的时段。比如「Codex 5h 62%」表示 5 小时窗口剩 62%，「Gemini 7d 76%」表示 7 天窗口剩 76%。同一账号下的型号可能共享额度。低至 20% 时出现提醒，真实的 0% 仍然显示。
+右下角的[额度栏](docs/previews/windows/quota-summary.png)并排显示当前可选的额度组，收起侧栏、切换项目或让多家分别回答都不改变顺序。每家显示当前账号剩余比例最低的时段。比如「Codex 5h 62%」表示 5 小时窗口剩 62%，「Gemini 7d 76%」表示 7 天窗口剩 76%。同一账号下的型号可能共享额度。低至 20% 时出现提醒，低于 1% 但仍有余量时显示「<1%」，用尽时显示「0%」。
 
 点开[额度面板](docs/previews/windows/quota.png)可查看具体型号、各时段余量和重置时间，切换账号或立即刷新。未安装、检测失败、没有可选型号或明确未登录的工具只在详情列出。额度未知和中转配置单独标注。按 Esc 收起。
 
@@ -173,7 +174,7 @@ Windows 版需保留整个 `dist/windows` 目录。关闭应用后再重新打�
 | 来源 | 显示与使用 |
 | --- | --- |
 | ChatGPT 登录的 Codex CLI | 脱敏邮箱、套餐、服务返回的额度窗口和重置时间。只返回周额度时只显示周额度 |
-| Google Antigravity CLI | 本机 agy 直接执行 Gemini 任务并查询该组的剩余额度，无需单独安装 gemini 命令 |
+| Google Antigravity CLI | 本机 agy 执行 Gemini 任务。反重力另有可用的 Claude 或 GPT 时，单列[共享额度](https://antigravity.google/docs/cli/commands/usage/)，与 Gemini、Codex 和独立 Claude Code 的读数分开 |
 | Claude Code 中转 | 沿用本机配置，显示“中转站”。不要求填写额度 |
 
 应用不复制本机登录令牌。各 CLI 沿用自身的认证与存储位置。新增隔离账号仍使用工程内的单独目录。

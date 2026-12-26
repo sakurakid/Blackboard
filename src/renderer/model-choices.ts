@@ -1,4 +1,6 @@
-import { names, providers, type Model, type Provider, type Snapshot } from '../shared'
+import { partnerProblem } from '../partner'
+import { current } from './provider-settings'
+import { family, names, providers, type Model, type Provider, type Snapshot } from '../shared'
 
 export type Choice = { provider: Provider; model: Model; disabled: boolean; key: string }
 
@@ -32,7 +34,30 @@ export function modelChoices(
   const result: (Choice & { rank: number })[] = []
   for (const p of terms.length ? providers : [provider]) {
     const tool = db.tools[p]
-    const catalog = terms.length ? tool.catalog || [] : browse
+    const items = terms.length ? tool.catalog || [] : browse
+    const account = current(db, p)
+    const sourceInfo =
+      p === 'google' || (!terms.length && p === 'claude') ? current(db, 'google') : undefined
+    // The same route is discoverable under its CLI and its actual model
+    // family. Full-text search lists it only once, under Antigravity.
+    const pool =
+      sourceInfo?.native && db.tools.google.version && !sourceInfo.info?.signedOut
+        ? sourceInfo.info?.partner?.models || []
+        : []
+    const families = new Set<string>()
+    const extra = terms.length
+      ? pool
+      : pool.filter((m) => {
+          if (p === 'claude' && !m.id.startsWith('claude-')) return false
+          const key = family(m)
+          if (families.has(key)) return false
+          families.add(key)
+          return true
+        })
+    const catalog =
+      p === 'claude' && extra.length && (!tool.version || account?.info?.signedOut)
+        ? extra
+        : [...items, ...extra]
     const source = (names[p] + ' ' + aliases[p]).toLowerCase()
     for (const model of catalog) {
       if (!model.id && db.refreshing && catalog.length <= 1) continue
@@ -40,7 +65,8 @@ export function modelChoices(
       if (terms.length) {
         const label = model.label.toLowerCase()
         const id = model.id.toLowerCase()
-        const text = source + ' ' + label + ' ' + id
+        const text =
+          (model.partner ? 'antigravity 反重力 agy' : source) + ' ' + label + ' ' + id
         if (!terms.every((term) => text.includes(term))) continue
         rank =
           id === exact
@@ -52,10 +78,12 @@ export function modelChoices(
                 : 3
       }
       result.push({
-        provider: p,
+        provider: model.partner ? 'google' : p,
         model,
-        disabled: !tool.version,
-        key: p + ':' + model.id,
+        disabled: model.partner
+          ? !!partnerProblem(sourceInfo?.info, model.id)
+          : !tool.version || !!account?.info?.signedOut,
+        key: (model.partner ? 'partner' : p) + ':' + model.id,
         rank,
       })
     }

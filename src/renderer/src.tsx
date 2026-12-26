@@ -16,7 +16,8 @@ import { Diff, FileLabel, ChangeList, OlderNotes } from './review'
 import { ReviewNotes } from './review-notes'
 import { canWrite, restrictEdits } from '../intent'
 import { OutputLink } from './outputs'
-import { RecipientBar } from './recipients'
+import { partnerProblem } from '../partner'
+import { PartnerBar, RecipientBar } from './recipients'
 import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
 import { Turns, PreviewImage, commitAnchor } from './turns'
 import { RunWindow } from './run-window'
@@ -440,7 +441,17 @@ function App() {
     dismissCompactPanel,
   } = usePanels(t, discussing, filesChanged, executing)
   const options = t && db ? shortcuts(db, t) : undefined
-  const missingRecipient = !!options?.recipients?.missing.length || !!options?.staleSource
+  const partnerInfo = direct?.kind === 'partner' && db ? current(db, 'google').info : undefined
+  const partnerIssue =
+    direct?.kind === 'partner'
+      ? !db?.tools.google.version
+        ? '未找到反重力 CLI'
+        : partnerProblem(partnerInfo, direct.model?.id || '')
+      : ''
+  const missingRecipient =
+    direct?.kind === 'partner'
+      ? !!db?.confirmPartner || !!partnerIssue
+      : !!options?.recipients?.missing.length || !!options?.staleSource
   const setRecipients = async (kind: Direct['kind'], recipients?: Provider[]) => {
     if (!options || !t || !recipients) return
     await act({
@@ -1672,16 +1683,20 @@ function App() {
                     ) : null
                   }
                 />
-                {!running && (r?.dispatch?.planner || r?.dispatch?.direct) && lastError(t) && (
-                  <Resume
-                    key={r.dispatch.id}
-                    task={t}
-                    db={db}
-                    draft={draft}
-                    act={act}
-                    busy={busy || !!db.saveIssue}
-                  />
-                )}
+                {!running &&
+                  direct?.kind !== 'partner' &&
+                  r?.dispatch?.direct?.kind !== 'partner' &&
+                  (r?.dispatch?.planner || r?.dispatch?.direct) &&
+                  lastError(t) && (
+                    <Resume
+                      key={r.dispatch.id}
+                      task={t}
+                      db={db}
+                      draft={draft}
+                      act={act}
+                      busy={busy || !!db.saveIssue}
+                    />
+                  )}
                 {t.proposal && (
                   <div className="result">
                     <div className="row delivery">
@@ -1788,19 +1803,42 @@ function App() {
                 className={'box ' + (pictures.dragging ? 'dragging' : '')}
                 {...pictures.handlers}
               >
-                {direct && options?.recipients && (
-                  <RecipientBar
-                    key={t.id + directKey(direct)}
+                {direct?.kind === 'partner' ? (
+                  <PartnerBar
                     target={direct}
-                    alternatives={
-                      direct.kind === 'synthesis' ? options.synthesizers : options.reviewers
-                    }
-                    stale={options.staleSource}
-                    state={options.recipients}
+                    models={partnerInfo?.partner?.models || []}
+                    issue={partnerIssue}
+                    confirm={!!db.confirmPartner}
                     busy={busy}
-                    choose={(providers) => setRecipients(direct.kind, providers)}
+                    choose={(model) =>
+                      act({
+                        action: 'direct',
+                        value: 'partner',
+                        id: t.id,
+                        model,
+                        directKey: directKey(direct),
+                      })
+                    }
+                    refresh={() => act({ action: 'syncAccounts', value: 'force' })}
+                    refreshing={!!db.refreshing}
                     cancel={() => action('direct', '')}
                   />
+                ) : (
+                  direct &&
+                  options?.recipients && (
+                    <RecipientBar
+                      key={t.id + directKey(direct)}
+                      target={direct}
+                      alternatives={
+                        direct.kind === 'synthesis' ? options.synthesizers : options.reviewers
+                      }
+                      stale={options.staleSource}
+                      state={options.recipients}
+                      busy={busy}
+                      choose={(providers) => setRecipients(direct.kind, providers)}
+                      cancel={() => action('direct', '')}
+                    />
+                  )
                 )}
                 {pictures.dragging && <div className="dropzone">松开添加图片</div>}
                 {(!!t.attachments?.length || pictures.uploading) && (
@@ -1848,13 +1886,15 @@ function App() {
                           ? reviewPrompt
                           : direct?.kind === 'synthesis'
                             ? '希望怎样比较上轮回答？'
-                            : direct
-                              ? '写下问题，每家独立回答…'
-                              : discussing
-                                ? '说说你的想法，也可以粘贴截图…'
-                                : t.runs.length
-                                  ? '继续提问，或说说要改什么…'
-                                  : '输入需求，粘贴图片，或直接点名模型…'
+                            : direct?.kind === 'partner'
+                              ? '写下问题，只问本轮选中的型号…'
+                              : direct
+                                ? '写下问题，每家独立回答…'
+                                : discussing
+                                  ? '说说你的想法，也可以粘贴截图…'
+                                  : t.runs.length
+                                    ? '继续提问，或说说要改什么…'
+                                    : '输入需求，粘贴图片，或直接点名模型…'
                   }
                   onChange={(e) => updateDraft(e.target.value)}
                   onKeyDown={(e) => {
