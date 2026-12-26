@@ -33,9 +33,9 @@ npm run smoke:win
 - `npm run win` 先执行 TypeScript 检查，再编译主进程、工作进程、预加载脚本和界面，最后生成 `dist/windows/Blackboard.exe` 和所需资源。重新打包前关闭应用，保留 `dist/windows` 内的构建清单。
 - `npm run smoke:win` 直接启动刚打包的应用，使用隔离数据和本地测试脚本。失败时可在 PowerShell 里设置 `$env:DESK_APP = (Resolve-Path 'dist/windows/Blackboard.exe').Path`，再用 `node tests/workflow-smoke.cjs` 等命令单独重跑。
 
-### 0.2.1 的 Windows x64 验证
+### 0.2.3 的 Windows x64 验证
 
-本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试共 170 项，167 项通过，0 项失败。两个需主动开启的 CLI 回环测试和一个仅在非 Windows 系统运行的 CLI 用例跳过。
+本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试开启本机回环后共 175 项，174 项通过，0 项失败。Codex CLI 0.179.0 在临时用户目录连接本地模拟服务，完成讨论、只读评审和开发三种请求。未安装 Claude，跳过其真实 CLI 回环，另用模拟 CLI 验证协作。Windows 子进程测试核对了中文工作目录、断流和停止后的孙进程退出。
 
 | 打包版测试 | 实际核对内容 |
 | --- | --- |

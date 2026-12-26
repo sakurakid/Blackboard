@@ -163,8 +163,13 @@ export function args(r: Run, workspace?: string, dir?: string, allowed = project
         '--skip-git-repo-check',
         '--ignore-user-config',
         '--no-subagents',
-        '--no-read-memories',
-        ...(workspace ? ['--web-search', 'disabled'] : ['-c', 'features.shell_tool=false']),
+        '-c',
+        'memories.use_memories=false',
+        '-c',
+        'memories.generate_memories=false',
+        '-c',
+        'web_search="disabled"',
+        ...(!workspace ? ['-c', 'features.shell_tool=false'] : []),
         ...(r.effort ? ['-c', 'model_reasoning_effort=' + JSON.stringify(r.effort)] : []),
         ...(r.fast ? ['-c', 'service_tier="fast"'] : []),
         ...model,
@@ -553,10 +558,11 @@ export function run(
     if (stopped) {
       if (!win) terminate(true)
       r.state = '已中断'
+      r.answer = ''
       r.error = stopped
     } else if (
       failed ||
-      (workspace && !complete) ||
+      !complete ||
       (!visionFinished && code !== 0) ||
       (!r.answer && !r.images?.length)
     ) {
@@ -567,10 +573,23 @@ export function run(
           r.provider === 'google' && workspace
             ? 'Google 请求的操作需要授权。可在消息中写明项目内的文件路径，或换模型重试。'
             : 'CLI 未获准执行本轮操作，请指定项目内测试文件或使用项目测试命令'
+      const flag = diagnostic.match(
+        /(?:unexpected argument|unknown (?:argument|option)|unrecognized (?:argument|option))[:\s]+['"]?(--[a-z][a-z0-9-]*)/i,
+      )?.[1]
+      if (flag)
+        diagnostic = '本机 CLI 不支持参数 ' + flag + '，请更新 CLI 或在设置里切换程序后重试。'
+      else if (
+        /not (?:logged|signed) in|login required|please (?:log|sign) in|authentication required|\b401 unauthorized\b/i.test(
+          diagnostic,
+        )
+      )
+        diagnostic = '登录已失效，请先在本机 CLI 登录，再回到这里重试。'
       r.error =
         redact(diagnostic.slice(-500)) ||
-        (workspace && !complete
-          ? 'CLI 未发出完成事件，请核对工作目录'
+        (!complete
+          ? workspace
+            ? 'CLI 未发出完成事件，请先核对工作目录，再重试。'
+            : 'CLI 未发出完成事件，回答可能不完整，请重试。'
           : '未收到有效回答，请检查本地登录、版本和模型权限')
     } else r.state = '已完成'
     done()

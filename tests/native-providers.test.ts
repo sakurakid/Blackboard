@@ -29,6 +29,16 @@ test('只有显式提供工作目录才开放文件工具，保留本地沙箱�
   assert(args(turn('codex')).includes('read-only'))
   const codex = args(turn('codex'), workspace, logs)
   assert(codex.includes('workspace-write'))
+  for (const flags of [
+    codex,
+    args(turn('codex')),
+    args({ ...turn('codex'), mode: '审阅' }, workspace),
+  ]) {
+    assert(flags.includes('memories.use_memories=false'))
+    assert(flags.includes('memories.generate_memories=false'))
+    assert(flags.includes('web_search="disabled"'))
+    assert(!flags.includes('--no-read-memories'))
+  }
   assert(!codex.includes('--ignore-rules'))
   assert(!codex.includes('features.shell_tool=false'))
   assert(args(turn('claude')).includes('dontAsk'))
@@ -37,7 +47,9 @@ test('只有显式提供工作目录才开放文件工具，保留本地沙箱�
   assert(claude.includes('Bash(npm test)'))
   assert(claude.includes('--strict-mcp-config'))
   const sandbox = JSON.parse(claude[claude.indexOf('--settings') + 1]).sandbox
-  assert(sandbox.enabled && !sandbox.allowUnsandboxedCommands && !sandbox.autoAllowBashIfSandboxed)
+  assert(
+    sandbox.enabled && !sandbox.allowUnsandboxedCommands && !sandbox.autoAllowBashIfSandboxed,
+  )
   const google = args(turn('google'), workspace, logs)
   assert(google.includes('--sandbox') && google.includes('--no-server'))
   assert.equal(google[google.indexOf('--log-file') + 1], path.join(logs, 'agy.log'))
@@ -225,7 +237,7 @@ test('带图的 Gemini 仅对当前会话的测试入口授予一次执行权限
 
 test(
   'CLI 在空工作树直接写文件，消息从 stdin 传入，未收到完成事件时不交付中间回复',
-  { skip: process.platform === 'win32' },
+  { timeout: 20000 },
   async (t) => {
     const parent = path.resolve('.local-data/checks')
     fs.mkdirSync(parent, { recursive: true })
@@ -233,23 +245,30 @@ test(
     t.after(() => fs.rmSync(root, { recursive: true, force: true }))
     const work = path.join(root, '新项目')
     fs.mkdirSync(work)
-    const bin = path.join(root, 'codex')
-    fs.writeFileSync(
-      bin,
+    const { writeCli } = require('./fixture-cli.cjs')
+    const bin = writeCli(
+      root,
+      'codex',
       `#!/usr/bin/env node
     const fs=require('fs')
     const msg=fs.readFileSync(0,'utf8')
+    if(msg==='讨论断线') {
+      console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',phase:'final_answer',text:'不完整的讨论'}}))
+      return
+    }
     if(process.argv.includes(msg)||process.env.PWD!==process.cwd()||process.env.GIT_DIR) process.exit(2)
     fs.writeFileSync('hello.txt',msg)
     console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',phase:'commentary',text:'中间回复'}}))
+    if(msg==='版本')console.error("error: unexpected argument '--example' found")
+    if(msg==='登录')console.error('401 Unauthorized: login required')
     if(msg==='失败')console.log(JSON.stringify({type:'turn.failed',error:{message:'限流'}}))
     if(msg==='受限')console.log(JSON.stringify({type:'turn.failed',error:{message:'agy: no output produced — a tool required the command permission: --dangerously-skip-permissions'}}))
+    if(msg==='断线')console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',phase:'final_answer',text:'半截回答'}}))
     if(msg==='仅进度')console.log(JSON.stringify({type:'turn.completed'}))
     if(msg==='执行'){
       console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',phase:'final_answer',text:'已写入'}}))
       console.log(JSON.stringify({type:'turn.completed'}))
     }`,
-      { mode: 0o700 },
     )
     const tool: Tool = {
       path: bin,
@@ -268,11 +287,18 @@ test(
     const completed = await invoke('执行')
     assert.equal(completed.state, '已完成')
     assert.equal(completed.answer, '已写入')
+    const chat = { ...turn('codex'), mode: '讨论' as const }
+    await new Promise<void>((done) => run(root, tool, chat, '讨论断线', done))
+    assert.equal(chat.state, '失败')
+    assert.equal(chat.answer, '')
+    assert.match(chat.error || '', /完成事件/)
+    assert.match((await invoke('版本')).error || '', /不支持参数 --example.*更新/)
+    assert.match((await invoke('登录')).error || '', /登录.*重试/)
     const blocked = await invoke('受限')
     assert.equal(blocked.state, '失败')
     assert.match(blocked.error || '', /未获准/)
     assert.doesNotMatch(blocked.error || '', /dangerously/)
-    for (const input of ['失败', '中断', '仅进度']) {
+    for (const input of ['失败', '中断', '仅进度', '断线']) {
       const r = await invoke(input)
       assert.equal(r.state, '失败')
       assert.equal(r.answer, '')
@@ -283,3 +309,41 @@ test(
     }
   },
 )
+
+test('讨论模式下每家 CLI 都必须给出完成事件，携带半截正文的零退出码仍是失败', async (ctx) => {
+  const base = path.resolve('.local-data/checks')
+  fs.mkdirSync(base, { recursive: true })
+  const root = fs.mkdtempSync(path.join(base, 'chat-end-'))
+  ctx.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const { writeCli } = require('./fixture-cli.cjs')
+  for (const provider of ['codex', 'claude', 'google'] as const) {
+    const packet =
+      provider === 'codex'
+        ? { type: 'item.completed', item: { type: 'agent_message', text: '未完成' } }
+        : provider === 'claude'
+          ? { type: 'assistant', message: { content: [{ type: 'text', text: '未完成' }] } }
+          : { event: 'message', message: { role: 'model', content: '未完成' } }
+    const bin = writeCli(
+      root,
+      provider,
+      [
+        '#!/usr/bin/env node',
+        'require("node:fs").readFileSync(0)',
+        'console.log(' + JSON.stringify(JSON.stringify(packet)) + ')',
+      ].join('\n'),
+    )
+    const tool: Tool = {
+      path: bin,
+      paths: [bin],
+      version: 'fixture',
+      account: '本机',
+      profiles: [{ name: '本机', native: true, windows: [] }],
+    }
+    const r = turn(provider)
+    r.mode = '讨论'
+    await new Promise<void>((done) => run(root, tool, r, '请回复', done))
+    assert.equal(r.state, '失败', provider)
+    assert.equal(r.answer, '', provider)
+    assert.match(r.error || '', /完成事件.*重试/, provider)
+  }
+})
