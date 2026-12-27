@@ -68,14 +68,19 @@ export function TestDetail({
     !detail.changes.some((file) => file.kind === '?') &&
     !running
   const borrow = canStart && detail.canBorrow
-  // Preparing a copy can fail before the command starts. Only an actual
-  // run on this version can make copying the explicit primary action.
   const usedCopy = test?.localDependencies && test.exitCode != null
   const repeatCopy = borrow && !stale && usedCopy
+  const hint = borrow && current?.state === '失败' && detail.borrowHint
+  const preferCopy = repeatCopy || !!hint
   const needsDeps = current?.state === '失败' && !!current.missingDependency
   const directLabel = !test ? '开始测试' : stale && changed ? '确认并重测' : '重新测试'
-  const copyLabel =
-    current && usedCopy ? (repeatCopy ? '用本地依赖重测' : '不复制依赖重测') : ''
+  const copyLabel = hint
+    ? '用本地依赖测试'
+    : current && usedCopy
+      ? repeatCopy
+        ? '用本地依赖重测'
+        : '不复制依赖重测'
+      : ''
   const elapsed =
     test?.duration != null && !test.unavailable && !test.missingDependency
       ? (test.duration / 1000).toFixed(1) + ' s'
@@ -132,17 +137,23 @@ export function TestDetail({
         {borrow && (
           <div className="borrow-test">
             <span>
-              {repeatCopy
-                ? '上次用了副本。重测时重新复制，用后清理。'
-                : '包清单与锁文件一致，可临时复制原项目的依赖。测试后自动清理副本。'}
+              {hint ? (
+                <>
+                  缺少 <b>{hint}</b>。可临时复制原项目的依赖目录，测试后自动清理副本。
+                </>
+              ) : repeatCopy ? (
+                '上次用了副本。重测时重新复制，用后清理。'
+              ) : (
+                '包清单与锁文件一致，可临时复制原项目的依赖。测试后自动清理副本。'
+              )}
             </span>
             <button
-              key={repeatCopy ? 'direct' : 'copy'}
+              key={preferCopy ? 'direct' : 'copy'}
               className="fix-tests"
               disabled={busy}
-              onClick={() => start(repeatCopy ? '' : 'dependencies')}
+              onClick={() => start(preferCopy ? '' : 'dependencies')}
             >
-              {repeatCopy ? '不复制依赖重测' : '用本地依赖测试'} <ArrowRight />
+              {preferCopy ? '不复制依赖重测' : '用本地依赖测试'} <ArrowRight />
             </button>
           </div>
         )}
@@ -211,10 +222,10 @@ export function TestDetail({
         )}
         {canStart && !checking && !(needsDeps && borrow) && (
           <button
-            key={repeatCopy ? 'copy' : 'direct'}
+            key={preferCopy ? 'copy' : 'direct'}
             className="primary"
             disabled={busy}
-            onClick={() => start(repeatCopy ? 'dependencies' : '')}
+            onClick={() => start(preferCopy ? 'dependencies' : '')}
           >
             {copyLabel || directLabel}
           </button>

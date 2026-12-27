@@ -396,6 +396,7 @@ export type Detail = {
   reviewBasis?: { count: number; clipped: boolean; partial: boolean; test?: TestResult['state'] }
   comparison?: { revision: string; providers: Provider[]; excerpt: boolean }
   canBorrow?: boolean
+  borrowHint?: string
   rules?: string[]
   hasThread?: true
   contextKey?: string

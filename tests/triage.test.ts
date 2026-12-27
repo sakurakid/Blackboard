@@ -686,6 +686,11 @@ test('顶栏和文件计数共用一个差异入口，测试失败保留实测�
     failed.actions.map((a) => a.kind),
     ['test'],
   )
+  const copy = triageState(task, { ...detail, canBorrow: true, borrowHint: 'diff' }, opts)!
+  assert.deepEqual(
+    [copy.badge, copy.summary, copy.actions.map((a) => a.kind)],
+    ['测试失败', '缺少 diff', ['test']],
+  )
   task.test!.missingDependency = 'diff'
   const missing = triageState(task, detail, opts)!
   assert.deepEqual([missing.badge, missing.summary], ['未运行 · 缺少依赖', 'diff'])

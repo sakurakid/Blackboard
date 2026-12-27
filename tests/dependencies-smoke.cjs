@@ -186,8 +186,37 @@ async function whileLocked(file, check) {
       .waitFor()
     const failed = (await state()).tasks[0].test
     assert.match(failed.output, /缺少 diff|Cannot find module/)
-    await page.locator('.triage-action[data-action="test"]').click()
-    await dialog.getByText('用本地依赖测试').waitFor()
+    const checkHint = async (result) => {
+      const bar = page.locator('.triage-bar')
+      if (!result.missingDependency) {
+        assert.equal(result.state, '失败')
+        assert.equal(result.exitCode, 1)
+        assert.equal(await bar.locator('.triage-badge').innerText(), '测试失败')
+        assert.equal(await bar.locator('.triage-summary').innerText(), '缺少 diff')
+        assert.equal(await page.getByText('带日志修复', { exact: true }).count(), 0)
+        await page.screenshot({
+          path: path.join(evidence, 'dependency-hint.png'),
+          scale: 'css',
+        })
+      }
+      await bar.locator('.triage-action[data-action="test"]').click()
+      await dialog.getByText('用本地依赖测试').waitFor()
+      if (!result.missingDependency) {
+        assert.equal(await dialog.locator('.primary').innerText(), '用本地依赖测试')
+        assert.equal(await dialog.getByText('不复制依赖重测').count(), 1)
+        assert.equal(await dialog.getByText('带日志修复', { exact: true }).count(), 1)
+        assert.match(
+          await dialog.locator('pre.document').innerText(),
+          /Cannot find module 'diff'[\s\S]+退出码 1/,
+        )
+        assert.match(await dialog.locator('.borrow-test').innerText(), /diff.*临时复制.*清理/)
+        assert.equal((await state()).tasks[0].test.output, result.output)
+        console.log(
+          'Node failure shows a local dependency hint while retaining the command log and draft option',
+        )
+      }
+    }
+    await checkHint(failed)
     await page.screenshot({ path: path.join(evidence, 'dependency.png'), scale: 'css' })
     if (process.platform === 'win32' && process.env.DESK_APP && process.env.DESK_TEST === '1') {
       const data = path.dirname(await app.evaluate(({ app }) => app.getPath('userData')))
@@ -282,7 +311,7 @@ async function whileLocked(file, check) {
     const failedAction = page.locator('.triage-action[data-action="test"]')
     await failedAction.waitFor()
     assert.doesNotMatch(await failedAction.ariaSnapshot(), /跳过|待办/)
-    await failedAction.click()
+    await checkHint(noCopy)
     assert.equal(await againWithCopy.count(), 0)
     const borrowed = await retest(dialog.getByText('用本地依赖测试'), '通过')
     assert(borrowed.localDependencies)

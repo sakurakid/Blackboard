@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { isPlainPath, readProjectText } from './workspace'
+import type { TestResult } from '../shared'
+import { isPlainPath, read, readProjectText } from './workspace'
 
 // Parse UTF-8 manifests with or without a BOM. Identity checks still use the original bytes.
 export function parsePackageJson(raw: string) {
@@ -39,6 +40,44 @@ export function canBorrow(source: string, dir: string) {
     return true
   } catch {
     return false
+  }
+}
+
+// Suggest the existing opt-in copy only for an actual Node loader error.
+// A missing package after launch is still a failed test with a real log.
+export function borrowHint(source: string, test: TestResult) {
+  if (
+    test.state !== '失败' ||
+    test.command !== 'npm test' ||
+    !test.exitCode ||
+    test.exitCode < 0 ||
+    test.missingDependency ||
+    test.localDependencies ||
+    test.unavailable ||
+    test.evidence?.empty
+  )
+    return
+  const spec =
+    /^[ \t]*(?:# )?(?:Error: )?Cannot find module '([^'\r\n]{1,512})'\r?\n[ \t]*(?:# )?Require stack:$/m.exec(
+      test.output,
+    )?.[1] ??
+    /^[ \t]*(?:# )?(?:Error \[ERR_MODULE_NOT_FOUND\]: )?Cannot find package '([^'\r\n]{1,512})' imported from \S/m.exec(
+      test.output,
+    )?.[1]
+  const name =
+    spec && /^((?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*)(?:\/[\w-][\w.-]*)*$/i.exec(spec)?.[1]
+  if (!name || name.length > 214) return
+  try {
+    const manifest = parsePackageJson(readProjectText(source, 'package.json'))
+    if (Object.hasOwn(manifest.optionalDependencies ?? {}, name)) return
+    const declared = [manifest.dependencies, manifest.devDependencies].some(
+      (group) => group && Object.hasOwn(group, name) && typeof group[name] === 'string',
+    )
+    if (!declared) return
+    const installed = read(path.join(source, 'node_modules'), name + '/package.json')
+    if (parsePackageJson(installed).name === name) return name
+  } catch {
+    // A moved or linked package cannot support a trustworthy suggestion.
   }
 }
 

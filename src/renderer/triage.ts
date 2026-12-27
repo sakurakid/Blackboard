@@ -176,7 +176,10 @@ export function triageState(
       const { missingDependency, evidence } = task.test
       tone = 'red'
       badge = missingDependency ? '未运行 · 缺少依赖' : testIssueLabel(task.test) || '测试失败'
-      summary = oneLine(missingDependency || evidence?.counts || '')
+      summary = oneLine(
+        missingDependency ||
+          (detail?.borrowHint ? '缺少 ' + detail.borrowHint : evidence?.counts || ''),
+      )
     }
     actions.push({ kind: 'test', label: '测试日志', title: '打开测试结果与日志' })
   } else if (

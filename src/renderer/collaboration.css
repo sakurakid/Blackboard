@@ -222,6 +222,9 @@ button.fix-tests svg.lucide {
   line-height: 1.65;
   color: #c2cbd7;
 }
+.borrow-test span {
+  overflow-wrap: anywhere;
+}
 .borrow-test button {
   flex: none;
   font-size: 13px;

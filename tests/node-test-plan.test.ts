@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { TestResult } from '../src/shared'
+import { borrowHint } from '../src/main/local-dependencies'
 import { runTests, testPlan, testPlanKey } from '../src/main/project-tests'
 import { projectEvidence } from '../src/main/thread'
 
@@ -83,6 +84,91 @@ function fixture(ctx: TestContext) {
   }
   return { root, dir, write, manifest, run, stub }
 }
+
+test('仅用真实 Node 加载错误与已声明、已安装的包提示重测，保留原失败', (ctx) => {
+  const { dir, write, manifest } = fixture(ctx)
+  const scope = '@tools/runner'
+  const declared = {
+    devDependencies: {
+      tsx: '^4',
+      [scope]: '1',
+      linked: '1',
+      missing: '1',
+      optional: '1',
+      alias: 'npm:tsx@4',
+    },
+    optionalDependencies: { optional: '1' },
+  }
+  manifest(undefined, declared)
+  for (const name of ['tsx', scope, 'optional', 'transitive', 'alias'])
+    write(
+      'node_modules/' + name + '/package.json',
+      JSON.stringify({ name: name === 'alias' ? 'tsx' : name }),
+    )
+  const failure: TestResult = {
+    state: '失败',
+    command: 'npm test',
+    output: '',
+    exitCode: 1,
+    version: 'v',
+  }
+  const cjs = (name: string) =>
+    "Cannot find module '" + name + "'\nRequire stack:\n- .\\tests\\unit.cjs"
+  const log = '> node tests/unit.cjs\n\n' + cjs('tsx/cli')
+  const hint = (output: string, patch: Partial<TestResult> = {}) =>
+    borrowHint(dir, Object.freeze({ ...failure, output, ...patch }))
+  assert.equal(hint(log), 'tsx')
+  assert.equal(hint('# Error: ' + cjs(scope + '/lib/run.js').replaceAll('\n', '\r\n# ')), scope)
+  assert.equal(
+    hint(
+      "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@tools/runner' imported from ./tests/bin.mjs",
+    ),
+    scope,
+  )
+  for (const name of [
+    './tsx',
+    '../tsx',
+    'tsx/../../other',
+    'C:\\tsx',
+    'node:tsx',
+    '@/tsx',
+    'alias',
+    'optional',
+    'transitive',
+    'missing',
+    '@tools',
+    'tsx@4',
+  ])
+    assert.equal(hint(cjs(name)), undefined, name)
+  for (const output of [
+    "Cannot find module 'tsx'",
+    "Cannot find package 'tsx' imported from ",
+    'expected: ' + cjs('tsx'),
+    'MODULE_NOT_FOUND',
+    "Cannot find package 'tsx' in the cache",
+  ])
+    assert(!hint(output), output)
+  const exceptions: Partial<TestResult>[] = [
+    { state: '已过期' },
+    { state: '已停止' },
+    { command: 'pnpm test' },
+    { exitCode: null },
+    { exitCode: 0 },
+    { unavailable: true },
+    { missingDependency: 'tsx' },
+    { localDependencies: true },
+    { evidence: { version: 1, empty: 'partial' } },
+  ]
+  for (const patch of exceptions) assert(!hint(log, patch))
+  const outside = write('another/package.json', '{"name":"linked"}')
+  fs.linkSync(
+    outside,
+    path.join(path.dirname(write('node_modules/linked/index.js')), 'package.json'),
+  )
+  assert(!hint(cjs('linked')))
+  write('node_modules/tsx/package.json', '{')
+  assert(!hint(log))
+})
 
 test('精确声明或同一家根锁选测试工具，无声明无锁保留旧 npm 用法', (ctx) => {
   const { manifest, write } = fixture(ctx)

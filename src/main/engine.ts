@@ -57,7 +57,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { sources, setRefs, pruneReferences } from './suggestions'
-import { canBorrow, withLocalDependencies } from './local-dependencies'
+import { borrowHint, canBorrow, withLocalDependencies } from './local-dependencies'
 import { runTests, testPlan, testPlanKey } from './project-tests'
 import { z } from 'zod'
 import {
@@ -763,6 +763,16 @@ export class Engine {
               t.test.planKey !== d.testKey))
         )
           t.test.state = '已过期'
+        if (
+          d.canBorrow &&
+          t.test &&
+          t.test.planKey === d.testKey &&
+          !d.testPlan?.blocked &&
+          !t.proposal &&
+          !d.warning &&
+          !d.changes.some((file) => file.kind === '?')
+        )
+          d.borrowHint = borrowHint(p.path, t.test)
       }
       const input =
         t.closed || p.discussion

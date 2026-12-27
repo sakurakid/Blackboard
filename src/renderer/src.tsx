@@ -920,6 +920,7 @@ function App() {
         {testIssue ? '带日志排查' : '带日志修复'}
       </button>
     )
+  const bottomFix = !d?.borrowHint && fixTests
   const history = !!t?.commit && !filesChanged && !!d?.committed
   const comparable = !!(history && integrated?.before && integrated.commit && d?.integrated)
   const mergedView = comparable && !sourceView
@@ -1892,7 +1893,7 @@ function App() {
           {openPage}
           {!triage && openPackage}
           {bottomTest}
-          {fixTests}
+          {bottomFix}
           {t.branch && !testButton && (
             <small title="未找到支持的测试命令，提交前只做 Git 空白检查">未识别项目测试</small>
           )}
@@ -2847,10 +2848,10 @@ function App() {
                   (!lastError(t) || !!t.test) &&
                   !t.commit &&
                   !files.length &&
-                  (bottomTest || fixTests) && (
+                  (bottomTest || bottomFix) && (
                     <div className="row actions">
                       {bottomTest}
-                      {fixTests}
+                      {bottomFix}
                     </div>
                   )}
               </div>
