@@ -1211,14 +1211,18 @@ export class Engine {
   }
   // Publish the new draft before releasing its old, unreferenced paste files.
   // On a failed save both the text and the referenced bytes must survive.
-  private saveDraftChange(t: Task, prior: Draft & Pick<Task, 'heldDraft'>) {
+  private saveDraftChange(
+    t: Task,
+    prior: Draft & Pick<Task, 'heldDraft'>,
+    onFailure = '未切换草稿',
+  ) {
     let next: Snapshot
     try {
       next = this.snapshot()
       this.save()
     } catch (error) {
       Object.assign(t, prior)
-      throw Error('未切换草稿，' + saveReason(error), { cause: error })
+      throw Error(onFailure + '，' + saveReason(error), { cause: error })
     }
     for (const { src } of prior.attachments ?? []) {
       if (
@@ -1901,12 +1905,9 @@ export class Engine {
           }
           case 'quote': {
             if (t.id !== db.current) throw Error('任务已切换，请重新选择引用')
+            const prior = { ...draftFields(t), heldDraft: t.heldDraft }
             if (!step) {
-              if (
-                !t.quote ||
-                version !== (t.quote.discussion ? t.quote.revision : t.quote.id) ||
-                v
-              )
+              if (!t.quote || version !== t.quote.revision || v)
                 throw Error('引用已变化，请重新核对')
               delete t.quote
             } else {
@@ -1915,7 +1916,7 @@ export class Engine {
                 throw Error('资料已变化，请刷新后重新选择引用')
               t.quote = selectQuote(t, d, step, v, !!p.discussion, expectedDirect)
             }
-            break
+            return this.saveDraftChange(t, prior, prior.quote ? '原引用已保留' : '未添加引用')
           }
           case 'direct': {
             if (t.quote) throw Error('请先移除引用再指定分工')

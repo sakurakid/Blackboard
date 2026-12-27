@@ -133,6 +133,95 @@ test('独立审查后按用户正文写入，下一次审查保留这条要求�
   assert.deepEqual(calls(), ['claude-0.txt', 'codex-0.txt', 'google-0.txt'])
 })
 
+test('同一份审查可改引另一段，旧的移除、替换和发送不得影响当前引用', async (ctx) => {
+  const { e, t, act, done, calls, stdin, root } = scenario(ctx, {
+    codex: [{ answer: risk + '\n' + extra }],
+    google: [{ answer: '应该保留。' }],
+  })
+  const { review, choose, send, change } = controls(e, t)
+  await review()
+  await done()
+  e.handle(choose(extra))
+  change('google')
+  const body = '这条意见有依据吗？'
+  act('draft', body)
+  const old = t.quote!
+  const before = send()
+  const replacement = { ...choose(risk), directKey: old.revision }
+  e.handle({ action: 'talk' })
+  assert.notEqual(e.db.current, t.id)
+  assert.throws(() => e.handle(replacement), /任务已切换/)
+  assert.throws(() => act('quote', '', old.revision), /任务已切换/)
+  assert.equal(t.quote, old)
+  e.handle({ action: 'select', id: t.id })
+  assert.throws(() => e.handle({ ...replacement, value: '原回答中没有这句' }), /无法核对/)
+  assert.throws(() => e.handle({ ...replacement, value: '甲'.repeat(quoteLimit + 1) }), /较长/)
+  assert.equal(t.quote, old)
+  e.handle(replacement)
+  assert.equal(t.quote?.id, old.id)
+  assert.notEqual(t.quote?.revision, old.revision)
+  assert.equal(t.quote?.text, risk)
+  assert.throws(() => act('quote', '', old.id), /变化/)
+  assert.throws(() => act('quote', '', old.revision), /变化/)
+  assert.throws(() => e.handle({ ...replacement, value: extra }), /变化/)
+  assert.throws(() => e.handle(before), /变化/)
+  assert.equal(t.draft, body)
+  assert.equal(t.provider, 'google')
+  assert.equal(t.quote?.text, risk)
+  assert.deepEqual(calls(), ['codex-0.txt'])
+  const reopened = new Engine(root)
+  const latest = reopened.db.tasks.find((x) => x.id === t.id)!
+  assert.equal(latest.quote?.revision, t.quote?.revision)
+  assert.equal(latest.quote?.text, risk)
+  assert.equal(reopened.detail(latest).quoteStatus, 'current')
+  assert.equal(latest.draft, body)
+  e.handle(send())
+  await done()
+  assert.deepEqual(calls(), ['codex-0.txt', 'google-0.txt'])
+  const received = stdin('google-0')
+  assert(received.includes(risk) && received.includes(body))
+  assert(!received.includes(extra))
+  assert.equal(t.runs.at(-1)?.mode, '审阅')
+})
+
+test('添加、改选或移除意见遇到保存失败时，草稿仍保持原样', async (ctx) => {
+  const { e, t, act, done, calls } = scenario(ctx, { codex: [{ answer: risk + '\n' + extra }] })
+  const { review, choose } = controls(e, t)
+  review()
+  await done()
+  const text = '怎样验证这一步？'
+  act('draft', text)
+  const save = e.save.bind(e)
+  function refused(fn: () => unknown) {
+    e.save = () => {
+      throw Object.assign(Error('模拟写入失败'), { code: 'ENOSPC' })
+    }
+    try {
+      assert.throws(fn, /磁盘空间不足/)
+    } finally {
+      e.save = save
+    }
+    assert.equal(t.draft, text)
+    assert.deepEqual(calls(), ['codex-0.txt'])
+  }
+  const selected = () => t.quote
+  refused(() => e.handle(choose(risk)))
+  assert.equal(selected(), undefined)
+  e.handle(choose(risk))
+  const old = t.quote!
+  const replacement = { ...choose(extra), directKey: old.revision }
+  refused(() => e.handle(replacement))
+  assert.deepEqual(t.quote, old)
+  refused(() => act('quote', '', old.revision))
+  assert.deepEqual(t.quote, old)
+  fs.appendFileSync(path.join(t.dir, 'rotation.ts'), '\n// 修改于改选前\n')
+  assert.throws(() => e.handle(replacement), /变化/)
+  assert.deepEqual(t.quote, old)
+  act('quote', '', old.revision)
+  assert(!t.quote)
+  assert.equal(t.draft, text)
+})
+
 test('旧版保留原话，发前文件改变先拦截。空白、冒用、重复、改派和独立审查均不误发', async (ctx) => {
   const { e, t, act, done, stdin, calls } = scenario(ctx, {
     codex: [{ answer: risk + '\n' + extra }, { answer: '当前不再需要。' }],
@@ -144,7 +233,7 @@ test('旧版保留原话，发前文件改变先拦截。空白、冒用、重�
   assert.throws(() => e.handle(choose('长'.repeat(quoteLimit + 1))), /较长/)
   const initial = choose(risk)
   e.handle(initial)
-  assert.throws(() => e.handle(choose(extra)), /已有引用/)
+  assert.throws(() => e.handle(choose(extra)), /引用已变化/)
   assert.throws(() => e.handle(send()), /要求|输入/)
   assert.throws(() => e.handle(send(true)), /引用/)
   assert.throws(() => act('direct', 'compare'), /引用/)
@@ -159,7 +248,7 @@ test('旧版保留原话，发前文件改变先拦截。空白、冒用、重�
   assert.equal(t.draft, '现在还有这个问题吗？')
   assert.match(e.detail(t).context, /针对旧版/)
   assert.throws(() => act('quote', '', t.id), /变化/)
-  act('quote', '', t.quote.id)
+  act('quote', '', t.quote.revision)
   assert(!t.quote)
   assert.throws(() => e.handle(initial), /变化/)
   e.handle(choose(risk))
@@ -293,7 +382,7 @@ test('核对快照与实际启动之间还有变更时保留原稿，引用来�
   assert(!e.snapshot().quoteKey)
   assert.throws(() => e.handle(modified), /变化/)
   r.answer = original
-  act('quote', '', r.id)
+  act('quote', '', t.quote!.revision)
   assert(!t.quote)
   assert.equal(t.draft, '请解释这项建议')
   assert.deepEqual(calls(), ['codex-0.txt'])

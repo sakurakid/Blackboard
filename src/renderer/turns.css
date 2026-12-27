@@ -96,12 +96,23 @@ article.turn:first-of-type {
   min-width: 28px;
   gap: 5px;
 }
+.msg-tools .quoted-part svg.lucide,
 .msg-tools button svg.lucide {
   width: 15px;
   height: 15px;
 }
-.msg-tools .quote-opinion {
+.msg-tools .quote-opinion:not([data-replace]) {
   color: var(--blue);
+}
+.msg-tools .quote-opinion:disabled {
+  opacity: 1;
+}
+.msg-tools .quoted-part {
+  margin-left: 6px;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--dim);
+  white-space: nowrap;
 }
 .msg-tools .follow-answer {
   /* Match the icon buttons when selecting a reply hides this action. */

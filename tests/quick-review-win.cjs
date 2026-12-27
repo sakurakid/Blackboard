@@ -577,6 +577,7 @@ async function run() {
     assert(read('second').includes('再核对一下恢复步骤'))
     assert(!read('second').includes('升级会覆盖用户配置。'))
     await require('./review-quote-win.cjs')({
+      app,
       p,
       box,
       choose,

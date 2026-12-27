@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, Quote, X } from 'lucide-react'
+import { Check, ChevronDown, Quote, X } from 'lucide-react'
 import type { Detail, MessageQuote } from '../shared'
 import './review-quote.css'
 
 export type ChooseQuote = (step: string, text: string) => void
-export const Quoting = React.createContext<ChooseQuote | 'held' | undefined>(undefined)
+export const Quoting = React.createContext<
+  { choose: ChooseQuote; quote?: MessageQuote } | undefined
+>(undefined)
 
 export function selectedOpinion(discussion = false) {
   const selection = window.getSelection()
@@ -23,29 +25,57 @@ export function selectedOpinion(discussion = false) {
   if (text) return { id, text, range, prose }
 }
 
+function replyText(button: HTMLButtonElement | null) {
+  return button?.closest('.message')?.querySelector<HTMLElement>('.answer .prose')?.innerText
+}
+
 export function QuoteButton({ id }: { id: string }) {
-  const choose = React.useContext(Quoting)
-  if (!choose) return null
+  const actions = React.useContext(Quoting)
+  const button = React.useRef<HTMLButtonElement>(null)
+  const [whole, setWhole] = useState(false)
+  const selected = actions?.quote?.id === id ? actions.quote.text : undefined
+  // Compare only the selected reply and only when the excerpt changes.
+  // The visible text can differ from the Markdown stored with the run.
+  React.useLayoutEffect(() => {
+    if (selected) setWhole(replyText(button.current)?.trim() === selected)
+  }, [selected])
+  if (!actions) return null
+  const replacing = !!actions.quote
+  const used = !!selected && whole
+  const partial = !!selected && !whole
+  const label = used ? '已引用整条意见' : replacing ? '改引整条意见' : '引用这条意见'
   return (
-    <button
-      title={choose === 'held' ? '先移除输入框中的引用' : '引用这条意见 · 也可选中文字按 R'}
-      className="quote-opinion"
-      aria-label="引用这条意见"
-      disabled={choose === 'held'}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={(e) => {
-        if (choose === 'held') return
-        const part = selectedOpinion()
-        const prose = e.currentTarget
-          .closest('.message')
-          ?.querySelector<HTMLElement>('.answer .prose')
-        if (part?.id === id) choose(id, part.text)
-        else if (prose) choose(id, prose.innerText)
-      }}
-    >
-      <Quote />
-      引用
-    </button>
+    <>
+      {partial && (
+        <span className="row quoted-part">
+          <Check aria-hidden="true" />
+          已引片段
+        </span>
+      )}
+      <button
+        ref={button}
+        title={
+          used
+            ? '已引用整条意见，选中文字可改引其中一段'
+            : replacing
+              ? '用这条完整意见替换当前引用，保留草稿'
+              : '引用这条意见 · 也可选中文字按 R'
+        }
+        className="quote-opinion"
+        aria-label={label}
+        data-replace={replacing || undefined}
+        disabled={used}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          const part = !replacing && selectedOpinion()
+          const text = part && part.id === id ? part.text : replyText(e.currentTarget)
+          if (text) actions.choose(id, text)
+        }}
+      >
+        {used ? <Check aria-hidden="true" /> : !partial && <Quote aria-hidden="true" />}
+        {used ? '已引用' : replacing ? '改引整条' : '引用'}
+      </button>
+    </>
   )
 }
 

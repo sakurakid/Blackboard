@@ -2,8 +2,10 @@
 const fs = require('node:fs')
 const assert = require('node:assert/strict')
 const path = require('node:path')
+const { waitForDesk } = require('./wait-for-desk.cjs')
 
 module.exports = async function quoteTest({
+  app,
   p,
   box,
   choose,
@@ -86,12 +88,74 @@ module.exports = async function quoteTest({
   assert.equal(await p.locator('.agency').isDisabled(), true)
   assert.equal(await p.locator('.agency').getAttribute('aria-label'), '仅当前模型')
   assert.equal(await p.locator('.compose textarea:focus').count(), 1)
-  assert.equal(await review.last().getByLabel('引用这条意见').isDisabled(), true)
+  assert(await review.last().getByLabel('改引整条意见').isEnabled())
+  assert.equal(await first.getByText('已引片段', { exact: true }).count(), 1)
+  assert.equal(await review.last().locator('.quoted-part').count(), 0)
   await box.press('Enter')
   assert.equal(read('calls'), calls)
   await box.press('r')
   assert.equal(await box.inputValue(), 'r')
   await box.fill(prompt)
+  // The worker has saved the replacement but the renderer still shows the first
+  // quote. Enter must not send either version or discard more recent typing.
+  const other = review.last()
+  const otherText = '仍需补充备份和还原步骤。'
+  await app.evaluate(({ ipcMain }) => {
+    const desk = ipcMain._invokeHandlers.get('desk')
+    ipcMain.removeHandler('desk')
+    ipcMain.handle('desk', async (event, c) => {
+      if (c.action !== 'quote' || !c.step || !c.directKey) return desk(event, c)
+      ipcMain.removeHandler('desk')
+      ipcMain.handle('desk', desk)
+      const result = await desk(event, c)
+      await new Promise((resolve) => {
+        ipcMain.releaseQuote = resolve
+      })
+      return result
+    })
+  })
+  await other.getByLabel('改引整条意见').click()
+  try {
+    await waitForDesk(
+      p,
+      '更换引用',
+      (db) => db.tasks.find((t) => t.id === current.id).quote?.text === otherText,
+    )
+    assert.equal(await draft.locator('.ellipsis.grow').innerText(), text)
+    await box.fill(prompt + '先解释。')
+    await box.press('Enter')
+    assert.equal(read('calls'), calls)
+  } finally {
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.releaseQuote?.()
+      delete ipcMain.releaseQuote
+    })
+  }
+  await draft.locator('.ellipsis.grow').filter({ hasText: otherText }).waitFor()
+  assert.equal(await box.inputValue(), prompt + '先解释。')
+  assert(await other.getByLabel('已引用整条意见').isDisabled())
+  assert.equal(await review.locator('.quoted-part').count(), 0)
+  assert.equal(
+    await other.getByLabel('已引用整条意见').evaluate((el) => getComputedStyle(el).opacity),
+    '1',
+  )
+  assert(await first.getByLabel('改引整条意见').isEnabled())
+  await box.fill(prompt)
+  await drag()
+  await mark.waitFor()
+  assert.match(await mark.innerText(), /替换引用/)
+  await p.keyboard.press('Escape')
+  await mark.waitFor({ state: 'hidden' })
+  await p.keyboard.press('r')
+  assert.equal(await draft.locator('.ellipsis.grow').innerText(), otherText)
+  await drag()
+  await mark.waitFor()
+  await shot('quote-replace')
+  await mark.click()
+  await draft.locator('.ellipsis.grow').filter({ hasText: text }).waitFor()
+  assert.equal(await box.inputValue(), prompt)
+  assert(await first.getByLabel('改引整条意见').isEnabled())
+  assert.equal(read('calls'), calls)
   await draft.getByLabel('移除引用').click()
   await draft.waitFor({ state: 'detached' })
   await p.locator('.tools .send-review:enabled').waitFor({ timeout: 2200 })
@@ -137,12 +201,11 @@ module.exports = async function quoteTest({
     await shot('quote-long')
     await p.getByTitle('收起右栏').click()
   }
-  await draft.getByLabel('移除引用').click()
-  await draft.waitFor({ state: 'detached' })
+  assert(await first.getByLabel('已引用整条意见').isDisabled())
   await drag()
   await mark.waitFor()
   await p.keyboard.press('r')
-  await draft.waitFor()
+  await draft.locator('.ellipsis.grow').filter({ hasText: text }).waitFor()
   assert.equal(await draft.locator('.ellipsis.grow').innerText(), text)
   await choose('Codex')
   assert.equal(await draft.locator('.ellipsis.grow').innerText(), text)
@@ -162,6 +225,10 @@ module.exports = async function quoteTest({
   )
   await p.keyboard.press('Escape')
   await fit()
+  assert(await first.getByText('已引片段', { exact: true }).isVisible())
+  assert(
+    await first.locator('.msg-tools').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  )
   await shot('quote-small')
   await resize(1270, 820)
   await shot('quote')

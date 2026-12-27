@@ -53,8 +53,9 @@ export function selectQuote(
   discussion = false,
   previous?: string,
 ): MessageQuote {
-  if (t.quote && !discussion) throw Error('请先移除已有引用')
-  if (discussion && previous !== t.quote?.revision) throw Error('引用已变化，请重新选择')
+  // Two excerpts of the same review share a run id. A replacement must
+  // target the exact excerpt the user saw, as it does in a discussion.
+  if (previous !== t.quote?.revision) throw Error('引用已变化，请重新选择')
   if (t.direct || t.proposal) throw Error('请先处理本轮选择')
   const from = source(t, d, id, discussion)
   if (!from) throw Error('无法确认来源或版本，请刷新后重试')

@@ -497,6 +497,7 @@ function App() {
         c.firstKey ||
         c.action === 'projectVisibility' ||
         c.action === 'projectReviewFocus' ||
+        c.action === 'quote' ||
         ['mark', 'archive', 'rename', 'select', 'review', 'sample', 'new', 'talk', 'close'].includes(
           c.action,
         )
@@ -792,9 +793,10 @@ function App() {
   )
   const chooseQuote = (step: string, text: string) => {
     if (!quoteReady || !t || t.id !== currentId.current || pending.current) return
-    if (quote && !discussing) return setError('请先移除输入框中的引用')
     if (text.trim().length > quoteLimit)
-      return setError('文字较长，请选取不超过 ' + quoteLimit + ' 字的段落')
+      return setError(
+        '文字较长，请选取不超过 ' + quoteLimit + ' 字的段落' + (quote ? '。原引用已保留' : ''),
+      )
     window.getSelection()?.removeAllRanges()
     void act({
       action: 'quote',
@@ -1350,7 +1352,8 @@ function App() {
       !e.repeat &&
       e.keyCode !== 229 &&
       e.key.toLowerCase() === 'r' &&
-      !(e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable]')
+      !(e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable]') &&
+      document.querySelector('.quote-selected')
     ) {
       const part = selectedOpinion(discussing)
       if (part) {
@@ -2684,7 +2687,7 @@ function App() {
                     {starters}
                   </div>
                 )}
-                {quoteReady && (discussing || !quote) && !pop && !modal && (
+                {quoteReady && !pop && !modal && (
                   <QuoteSelection
                     key={t.id}
                     choose={chooseQuote}
@@ -2693,7 +2696,7 @@ function App() {
                   />
                 )}
                 <Quoting.Provider
-                  value={quoteReady ? (quote ? 'held' : chooseQuote) : undefined}
+                  value={quoteReady && !discussing ? { choose: chooseQuote, quote } : undefined}
                 >
                   <Turns
                     task={t}
@@ -2994,9 +2997,7 @@ function App() {
                     key={quote.revision}
                     quote={quote}
                     status={d.quoteStatus}
-                    remove={() =>
-                      void action('quote', '', quote.discussion ? quote.revision : quote.id)
-                    }
+                    remove={() => void action('quote', '', quote.revision)}
                   />
                 )}
                 {dropzone}
