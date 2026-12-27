@@ -98,6 +98,14 @@ npm run bench:review -- --smoke --files --125
 
 [执行测试](../tests/maven.test.ts)用本机临时命令核对参数、项目内同名程序、测试目录和退出状态。另在 Windows 用 Maven 3.9.14、JDK 21、Surefire 3.2.5 和 JUnit 4.13.2 验证真实工程。测试工具先给样例准备独立缓存，随后仅用离线模式。忽略断言失败和全部跳过都返回 0，工作台均阻止提交。缺少依赖时返回 1。一个通过加一个跳过时，本地提交前和干净的合并目录都统计为 1/2。
 
+### Windows 的 pytest 环境
+
+仅在原有的 pytest 入口检查环境。项目根目录需有 `tests`，同时存在 `pytest.ini` 或 `pyproject.toml`。[选择器](../src/main/pytest-windows.ts)按本机搜索目录顺序，在同一目录先看 `python3.exe`，再看 `python.exe`。跳过工作树内的路径和指入工作树的链接、空程序及 WindowsApps 别名。只通过商店别名或 `py` 可用的环境需要另外提供可直接执行的解释器。参考 [Microsoft 对执行别名的说明](https://learn.microsoft.com/en-us/windows/dev-environment/python)和 [Python 安装管理器的自动安装选项](https://docs.python.org/3/using/windows.html#configuration)。
+
+显示测试计划时只读文件。实际启动时禁用 Python 安装管理器自动安装，在工作树外检查 Python 3 与 pytest 模块。未通过时保留当前环境的错误，不会换用另一个解释器重跑。再核对入口、解释器位置与文件元数据、根目录[配置文件](https://docs.pytest.org/en/stable/reference/customize.html)内容，才在项目目录执行 [python -m pytest](https://docs.pytest.org/en/stable/how-to/usage.html)。常见的根目录同名模块会阻止启动。此检查无法证明解释器、插件或测试代码可信，也不核对全部传递依赖。当前进程的 PATH 来自启动时的环境，修改系统环境后需重启应用。
+
+[本地回归](../tests/pytest-windows.test.ts)覆盖工作树、安装别名、虚拟环境优先级、同名文件与同大小同时间戳配置变动。另在临时外部虚拟环境实测 Python 3.12.10 和 pytest 9.2.0。全跳过即便退出码为 0 也显示无有效用例，1 过 1 跳显示 1/2。缺包时停止提交和合并，工作区干净且依赖可用后可复测合并。Windows 桌面开发版复测通过、缺少 pytest 和缺少可用解释器三种状态。
+
 ### Node 项目的测试工具
 
 [选择逻辑](../src/main/node-test-plan.ts)先核对根目录的 `package.json`。文件不存在，或清单有效且没有声明 `scripts.test` 时，才继续查找其他入口。断链、超过 5 MB、JSON 损坏、`scripts` 格式错误，以及已声明但空白或非字符串的测试命令都会阻止执行。提示只说明如何修复。带 UTF-8 BOM 的清单可以识别，版本和本地依赖复用仍比较原文。

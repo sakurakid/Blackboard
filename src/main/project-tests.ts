@@ -1,20 +1,29 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawn, installed, executables, runtimeDirs, stopWindows } from './commands'
+import {
+  spawn,
+  installed,
+  executables,
+  outsideCheckout,
+  runtimeDirs,
+  stopWindows,
+} from './commands'
 import { stripVTControlCharacters } from 'node:util'
 import type { Detail, TestResult } from '../shared'
 import { missingDependency } from './local-dependencies'
 import { jvmPlan, runJvmTests } from './jvm-tests'
 import { redact } from './providers'
 import { hash } from './workspace'
-import { managerArgs, nodeTestPlan } from './node-test-plan'
-import { mavenCommand, mavenIssue, mavenPlan, outsideCheckout } from './maven-tests'
+import { managerArgs, managerVersionIssue, nodeTestPlan } from './node-test-plan'
+import { mavenCommand, mavenIssue, mavenPlan } from './maven-tests'
+import { windowsPytest, pytestProbe, pytestIssue } from './pytest-windows'
 import { TestReport } from './test-evidence'
 
 type Plan = NonNullable<Detail['testPlan']>
 export const testPlanKey = (plan: Plan) =>
   plan.manager?.key ??
   plan.mavenKey ??
+  plan.pytestKey ??
   hash(JSON.stringify(plan.blocked ? plan : [plan.command, plan.script]))
 export function testPlan(dir: string, changed: string[] = []): Plan | undefined {
   const exists = (file: string) => fs.existsSync(path.join(dir, file))
@@ -35,7 +44,9 @@ export function testPlan(dir: string, changed: string[] = []): Plan | undefined 
     } catch {}
   }
   if (exists('tests') && (exists('pyproject.toml') || exists('pytest.ini')))
-    return { command: 'python3 -m pytest' }
+    return process.platform === 'win32'
+      ? windowsPytest(dir).plan
+      : { command: 'python3 -m pytest' }
   return jvmPlan(dir, changed) ?? (files.includes('pom.xml') ? mavenPlan(dir) : undefined)
 }
 
@@ -77,12 +88,12 @@ export function runTests(
   }
   // Test selection and launch can be separated by copying dependencies or a
   // version probe. Recheck even if the project did not pin a manager version.
-  function sameNodePlan() {
+  function samePlan() {
     const next = testPlan(dir)
     return next?.command === plan.command && testPlanKey(next) === testPlanKey(plan)
   }
   const node = plan.manager || exe === 'node'
-  if (node && !sameNodePlan()) return unavailable('测试配置已变化，请重新核对。')
+  if (node && !samePlan()) return unavailable('测试配置已变化，请重新核对。')
   const missing = node && missingDependency(dir, exe === 'pnpm')
   if (missing)
     return unavailable(
@@ -94,6 +105,14 @@ export function runTests(
       missing,
     )
   const win = process.platform === 'win32'
+  const python = win && (exe === 'python3' || exe === 'python') ? windowsPytest(dir) : undefined
+  if (
+    python &&
+    (!plan.pytestKey ||
+      python.plan.pytestKey !== plan.pytestKey ||
+      python.plan.command !== plan.command)
+  )
+    return unavailable('Python 环境或 pytest 配置已变化，请重新核对。')
   const start = Date.now()
   // Finder has a minimal PATH. Do not inherit API credentials or runtime injection options.
   const env: NodeJS.ProcessEnv = { CI: '1', NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' }
@@ -113,12 +132,16 @@ export function runTests(
   ]) {
     if (process.env[key]) env[key] = process.env[key]
   }
+  if (python) {
+    env.PYTHON_MANAGER_AUTOMATIC_INSTALL = '0'
+    env.PYTHONIOENCODING = 'utf-8'
+  }
   if (maven) {
     env.MAVEN_SKIP_RC = '1'
     env.MAVEN_BASEDIR = dir
   }
   const dirs = maven ? runtimeDirs().filter((d) => outsideCheckout(dir, d)) : runtimeDirs()
-  if (tools) {
+  if (tools && !python) {
     const bin = exe === 'python3' ? 'py' : exe === 'go' ? 'go' : exe === 'cargo' ? 'cargo' : ''
     if (bin && fs.existsSync(path.join(tools, bin, 'bin', exe))) {
       const local = path.join(tools, bin, 'bin')
@@ -138,14 +161,15 @@ export function runTests(
         GOPATH: path.join(tools, 'cache/gopath'),
       })
     if (exe === 'cargo') env.CARGO_TARGET_DIR = path.join(tools, 'cache/target', path.basename(dir))
-    if (exe === 'python3')
-      Object.assign(env, { PYTHONDONTWRITEBYTECODE: '1', PYTEST_ADDOPTS: '-p no:cacheprovider' })
   }
+  if (python || (tools && exe === 'python3'))
+    Object.assign(env, { PYTHONDONTWRITEBYTECODE: '1', PYTEST_ADDOPTS: '-p no:cacheprovider' })
   env.PATH = dirs.join(path.delimiter)
   if (env.TMPDIR) env.npm_config_cache = path.join(env.TMPDIR, 'npm-tests')
   // Use a trusted PATH, never a same-named script in the project root.
-  const program =
-    win || plan.manager || maven
+  const program = python
+    ? python.program
+    : win || plan.manager || maven
       ? executables(exe, dirs).find(
           (file) =>
             installed(file) && (!maven || outsideCheckout(dir, fs.realpathSync.native(file))),
@@ -155,11 +179,12 @@ export function runTests(
     return unavailable('本机未找到 ' + exe + '，请检查安装和 PATH。')
   if (!program) throw Error('未在本机 PATH 找到 ' + exe)
   const flags = plan.manager ? managerArgs(exe, env) : []
+  const probeArgs = python ? pytestProbe : ['--version']
   const launch = (probe: boolean) =>
-    spawn(program, [...flags, ...(probe ? ['--version'] : args)], {
+    spawn(program, [...flags, ...(probe ? probeArgs : args)], {
       // pnpm 10 discards --config flags for --version, which can trigger a
       // download before a script starts. Keep that probe outside the project.
-      cwd: probe && exe === 'pnpm' ? path.dirname(program) : dir,
+      cwd: probe && (exe === 'pnpm' || python) ? path.dirname(program) : dir,
       env,
       windowsHide: true,
       detached: !win,
@@ -185,7 +210,8 @@ export function runTests(
     }
   }
   const expected = plan.manager?.version
-  let child = launch(!!expected)
+  const probe = !!(expected || python)
+  let child = launch(probe)
   const timer = setTimeout(() => stop('超时，已停止（5 分钟）'), 300000)
   function checkScript() {
     child.stdout!.setEncoding('utf8').on('data', append)
@@ -193,7 +219,7 @@ export function runTests(
     child.on('error', (e) => append('\n无法运行 ' + exe + '，请检查本机环境。' + e.message))
     child.once('close', finish)
   }
-  if (expected) {
+  if (probe) {
     let actual = ''
     child.stdout!.setEncoding('utf8').on('data', (s) => {
       actual = (actual + s).slice(-200)
@@ -204,10 +230,13 @@ export function runTests(
     })
     child.once('close', (code) => {
       if (stopped) return finish(null)
-      const version = code === 0 && /^\d+\.\d+\.\d+$/.test(actual.trim()) ? actual.trim() : ''
-      if (version === expected) {
+      const issue = python
+        ? pytestIssue(code, actual.trim())
+        : managerVersionIssue(exe, expected!, code, actual.trim())
+      if (issue) output = issue
+      else {
         try {
-          if (sameNodePlan() && !missingDependency(dir, exe === 'pnpm')) {
+          if (samePlan() && (python || !missingDependency(dir, exe === 'pnpm'))) {
             child = launch(false)
             checkScript()
             return
@@ -216,15 +245,6 @@ export function runTests(
         } catch {
           output = '无法启动 ' + exe + '，请检查本地安装。'
         }
-      } else {
-        output =
-          '项目要求 ' +
-          exe +
-          '@' +
-          expected +
-          '，' +
-          (version ? '本机版本为 ' + version : '无法确认本机版本') +
-          '。请先在本机准备匹配的版本。'
       }
       result.unavailable = true
       finish(null)

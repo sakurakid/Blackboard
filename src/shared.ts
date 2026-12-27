@@ -363,6 +363,7 @@ export type Detail = {
     script?: string
     manager?: { source: string; version?: string; key: string }
     mavenKey?: string
+    pytestKey?: string
     blocked?: string
   }
   diffCount?: number
@@ -571,6 +572,8 @@ export function blockedDetail(t: Task): string | undefined {
   if (!t.commit && t.test?.state === '仅命令成功') return '仅命令退出 0，未证实通过'
   if (!t.commit && t.test?.state === '已中断') return '测试已中断'
   if (!t.commit && t.test?.state === '失败') {
+    if (t.test.unavailable && t.test.command.endsWith('pytest'))
+      return '请检查 Python 和 pytest 环境'
     if (t.test.unavailable)
       return t.test.command.startsWith('mvn ') ? '请查看 Maven 未运行的原因' : '请检查包管理器配置与本地版本'
     const empty = testIssueLabel(t.test)

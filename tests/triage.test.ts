@@ -67,6 +67,16 @@ function makeDetail(overrides: Partial<Detail> = {}): Detail {
 
 test('blockedDetail produces short secret-free reasons for all blocked classes', () => {
   assert.equal(blockedDetail(makeTask()), undefined)
+  const python = makeTask({
+    test: {
+      state: '失败',
+      command: 'python -m pytest',
+      version: 'v',
+      unavailable: true,
+      output: 'private traceback',
+    },
+  })
+  assert.equal(blockedDetail(python), '请检查 Python 和 pytest 环境')
   assert.equal(
     blockedDetail(makeTask({ runs: [makeRun({ state: '已完成' })] })),
     undefined,

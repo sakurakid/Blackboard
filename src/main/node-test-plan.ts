@@ -132,3 +132,22 @@ export function managerArgs(exe: string, env: NodeJS.ProcessEnv) {
     '--config.offline=true',
   ]
 }
+
+export function managerVersionIssue(
+  exe: string,
+  expected: string,
+  code: number | null,
+  text: string,
+) {
+  const version = code === 0 && /^\d+\.\d+\.\d+$/.test(text) ? text : ''
+  if (version === expected) return ''
+  return (
+    '项目要求 ' +
+    exe +
+    '@' +
+    expected +
+    '，' +
+    (version ? '本机版本为 ' + version : '无法确认本机版本') +
+    '。请先在本机准备匹配的版本。'
+  )
+}

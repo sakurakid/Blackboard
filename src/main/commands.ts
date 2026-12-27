@@ -95,6 +95,12 @@ export function executables(name: string, dirs: string[], windows = process.plat
     ),
   ]
 }
+// Even an absolute PATH entry can point into the current checkout.
+export function outsideCheckout(dir: string, location: string) {
+  const relative = path.relative(dir, location)
+  return path.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + path.sep)
+}
+
 export function installed(file: string) {
   try {
     fs.accessSync(file, fs.constants.X_OK)

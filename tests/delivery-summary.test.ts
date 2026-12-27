@@ -50,6 +50,13 @@ test('交付摘要分清提交前的实测、本地合并验证和未测试，�
     ),
     /pnpm test 通过 4\/6\n本地合并 cccccccc · pnpm test 通过 1\/1$/,
   )
+  assert.match(
+    summary(
+      { ...verified, command: 'python -m pytest' },
+      { ...integration, test: 'python -m pytest · 通过 2/3' },
+    ),
+    /python -m pytest 通过 4\/6\n本地合并 cccccccc · python -m pytest 通过 2\/3$/,
+  )
   assert.equal(summary(verified, { ...integration, source: 'b'.repeat(40) }), summary(verified))
   assert.match(summary(verified, { ...integration, state: '失败' }), /本地合并失败$/)
   assert.match(

@@ -32,12 +32,6 @@ export function mavenPlan(dir: string): Detail['testPlan'] {
   }
 }
 
-// Even an absolute PATH entry can point into the current checkout.
-export function outsideCheckout(dir: string, location: string) {
-  const relative = path.relative(dir, location)
-  return path.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + path.sep)
-}
-
 // Check Git only on launch, never on every snapshot of the conversation.
 // Do not clean or replace any existing build artifacts.
 export function mavenIssue(dir: string) {

@@ -9,6 +9,7 @@ const commands = new Set([
   'go test ./...',
   'cargo test',
   'python3 -m pytest',
+  'python -m pytest',
   'JVM 单测',
 ])
 const commitId = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/
