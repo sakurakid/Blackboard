@@ -211,7 +211,9 @@
 .quota-families [aria-current] {
   color: var(--accent);
 }
-.quota-families:not([data-expanded]):has(.ellipsis) > :not(:has(.ellipsis)) {
+/* A broad :has() here invalidated the whole thread on each keystroke,
+   even with this popover closed. The catalog already knows which names fit. */
+.quota-families > .quota-fit {
   flex: none;
 }
 .quota-families .grow {

@@ -256,6 +256,8 @@ function Catalog({
   }, [expanded])
   if (!rows.length) return null
   const visible = expanded ? rows : rows.slice(0, limit)
+  // Only a visible truncated name should shrink beside a short neighbour.
+  const clipped = !expanded && labels.slice(0, limit).some(wide)
   return (
     <div className="quota-models">
       <div
@@ -268,16 +270,16 @@ function Catalog({
           const label = displayModel(model)
           const id = family(model)
           // Keep the distinguishing suffix visible even when several long labels share a prefix.
-          const glyphs = Array.from(label)
-          const name =
-            expanded || !wide(label) ? (
-              label
-            ) : (
-              <>
-                <span className="ellipsis">{glyphs.slice(0, -4).join('')}</span>
-                <span>{glyphs.slice(-4).join('')}</span>
-              </>
-            )
+          const glyphs = clipped && wide(label) ? Array.from(label) : undefined
+          const className = clipped && !glyphs ? 'quota-fit' : undefined
+          const name = !glyphs ? (
+            label
+          ) : (
+            <>
+              <span className="ellipsis">{glyphs.slice(0, -4).join('')}</span>
+              <span>{glyphs.slice(-4).join('')}</span>
+            </>
+          )
           const details = (
             <>
               {current && <Check aria-hidden="true" />}
@@ -288,6 +290,7 @@ function Catalog({
           return locate ? (
             <button
               key={id}
+              className={className}
               data-family={id}
               aria-current={current}
               aria-label={label + (count > 1 ? '，' + count + ' 档' : '')}
@@ -297,7 +300,7 @@ function Catalog({
               {details}
             </button>
           ) : (
-            <span key={id} aria-current={current} title={label}>
+            <span key={id} className={className} aria-current={current} title={label}>
               {details}
             </span>
           )

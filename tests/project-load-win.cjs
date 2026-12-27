@@ -26,6 +26,7 @@ const historyLoad = process.argv.includes('--step-load')
   ? require('./project-history-load.cjs')
   : undefined
 const fromSource = process.argv.includes('--source')
+const threads = process.argv.includes('--thread-load')
 const soak =
   process.argv.includes('--soak') || process.argv.includes('--soak-smoke')
     ? require('./project-soak.cjs')
@@ -161,6 +162,7 @@ async function counters(app) {
       const reply = await desk(e, c)
       if (c.action === 'select') (m.select[c.id] ??= []).push(performance.now() - t)
       if (c.action === 'stepDiff') (m.stepMs ??= []).push(performance.now() - t)
+      if (c.action === 'draft') (m.draftMs ??= []).push(performance.now() - t)
       return reply
     })
     const view = BrowserWindow.getAllWindows()[0].webContents
@@ -454,6 +456,8 @@ async function run(base, launch) {
   }
 }
 async function benchmark() {
+  if (threads && (!fromSource || historyLoad || gitLoad || soak))
+    throw Error('长对话测试单独使用 --source --thread-load')
   if (!fromSource)
     return inCopy((executablePath) =>
       run(path.resolve(path.dirname(executablePath), '../..'), { executablePath }),
@@ -471,6 +475,8 @@ async function benchmark() {
       { flag: 'wx' },
     )
     copyTree(path.resolve(__dirname, '../out'), path.join(cwd, 'out'))
+    if (threads)
+      return require('./project-thread-load.cjs').run(cwd, { counters, stats, input })
     return run(base, { executablePath: require('electron'), cwd, args: [cwd] })
   })
 }

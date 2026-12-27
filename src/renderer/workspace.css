@@ -952,7 +952,7 @@ main header .jump-latest:hover:not(:disabled) {
     }
   }
 }
-main:has(.jump-latest) .compose::before {
+.compose[data-paused]::before {
   content: '';
   pointer-events: none;
   position: absolute;

@@ -64,6 +64,8 @@ answer()`,
     const project = p.locator('.project button.grow')
     const chat = (text) => p.locator('.tree .task').filter({ hasText: text })
     const jump = p.locator('.jump-latest')
+    const hasFade = () =>
+      p.locator('.compose').evaluate((el) => getComputedStyle(el, '::before').content !== 'none')
     const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
     const send = async (text) => {
       await box.fill(text)
@@ -114,12 +116,14 @@ answer()`,
       ),
     )
     assert.equal(await jump.count(), 0)
+    assert.equal(await hasFade(), false)
     await send('继续补充')
     await chat('阅读长回复').locator('.task-indicator').filter({ hasText: '执行中' }).waitFor()
     await stream.evaluate((el) => {
       el.scrollTop = 190
     })
     await jump.waitFor()
+    assert.equal(await hasFade(), true)
     const previous = await stream.evaluate((el) => el.scrollTop)
     await box.fill('长回复的下一条草稿')
     await p.getByTitle('新建讨论', { exact: true }).click()
@@ -208,6 +212,7 @@ answer()`,
       return el.scrollHeight - el.scrollTop - el.clientHeight < 3
     })
     await chat('阅读长回复').locator('.unread-dot').waitFor({ state: 'detached' })
+    assert.equal(await hasFade(), false)
     await chat('失败标记').click()
     await chat('阅读长回复').locator('.task-indicator').filter({ hasText: '草稿' }).waitFor()
     const background = (await state()).tasks.find((t) => t.title === '阅读长回复')

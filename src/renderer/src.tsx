@@ -2839,7 +2839,7 @@ function App() {
                   )}
               </div>
             </div>
-            <div className="compose">
+            <div className="compose" data-paused={paused || undefined}>
               {controls()}
               {((pageInFooter && (openPage || (!triage && openPackage))) ||
                 (projectStart && bottomTest)) && (
