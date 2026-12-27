@@ -6,7 +6,7 @@ const commands = new Set([
   'node --test',
   'npm test',
   'pnpm test',
-  'go test ./...',
+  'go test -json -count=1 ./...',
   'cargo test',
   'python3 -m pytest',
   'python -m pytest',

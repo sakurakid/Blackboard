@@ -284,7 +284,7 @@ test('清单缺失或合法但没声明测试时，保留原有的混合项目�
   write('go.mod', 'module fixture\n')
   for (const text of ['{}', '{"scripts":{"lint":"check"}}', '\ufeff{"private":true}']) {
     write('package.json', text)
-    assert.equal(testPlan(dir)?.command, 'go test ./...')
+    assert.equal(testPlan(dir)?.command, 'go test -json -count=1 ./...')
   }
 })
 

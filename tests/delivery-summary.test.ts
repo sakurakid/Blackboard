@@ -57,6 +57,13 @@ test('交付摘要分清提交前的实测、本地合并验证和未测试，�
     ),
     /python -m pytest 通过 4\/6\n本地合并 cccccccc · python -m pytest 通过 2\/3$/,
   )
+  assert.match(
+    summary(
+      { ...verified, command: 'go test -json -count=1 ./...' },
+      { ...integration, test: 'go test -json -count=1 ./... · 通过 2/4' },
+    ),
+    /go test -json -count=1 \.\/\.\.\. 通过 4\/6\n本地合并 cccccccc · go test -json -count=1 \.\/\.\.\. 通过 2\/4$/,
+  )
   assert.equal(summary(verified, { ...integration, source: 'b'.repeat(40) }), summary(verified))
   assert.match(summary(verified, { ...integration, state: '失败' }), /本地合并失败$/)
   assert.match(

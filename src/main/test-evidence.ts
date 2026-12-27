@@ -182,10 +182,12 @@ export class TestReport {
       else this.auxiliary = true
       return
     }
-    if (
-      /^ok\s+\S+\s+(?:\d+(?:\.\d+)?s|\(cached\))$/.test(line) ||
-      /^[1-9]\d* passing \(\d+(?:\.\d+)?(?:ms|s|m)\)$/.test(line)
-    ) {
+    // A Go package can print "ok" even when every test was skipped.
+    if (/^ok\s+\S+\s+(?:\d+(?:\.\d+)?s|\(cached\))$/.test(line)) {
+      this.invalid = true
+      return
+    }
+    if (/^[1-9]\d* passing \(\d+(?:\.\d+)?(?:ms|s|m)\)$/.test(line)) {
       this.uncounted = true
       return
     }
@@ -254,7 +256,12 @@ export const testEvidence = (log: string) => report(log).state
 // Older versions kept only the last 16k characters. A truncated tail may
 // conceal an earlier failure. Keep the log and any existing commit intact.
 export function recheckTest(test?: TestResult) {
-  if (test?.state !== '通过' || test.evidence?.version === 1) return
+  if (test?.state !== '通过') return
+  if (test.command === 'go test ./...') {
+    test.state = '已过期'
+    return
+  }
+  if (test.evidence?.version === 1) return
   if (test.exitCode === 0 && typeof test.output === 'string' && test.output.length < 16000) {
     const prior = report(test.output)
     if (prior.state === 'passed') {

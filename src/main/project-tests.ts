@@ -17,6 +17,7 @@ import { hash } from './workspace'
 import { managerArgs, managerVersionIssue, nodeTestPlan } from './node-test-plan'
 import { mavenCommand, mavenIssue, mavenPlan } from './maven-tests'
 import { windowsPytest, pytestProbe, pytestIssue } from './pytest-windows'
+import { GoReport } from './go-report'
 import { TestReport } from './test-evidence'
 
 type Plan = NonNullable<Detail['testPlan']>
@@ -29,7 +30,7 @@ export function testPlan(dir: string, changed: string[] = []): Plan | undefined 
   const exists = (file: string) => fs.existsSync(path.join(dir, file))
   const node = nodeTestPlan(dir)
   if (node) return node
-  if (exists('go.mod')) return { command: 'go test ./...' }
+  if (exists('go.mod')) return { command: 'go test -json -count=1 ./...' }
   if (exists('Cargo.toml')) return { command: 'cargo test' }
   const files = fs.readdirSync(dir)
   if (files.some((x) => /\.test\.[cm]?js$/.test(x))) return { command: 'node --test' }
@@ -93,7 +94,8 @@ export function runTests(
     return next?.command === plan.command && testPlanKey(next) === testPlanKey(plan)
   }
   const node = plan.manager || exe === 'node'
-  if (node && !samePlan()) return unavailable('测试配置已变化，请重新核对。')
+  const go = exe === 'go'
+  if ((node || go) && !samePlan()) return unavailable('测试配置已变化，请重新核对。')
   const missing = node && missingDependency(dir, exe === 'pnpm')
   if (missing)
     return unavailable(
@@ -140,7 +142,24 @@ export function runTests(
     env.MAVEN_SKIP_RC = '1'
     env.MAVEN_BASEDIR = dir
   }
-  const dirs = maven ? runtimeDirs().filter((d) => outsideCheckout(dir, d)) : runtimeDirs()
+  if (go) {
+    // Use installed modules, not a toolchain or dependencies fetched for a
+    // project. An inherited GOFLAGS=-run filter would change the test scope.
+    Object.assign(env, {
+      GOENV: 'off',
+      GOTOOLCHAIN: 'local',
+      GOPROXY: 'off',
+      GONOPROXY: 'none',
+      GOFLAGS: '-p=2',
+      GOWORK: fs.existsSync(path.join(dir, 'go.work')) ? path.join(dir, 'go.work') : 'off',
+    })
+    for (const key of ['GOPATH', 'GOMODCACHE']) {
+      const value = process.env[key]
+      if (value && value.split(path.delimiter).every(path.isAbsolute)) env[key] = value
+    }
+  }
+  const external = maven || go
+  const dirs = external ? runtimeDirs().filter((d) => outsideCheckout(dir, d)) : runtimeDirs()
   if (tools && !python) {
     const bin = exe === 'python3' ? 'py' : exe === 'go' ? 'go' : exe === 'cargo' ? 'cargo' : ''
     if (bin && fs.existsSync(path.join(tools, bin, 'bin', exe))) {
@@ -148,6 +167,7 @@ export function runTests(
       if (exe === 'python3') dirs.unshift(local)
       else if (!dirs.some((d) => fs.existsSync(path.join(d, exe)))) {
         dirs.unshift(local)
+        if (go) env.GOPATH ??= path.join(tools, 'cache/gopath')
         if (exe === 'cargo')
           Object.assign(env, {
             CARGO_HOME: path.join(tools, 'cargo'),
@@ -155,12 +175,9 @@ export function runTests(
           })
       }
     }
-    if (exe === 'go')
-      Object.assign(env, {
-        GOCACHE: path.join(tools, 'cache/go'),
-        GOPATH: path.join(tools, 'cache/gopath'),
-      })
-    if (exe === 'cargo') env.CARGO_TARGET_DIR = path.join(tools, 'cache/target', path.basename(dir))
+    if (go) env.GOCACHE = path.join(tools, 'cache/go')
+    if (exe === 'cargo')
+      env.CARGO_TARGET_DIR = path.join(tools, 'cache/target', path.basename(dir))
   }
   if (python || (tools && exe === 'python3'))
     Object.assign(env, { PYTHONDONTWRITEBYTECODE: '1', PYTEST_ADDOPTS: '-p no:cacheprovider' })
@@ -169,13 +186,14 @@ export function runTests(
   // Use a trusted PATH, never a same-named script in the project root.
   const program = python
     ? python.program
-    : win || plan.manager || maven
+    : win || plan.manager || external
       ? executables(exe, dirs).find(
           (file) =>
-            installed(file) && (!maven || outsideCheckout(dir, fs.realpathSync.native(file))),
+            installed(file) &&
+            (!external || outsideCheckout(dir, fs.realpathSync.native(file))),
         )
       : exe
-  if (!program && (plan.manager || maven))
+  if (!program && (plan.manager || external))
     return unavailable('本机未找到 ' + exe + '，请检查安装和 PATH。')
   if (!program) throw Error('未在本机 PATH 找到 ' + exe)
   const flags = plan.manager ? managerArgs(exe, env) : []
@@ -192,9 +210,12 @@ export function runTests(
     })
   let stopped = '',
     output = ''
-  const report = new TestReport(maven ? 'maven' : undefined)
+  const report = go ? new GoReport(log) : new TestReport(maven ? 'maven' : undefined)
   function append(chunk: string) {
     report.append(chunk)
+    if (!go) log(chunk)
+  }
+  function log(chunk: string) {
     output += chunk
     if (output.length > 48000) output = output.slice(-24000)
   }
@@ -215,8 +236,8 @@ export function runTests(
   const timer = setTimeout(() => stop('超时，已停止（5 分钟）'), 300000)
   function checkScript() {
     child.stdout!.setEncoding('utf8').on('data', append)
-    child.stderr!.setEncoding('utf8').on('data', append)
-    child.on('error', (e) => append('\n无法运行 ' + exe + '，请检查本机环境。' + e.message))
+    child.stderr!.setEncoding('utf8').on('data', go ? log : append)
+    child.on('error', (e) => log('\n无法运行 ' + exe + '，请检查本机环境。' + e.message))
     child.once('close', finish)
   }
   if (probe) {
@@ -252,18 +273,22 @@ export function runTests(
   } else checkScript()
   function finish(code: number | null) {
     clearTimeout(timer)
+    const { state: evidence, counts, empty } = report.finish(code === 0)
     const plain = stripVTControlCharacters(output).trim()
-    const { state: evidence, counts, empty } = report.finish()
     if (!stopped && (code === 0 || evidence === 'failed' || empty))
       result.evidence = { version: 1, counts, empty }
     const note =
-      maven && code !== 0 && /in offline mode/i.test(plain)
-        ? 'Maven 离线模式缺少依赖或插件。请先在本机准备项目依赖，再重新测试。'
-        : empty === 'partial'
-          ? '有一批未执行有效用例，请检查测试范围和跳过条件。'
-          : empty
-            ? '未执行有效用例，请检查测试范围和跳过条件。'
-            : ''
+      go &&
+      code !== 0 &&
+      /GOPROXY=off|missing go\.sum entry|no required module provides package/i.test(plain)
+        ? '缺少 Go 模块或校验记录。请先准备本地依赖，工作台不会自动下载。'
+        : maven && code !== 0 && /in offline mode/i.test(plain)
+          ? 'Maven 离线模式缺少依赖或插件。请先在本机准备项目依赖，再重新测试。'
+          : empty === 'partial'
+            ? '有一批未执行有效用例，请检查测试范围和跳过条件。'
+            : empty
+              ? '未执行有效用例，请检查测试范围和跳过条件。'
+              : ''
     if (!result.unavailable) result.exitCode = code
     result.duration = Date.now() - start
     result.output = redact([plain, stopped || note].filter(Boolean).join('\n'))

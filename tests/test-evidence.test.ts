@@ -13,7 +13,6 @@ test('框架摘要只认可实际用例，失败优先于混合输出和零退�
   for (const log of [
     '# tests 10\n# pass 9\n# fail 0\n# skipped 1',
     'ℹ tests 1\nℹ pass 1\nℹ fail 0',
-    'ok  example.com/demo  0.18s',
     'test result: ok. 3 passed; 0 failed; 0 ignored\nrunning 0 tests',
     '==== 3 passed in 0.24s ====',
     'Tests: 4 passed, 4 total',
@@ -48,6 +47,8 @@ test('框架摘要只认可实际用例，失败优先于混合输出和零退�
 test('孤立宣称、矛盾摘要或整批跳过均不能显示通过', () => {
   for (const log of [
     '1 passed',
+    'ok  example.com/demo  0.18s',
+    'ok\texample.net/demo\t(cached)\n?\texample.net/api\t[no test files]',
     '# pass 1',
     '1 passed last week\nNo tests found',
     '# tests 1\n# pass 2\n# fail 0',
@@ -72,7 +73,6 @@ test('孤立宣称、矛盾摘要或整批跳过均不能显示通过', () => {
 
 test('多包执行时允许无用例的附属包，独立失败或中止仍须优先', () => {
   for (const log of [
-    'ok\texample.net/demo\t(cached)\n?\texample.net/api\t[no test files]',
     'test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s\nrunning 0 tests\ntest result: ok. 0 passed; 0 failed; 0 ignored',
     '5 passed, 1 skipped, 2 warnings in 0.13s',
     ' Tests  4 passed | 1 skipped (5)',

@@ -13,7 +13,7 @@ const cases = [
     { 'pytest.ini': '[pytest]\n', 'tests/test_sum.py': 'def test_total():\n    assert 1+1 == 3\n' },
   ],
   [
-    'go test ./...',
+    'go test -json -count=1 ./...',
     {
       'go.mod': 'module example.test/foo\n\ngo 1.21\n',
       'sum_test.go':

@@ -572,6 +572,7 @@ export function blockedDetail(t: Task): string | undefined {
   if (!t.commit && t.test?.state === '仅命令成功') return '仅命令退出 0，未证实通过'
   if (!t.commit && t.test?.state === '已中断') return '测试已中断'
   if (!t.commit && t.test?.state === '失败') {
+    if (t.test.unavailable && t.test.command.startsWith('go test ')) return '请检查本机 Go 环境'
     if (t.test.unavailable && t.test.command.endsWith('pytest'))
       return '请检查 Python 和 pytest 环境'
     if (t.test.unavailable)

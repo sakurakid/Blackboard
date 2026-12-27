@@ -106,6 +106,16 @@ npm run bench:review -- --smoke --files --125
 
 [Windows 回归](../tests/delivery-layout.cjs)在小窗用回车展开长日志、空格收起，核对滚动前后主要操作仍可见。[切换测试工具](../tests/dependencies-smoke.cjs)用 npm 的临时依赖副本通过后改成 pnpm，核对旧依赖说明与耗时只出现在历史报告里。
 
+### Go 测试的实际用例
+
+[项目测试](../src/main/project-tests.ts)命中根目录的 `go.mod` 后，使用项目外的 Go 运行 `go test -json -count=1 ./...`。[关闭测试结果缓存](https://pkg.go.dev/cmd/go#hdr-Test_packages)，保留编译缓存。旧的 `go test ./...` 记录要用新命令重测。
+
+[按事件统计](../src/main/go-report.ts)要求工具链提供[每个包的开始、结束及测试事件](https://pkg.go.dev/cmd/test2json)。子测试按叶子计数，父测试不会重复贡献通过数。没有测试文件的辅助包可以与有效用例并存。全仓零通过、某个包运行的用例全部跳过、父测试或编译失败、退出码非零、事件缺失或矛盾都会拦截。统计持续覆盖整次执行，界面保留脱敏日志末尾 16,000 个字符。过大的报告会停止核对，单行上限 65,536 个字符，同时活跃的包上限 2,048 个，单个测试名上限 4,096 个字符，活跃名称各加 64 后合计上限 2,000,000。
+
+执行时指定 [`GOTOOLCHAIN=local`](https://go.dev/doc/toolchain)、[`GOPROXY=off` 与 `GONOPROXY=none`](https://go.dev/ref/mod)，不自动切换工具链或拉取缺少的模块。保留显式的绝对路径 `GOPATH`、`GOMODCACHE`。设置 `GOENV=off` 和 `GOFLAGS=-p=2` 限制构建并发，避免沿用测试筛选参数。只使用根目录的 `go.work`，缺少时指定 `GOWORK=off`。模块校验保持开启。上述设置不限制测试代码联网，只在可信项目运行。
+
+[回归用例](../tests/go-report.test.ts)覆盖并行子测试、跨包交错、截断和结构异常。Windows 本机用 Go 1.27.5 复测 2,000 个子测试均通过。临时 Git 项目中，任务分支 1/2 通过，基准新增全部跳过的包后阻止合并。补上有效测试后，合并目录复测 2/4 通过，交付摘要分别保留两次结果。
+
 ### Windows 的 pytest 环境
 
 仅在原有的 pytest 入口检查环境。项目根目录需有 `tests`，同时存在 `pytest.ini` 或 `pyproject.toml`。[选择器](../src/main/pytest-windows.ts)按本机搜索目录顺序，在同一目录先看 `python3.exe`，再看 `python.exe`。跳过工作树内的路径和指入工作树的链接、空程序及 WindowsApps 别名。只通过商店别名或 `py` 可用的环境需要另外提供可直接执行的解释器。参考 [Microsoft 对执行别名的说明](https://learn.microsoft.com/en-us/windows/dev-environment/python)和 [Python 安装管理器的自动安装选项](https://docs.python.org/3/using/windows.html#configuration)。
