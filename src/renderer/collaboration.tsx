@@ -28,20 +28,21 @@ import {
   type Snapshot,
   type Task,
 } from '../shared'
-import { available } from './provider-settings'
+import { available, needsReselection } from './provider-settings'
 import { Floating, Logo, type Act } from './pickers'
 import { taskAgent } from './sidebar-info'
 import { Rich } from './outputs'
 import './collaboration.css'
 
 export function shortcuts(db: Snapshot, task: Task) {
-  const choices = providers.filter(
+  const candidates = providers.filter(
     (p) =>
       available(db, p) &&
       (p !== 'google' ||
         task.provider !== p ||
         db.tools[p].catalog?.some((model) => model.id === task.modelId)),
   )
+  const choices = candidates.filter((p) => !needsReselection(db, task, p))
   const followers = task.single ? choices.filter((p) => p === task.provider) : choices
   const lostAnswer = !!(task.direct?.source && !matchesAnswer(task.direct.source, db.detail))
   const source = db.detail?.comparison
@@ -49,9 +50,10 @@ export function shortcuts(db: Snapshot, task: Task) {
   const revision = reviewRevision(task, db.detail)
   const reviewing = task.direct?.kind === 'review'
   const review = revision
-    ? reviewOptions(task, db.detail, choices, (p) => db.tools[p].catalog || [])
+    ? reviewOptions(task, db.detail, candidates, (p) => db.tools[p].catalog || [])
     : undefined
-  const others = review?.choices || []
+  const reviewCandidates = review?.choices || []
+  const others = reviewCandidates.filter((p) => choices.includes(p))
   const writing = review?.authors.map((p) => names[p]).join('、')
   const attribution = writing
     ? writing + ' 参与写入' + (review?.unknown ? ' · 部分来源未知' : '')
@@ -66,6 +68,7 @@ export function shortcuts(db: Snapshot, task: Task) {
     pairs,
     followers,
     lostAnswer,
+    reviewCandidates,
     reviewers: others,
     attribution,
     authorSelected: !!(
@@ -214,7 +217,11 @@ export function Resume({
           replacements: providers.filter((p) => {
             const step = dispatch.steps[r.dispatch!.index]
             return (
-              p !== r.provider && !step.advice && !step.consult?.includes(p) && available(db, p)
+              p !== r.provider &&
+              !step.advice &&
+              !step.consult?.includes(p) &&
+              available(db, p) &&
+              !needsReselection(db, task, p)
             )
           }),
         }))

@@ -1,8 +1,17 @@
-import type { Profile, Provider, Snapshot, Tool } from '../shared'
+import { accountChanged } from '../turn-options'
+import type { Profile, Provider, Snapshot, Task, Tool } from '../shared'
 
 export function current(db: Pick<Snapshot, 'tools'>, p: Provider) {
   const tool = db.tools[p]
   return tool.profiles.find((a) => a.name === tool.account)!
+}
+
+export function needsReselection(
+  db: Pick<Snapshot, 'tools'>,
+  t: Pick<Task, 'preferences'>,
+  p: Provider,
+) {
+  return accountChanged(t, p, db.tools[p].account, current(db, p)?.info?.identity)
 }
 
 // Use the same local evidence in the status bar and recipient picker. The CLI

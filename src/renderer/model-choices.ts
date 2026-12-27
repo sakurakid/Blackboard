@@ -1,6 +1,6 @@
 import { partnerProblem } from '../partner'
 import { quotaReading, refreshingFor } from './quota-info'
-import { current } from './provider-settings'
+import { current, needsReselection } from './provider-settings'
 import {
   family,
   levels,
@@ -177,22 +177,15 @@ export function providerQuickChoice(
   if (!rawCatalog.length)
     return { ...common, kind: 'blocked', reason: 'empty', status: '未获取到型号' }
 
+  if (needsReselection(db, task, provider))
+    return {
+      ...common,
+      kind: 'expand',
+      reason: 'account-changed',
+      label: '账号已切换，请重选',
+      detail: account ? compactAccount(account) : undefined,
+    }
   if (provider === task.provider) {
-    const savedCurrent = task.preferences?.[provider]
-    const currentAccountChanged =
-      !!savedCurrent &&
-      ((savedCurrent.account !== undefined && savedCurrent.account !== tool.account) ||
-        (savedCurrent.identity !== undefined &&
-          account?.info?.identity !== undefined &&
-          savedCurrent.identity !== account.info.identity))
-    if (currentAccountChanged)
-      return {
-        ...common,
-        kind: 'expand',
-        reason: 'account-changed',
-        label: '账号已切换，请重选',
-        detail: account ? compactAccount(account) : undefined,
-      }
     const matched = rawCatalog.find((m) =>
       task.modelId === undefined ? m.label === task.model : m.id === task.modelId,
     )
@@ -217,19 +210,6 @@ export function providerQuickChoice(
 
   const saved = task.preferences?.[provider]
   if (saved) {
-    const accountChanged =
-      (saved.account !== undefined && saved.account !== tool.account) ||
-      (saved.identity !== undefined &&
-        account?.info?.identity !== undefined &&
-        saved.identity !== account.info.identity)
-    if (accountChanged)
-      return {
-        ...common,
-        kind: 'expand',
-        reason: 'account-changed',
-        label: '账号已切换，请重选',
-        detail: account ? compactAccount(account) : undefined,
-      }
     const matched = rawCatalog.find((m) =>
       saved.modelId === undefined
         ? m.label === saved.model

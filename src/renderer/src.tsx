@@ -41,7 +41,8 @@ import { OutputLink } from './outputs'
 import { TriageBar } from './triage-bar'
 import { latestPackage, triageState, type TriageAction } from './triage'
 import { partnerProblem } from '../partner'
-import { turnScope } from '../turn-options'
+import { reselectModel, turnScope } from '../turn-options'
+import { needsReselection } from './provider-settings'
 import { FollowBar, PairBar, PartnerBar, RecipientBar } from './recipients'
 import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
 import { draftKey, lockedRead, sameQuestion, unanswered } from '../recall'
@@ -583,9 +584,11 @@ function App() {
   const recipient = !direct && choice?.provider
   const signedOut = recipient && db && current(db, recipient).info?.signedOut
   const toolMissing = !!(recipient && db && !db.tools[recipient].version)
+  const changedAccount = !!(db && t && recipient && needsReselection(db, t, recipient))
   const needsModel =
-    recipient === 'google' &&
-    (!choice?.modelId || !db?.tools.google.catalog?.some((m) => m.id === choice.modelId))
+    changedAccount ||
+    (recipient === 'google' &&
+      (!choice?.modelId || !db?.tools.google.catalog?.some((m) => m.id === choice.modelId)))
   const access = t?.access
   const { automatic, allowed, restricted } = React.useMemo(
     () => editPermission(draft, access),
@@ -2632,7 +2635,11 @@ function App() {
               ) : needsModel && !signedOut ? (
                 <div className="row login-note">
                   <span className="grow">
-                    {t.modelId ? '所选 Gemini 型号暂不可用' : '还未选择 Gemini 型号'}
+                    {changedAccount
+                      ? reselectModel
+                      : t.modelId
+                        ? '所选 Gemini 型号暂不可用'
+                        : '还未选择 Gemini 型号'}
                   </span>
                   <button onClick={picker('model')}>选择型号</button>
                 </div>
@@ -2888,17 +2895,17 @@ function App() {
                         <Logo p={t.provider} />
                         发送审查
                       </ReviewButton>
-                    ) : options.reviewers.length ? (
+                    ) : options.reviewCandidates.length ? (
                       <ReviewButton
                         className="send-review pick-reviewer"
                         disabled={busy}
-                        hint={
-                          options.attribution + '。选择其他模型后可只读审查，选中不会发送。'
-                        }
+                        hint={options.attribution + '。选择型号后可只读审查，选中不会发送。'}
                         onClick={picker('reviewer')}
                       >
                         <ScanEye aria-hidden="true" />
-                        换人审查
+                        {options.reviewCandidates.includes(t.provider)
+                          ? '选择审查型号'
+                          : '换人审查'}
                       </ReviewButton>
                     ) : (
                       <ReviewButton
@@ -3283,7 +3290,7 @@ function App() {
               canReview={
                 !!(db.reviewKey && t && !quote && options?.reviewers.includes(t.provider))
               }
-              reviewers={pop.kind === 'reviewer' ? options?.reviewers : undefined}
+              reviewers={pop.kind === 'reviewer' ? options?.reviewCandidates : undefined}
               canChoose={!!t && !direct && !running && !busy}
               close={(selected) => {
                 hide()

@@ -11,7 +11,13 @@ import {
 import { partnerProblem } from '../partner'
 import { canRestoreQuestion, draftKey, lockedRead, sameQuestion, unanswered } from '../recall'
 import { checkDirect, imageKey, prepareTurn } from './turn'
-import { firstTitle, turnScope } from '../turn-options'
+import {
+  accountChanged,
+  firstTitle,
+  reselectModel,
+  turnScope,
+  type ModelSelection,
+} from '../turn-options'
 import { pathKey } from '../reviewers'
 import { recipientRevision } from './pair'
 import { projectEvidence, reviewRequests, selectedAnswer, thread, threadView } from './thread'
@@ -677,14 +683,34 @@ export class Engine {
     }
     return d
   }
-  private accountIdentity(p: Provider) {
+  accountInfo(p: Provider) {
     const tool = this.db.tools[p]
     const profile = tool.profiles.find((a) => a.name === tool.account)
     return profile?.native
-      ? this.accounts?.info[p]?.identity
+      ? this.accounts?.info[p]
       : p === 'codex'
-        ? this.accounts?.isolatedCodex?.identity
+        ? this.accounts?.isolatedCodex
         : undefined
+  }
+  private rememberModel(t: ModelSelection) {
+    const { provider, model, modelId, effort, fast } = t
+    const account = this.db.tools[provider].account
+    const prefs = (t.preferences ??= {})
+    const previous = prefs[provider]
+    const identity =
+      this.accountInfo(provider)?.identity ??
+      (previous?.account === account ? previous.identity : undefined)
+    prefs[provider] = {
+      model,
+      modelId,
+      effort,
+      fast,
+      account,
+      ...(identity ? { identity } : {}),
+    }
+  }
+  private changedAccount(t: Task, p: Provider) {
+    return accountChanged(t, p, this.db.tools[p].account, this.accountInfo(p)?.identity)
   }
   catalog(p: Provider): Model[] {
     const items = this.accounts?.catalog[p] ?? this.db.tools[p].catalog
@@ -858,6 +884,7 @@ export class Engine {
     if (!group) throw Error('找不到项目')
     const pid = group.id
     const source = t ?? this.initialModel()
+    if (!t) this.rememberModel(source)
     const reusable = (x: Task) =>
       x.pid === pid && reusableChat(x, source) && !this.taskSummary(x).runs
     const candidate = t && reusable(t) ? t : db.tasks.find(reusable)
@@ -907,6 +934,7 @@ export class Engine {
       closed: false,
       ref: '',
     }
+    this.rememberModel(t)
     if (p.discussion) {
       t.dir = path.join(p.path, t.id)
       fs.mkdirSync(t.dir, { recursive: true, mode: 0o700 })
@@ -1111,6 +1139,8 @@ export class Engine {
     if (retry && (direct?.kind === 'partner' || t.direct?.kind === 'partner'))
       throw Error('请重新确认反重力型号后发送')
     if (direct && t.closed) throw Error('请先恢复任务工作目录')
+    // A rejected send must not create or reopen a worktree.
+    if (!direct && !retry && this.changedAccount(t, t.provider)) throw Error(reselectModel)
     if (direct?.kind === 'pair' && !retry) checkDirect(this, t, direct, d)
     if (
       direct?.kind === 'review' &&
@@ -1504,6 +1534,16 @@ export class Engine {
           tool.profiles.push({ name: v, windows: [] })
         }
         if (!tool.profiles.some((x) => x.name === v)) throw Error('找不到账号')
+        // Legacy choices may predate account tracking. Preserve the departing
+        // profile without opening history or rewriting already recorded choices.
+        if (tool.account !== v) {
+          for (const task of db.tasks) {
+            const saved = task.preferences?.[provider]
+            if (saved?.account !== undefined) continue
+            if (task.provider === provider) this.rememberModel(task)
+            else if (saved) task.preferences![provider] = { ...saved, account: tool.account }
+          }
+        }
         tool.account = v
         this.accounts?.invalidate(provider)
       }
@@ -1864,46 +1904,25 @@ export class Engine {
               modelId !== undefined ? m.id === modelId && m.label === model : m.label === model,
             )
             if (!option) throw Error('型号不可用，请刷新后重试')
-            const prefs = (t.preferences ??= {})
-            const prevIdentity = this.accountIdentity(t.provider)
-            prefs[t.provider] = {
-              model: t.model,
-              modelId: t.modelId,
-              effort: t.effort,
-              fast: t.fast,
-              account: db.tools[t.provider].account,
-              ...(prevIdentity ? { identity: prevIdentity } : {}),
-            }
-            const nextAccount = db.tools[provider].account
-            const nextIdentity = this.accountIdentity(provider)
-            if (t.provider !== provider || t.modelId !== option.id) {
-              const saved = prefs[provider]
-              const sameAccount =
-                (saved?.account === undefined || saved.account === nextAccount) &&
-                (saved?.identity === undefined ||
-                  !nextIdentity ||
-                  saved.identity === nextIdentity)
-              t.effort = sameAccount && saved?.modelId === option.id ? saved.effort : undefined
-              t.fast = sameAccount && saved?.modelId === option.id && !!saved.fast
+            if (!t.preferences?.[t.provider]) this.rememberModel(t)
+            const changed = this.changedAccount(t, provider)
+            if (changed || t.provider !== provider || t.modelId !== option.id) {
+              const saved = changed ? undefined : t.preferences?.[provider]
+              const choice = saved?.modelId === option.id ? saved : undefined
+              t.effort = choice?.effort
+              t.fast = !!choice?.fast
             }
             t.provider = provider
             t.model = option.label
             t.modelId = option.id
-            if (prefs[provider])
-              prefs[provider] = {
-                model: t.model,
-                modelId: t.modelId,
-                effort: t.effort,
-                fast: t.fast,
-                account: nextAccount,
-                ...(nextIdentity ? { identity: nextIdentity } : {}),
-              }
+            this.rememberModel(t)
             break
           }
           case 'effort':
           case 'speed': {
             if (model !== t.modelId || provider !== t.provider)
               throw Error('型号已改变，请重新选择')
+            if (this.changedAccount(t, t.provider)) throw Error(reselectModel)
             const { efforts, variants, fast } = tuning(t, this.catalog(t.provider))
             if (a === 'speed') {
               if (!fast || !['standard', 'fast'].includes(v)) throw Error('不支持此速度')
@@ -1916,17 +1935,7 @@ export class Engine {
                 t.modelId = m.id
               } else t.effort = v
             }
-            if (t.preferences?.[t.provider]) {
-              const id = this.accountIdentity(t.provider)
-              t.preferences[t.provider] = {
-                model: t.model,
-                modelId: t.modelId,
-                effort: t.effort,
-                fast: t.fast,
-                account: db.tools[t.provider].account,
-                ...(id ? { identity: id } : {}),
-              }
-            }
+            this.rememberModel(t)
             break
           }
           case 'retry':

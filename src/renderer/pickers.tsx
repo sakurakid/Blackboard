@@ -41,7 +41,7 @@ import {
   QuotaOverview,
 } from './quota'
 export { Logo, accountName, quota, Usage } from './quota'
-import { active, current, providerStatus } from './provider-settings'
+import { active, current, needsReselection, providerStatus } from './provider-settings'
 import {
   activeChoice,
   browseCatalog,
@@ -873,6 +873,7 @@ export function Picker({
                   const chosen =
                     !choice.model.partner &&
                     t.provider === k &&
+                    !needsReselection(db, t, k) &&
                     (t.modelId === undefined ? t.model === m : t.modelId === id)
                   const focused = choice === target
                   const profile = current(db, k)

@@ -8,6 +8,23 @@ export type ModelSelection = Pick<
   'provider' | 'model' | 'modelId' | 'preferences' | 'effort' | 'fast'
 >
 
+export const reselectModel = '账号已切换，请重选型号'
+
+// Old tasks and temporarily unavailable account readers can lack either field.
+// A known profile change or a confirmed change of login invalidates that choice.
+export function accountChanged(
+  t: Pick<Task, 'preferences'>,
+  provider: Provider,
+  account: string,
+  identity?: string,
+) {
+  const saved = t.preferences?.[provider]
+  return (
+    (saved?.account !== undefined && saved.account !== account) ||
+    !!(saved?.identity && identity && saved.identity !== identity)
+  )
+}
+
 // The preview and the worker resolve the same preferences. Only the worker
 // validates live availability, consent, filesystem scope and the send itself.
 export function turnModel(

@@ -16,11 +16,7 @@ export function recipientRevision(engine: Engine, t: ModelSelection, recipients:
       recipients.map((p) => {
         const { path, account } = engine.db.tools[p]
         const native = engine.db.tools[p].profiles.find((x) => x.name === account)?.native
-        const info = native
-          ? engine.accounts?.info[p]
-          : p === 'codex'
-            ? engine.accounts?.isolatedCodex
-            : undefined
+        const info = engine.accountInfo(p)
         return [
           p,
           turnModel(t, p, engine.catalog(p)),

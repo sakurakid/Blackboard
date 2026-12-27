@@ -56,6 +56,8 @@ export function reusableChat(t: Task, source: ModelSelection) {
     const a = p === t.provider ? t : t.preferences?.[p]
     const b = p === source.provider ? source : source.preferences?.[p]
     return (
+      t.preferences?.[p]?.account === source.preferences?.[p]?.account &&
+      t.preferences?.[p]?.identity === source.preferences?.[p]?.identity &&
       a?.model === b?.model &&
       a?.modelId === b?.modelId &&
       a?.effort === b?.effort &&

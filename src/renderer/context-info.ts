@@ -4,7 +4,7 @@ import { partnerProblem } from '../partner'
 import { redact } from '../redact'
 import { levels, names, references, type Snapshot, type Task } from '../shared'
 import { firstTitle, turnMessage, turnModel, turnScope } from '../turn-options'
-import { current } from './provider-settings'
+import { current, needsReselection } from './provider-settings'
 
 // The first send names an untitled task before assembling its material. Only
 // substitute the known heading. User-provided headings in the body are data.
@@ -44,25 +44,30 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
     const options = tool.catalog || []
     const chosen = turnModel(t, p, options, partner ? direct.model : undefined)
     const id = chosen.modelId
+    const stale = !partner && needsReselection(db, t, p)
     const issue = !tool.version
       ? '未检测到'
       : account?.info?.signedOut
         ? '未登录'
-        : review && !review.choices.includes(p)
-          ? '参与写入'
-          : partner
-            ? !direct.model || db.confirmPartner
-              ? '待确认'
-              : partnerProblem(account?.info, direct.model.id)
-            : p === 'google' && !options.some((m) => m.id === id)
-              ? '型号不可用'
-              : ''
+        : stale
+          ? '账号已切换，请重选型号'
+          : review && !review.choices.includes(p)
+            ? '参与写入'
+            : partner
+              ? !direct.model || db.confirmPartner
+                ? '待确认'
+                : partnerProblem(account?.info, direct.model.id)
+              : p === 'google' && !options.some((m) => m.id === id)
+                ? '型号不可用'
+                : ''
     const name = p === 'google' ? '反重力' : p === 'claude' ? 'Claude Code' : names[p]
     const label = partner ? direct.model?.label || '待选择型号' : chosen.model
-    const flags = [
-      chosen.effort && (levels[chosen.effort] || chosen.effort),
-      chosen.fast && '快速',
-    ].filter(Boolean)
+    const flags = stale
+      ? []
+      : [
+          chosen.effort && (levels[chosen.effort] || chosen.effort),
+          chosen.fast && '快速',
+        ].filter(Boolean)
     return { provider: p, name, label, id, flags, issue, account: tool.account }
   })
   const invalid =

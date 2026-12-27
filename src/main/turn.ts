@@ -25,7 +25,13 @@ import {
   type TestResult,
 } from '../shared'
 import { stepIsReadOnly } from '../intent'
-import { turnMessage, turnModel, turnScope } from '../turn-options'
+import {
+  accountChanged,
+  reselectModel,
+  turnMessage,
+  turnModel,
+  turnScope,
+} from '../turn-options'
 import path from 'node:path'
 import fs from 'node:fs'
 import { NativeWork } from './native-work'
@@ -69,22 +75,23 @@ const workInstructions =
 export function selection(engine: Engine, t: Task, provider: Provider, partner?: Model) {
   const tool = { ...engine.db.tools[provider] }
   const native = tool.profiles.find((x) => x.name === tool.account)?.native
-  const info = native
-    ? engine.accounts?.info[provider]
-    : provider === 'codex'
-      ? engine.accounts?.isolatedCodex
-      : undefined
+  const info = engine.accountInfo(provider)
+  const stale =
+    !(partner && provider === 'google') &&
+    accountChanged(t, provider, tool.account, info?.identity)
   const options = engine.catalog(provider)
   const { model, modelId, effort, fast } = turnModel(t, provider, options, partner)
   const error = !tool.version
     ? '未找到 CLI'
     : info?.signedOut
       ? info.note || '请先登录'
-      : provider === 'google' &&
-          !partner &&
-          (!modelId || !options.some((m) => m.id === modelId))
-        ? '请刷新 Gemini 型号'
-        : ''
+      : stale
+        ? reselectModel
+        : provider === 'google' &&
+            !partner &&
+            (!modelId || !options.some((m) => m.id === modelId))
+          ? '请刷新 Gemini 型号'
+          : ''
   return {
     tool,
     afterUse: native && provider !== 'claude' ? engine.accounts?.onUsage(provider) : undefined,
@@ -93,8 +100,8 @@ export function selection(engine: Engine, t: Task, provider: Provider, partner?:
       provider,
       model,
       modelId,
-      effort,
-      fast,
+      effort: stale ? undefined : effort,
+      fast: !stale && fast,
       account: tool.account,
       accountLabel: native ? info?.identity || (info?.relay ? '中转站' : '本机 CLI') : undefined,
     },
