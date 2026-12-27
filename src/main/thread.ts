@@ -19,38 +19,51 @@ import {
 export function diffMaterial(
   changes: { path: string; diff: string; omitted?: boolean; kind?: string }[],
   include: boolean,
-  paired = false,
+  route: 'message' | 'review' | 'pair' = 'message',
 ) {
+  const paired = route === 'pair'
   const count = changes.length
   let summaries = 0
   const parts = changes.map(({ path, diff, omitted }) => {
     let note = ''
     if (/(?:^|\/)(?:AGENTS|CLAUDE)\.md$/i.test(path)) note = '项目说明变更，仅附路径'
     else if (/\.(png|jpe?g|webp|gif)$/i.test(path)) note = '图片变更，未附图片内容'
-    else if (omitted) note = diff
+    else if (omitted) note = '大文件，已省略内联差异'
     else if (paired && !diff.startsWith('diff --git ')) note = '仅附摘要'
     if (!note) return diff
     summaries++
     return path + ' · ' + note
   })
   let note: string | undefined
-  if (changes.some((c) => c.kind === '?')) note = '含无法读取的文件，仅附路径'
+  const unreadable = changes.some((c) => c.kind === '?')
+  if (unreadable) note = '含无法读取的文件，仅附路径'
   else if (parts.reduce((n, x) => n + Buffer.byteLength(x), count - 1) > 120000)
     note = '差异超过 120 KB，仅附路径'
+  // A reviewer may see the current file but lack its previous version.
+  // Do not nudge them to fetch material the sender chose to leave out.
+  const scope =
+    include && route !== 'message' && (summaries || note) && !unreadable
+      ? '\n对未附差异的文件，仅在本轮允许的范围内只读核对，说明实查内容和未核对项。只看到现稿时，不推断旧版内容或声称已核对前后差异。'
+      : ''
   if (!include || note || !count)
-    return { summaries, note, label: count ? '仅附路径' : undefined, text: '' }
+    return {
+      summaries,
+      note,
+      label: count ? '仅附路径' : undefined,
+      text: note && scope ? note + scope : '',
+    }
 
   const label =
     summaries === count ? '仅附文件摘要' : summaries ? '部分文件仅附摘要' : '已附差异'
   const heading =
     summaries === count
-      ? '变更文件摘要（未附行级差异，请核对原文件后再判断）'
+      ? '变更文件摘要（未附行级差异）'
       : summaries
         ? (paired ? '本轮执行前后的' : '本轮前的') + '差异（只读，部分文件仅显示摘要）'
         : paired
           ? '本轮执行前后的差异（只读）'
           : '本轮前的完整差异（只读）'
-  return { summaries, label, note, text: heading + '\n' + parts.join('\n') }
+  return { summaries, label, note, text: heading + scope + '\n' + parts.join('\n') }
 }
 
 export function thread(t: Pick<Task, 'runs'>, legacy = false) {

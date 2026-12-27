@@ -782,11 +782,6 @@ export class Engine {
       const actual = d.changes.length
         ? d.changes
         : (d.committed ?? (t.previous ? committedChanges(p.path, { ...t, ...t.previous }) : []))
-      const material = diffMaterial(actual, include)
-      d.diffCount = actual.length
-      if (material.summaries) d.diffSummaries = material.summaries
-      if (material.note) d.diffNote = material.note
-      if (material.label) d.diffSummary = material.label
       // A retry reuses the failed turn's route even when the user has since
       // typed another draft or cancelled the composer selection.
       const direct = excluding
@@ -802,6 +797,11 @@ export class Engine {
         if (reference?.clipped) d.selectedExcerpt = true
       }
       const reviewing = direct?.kind === 'review'
+      const material = diffMaterial(actual, include, reviewing ? 'review' : 'message')
+      d.diffCount = actual.length
+      if (material.summaries) d.diffSummaries = material.summaries
+      if (material.note) d.diffNote = material.note
+      if (material.label) d.diffSummary = material.label
       const quote = t.quote && !excluding && !direct ? t.quote : undefined
       const discussing = !!(quote && p.discussion)
       const opinion = quote && quoteContext(t, d, quote, discussing)

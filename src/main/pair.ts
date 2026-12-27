@@ -101,7 +101,7 @@ export function reviewHandoff(engine: Engine, t: Task, initial: Detail, target: 
     const touched = writer.files.filter((f) => starting.has(pathKey(f)))
     const tests = writer.files.filter((f) => testPath.test(f))
     const patches = engine.runDiffs(t, writer.id, writer)
-    const patch = diffMaterial(patches, include, true).text || '差异仅附路径，请按需读取当前文件。'
+    const patch = diffMaterial(patches, include, 'pair').text || '差异仅附路径。'
     const context = redact(
       [
         resources,

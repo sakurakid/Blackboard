@@ -122,11 +122,13 @@ test('手改记录保持原文和旧版截尾规则，不按模型重新分配�
 test('摘要逐个标明路径，项目说明和图片不透露正文，手动与接力复核沿用同一规则', () => {
   const rules = { path: 'src/AGENTS.md', diff: 'diff --git PRIVATE-RULES' }
   const image = { path: 'doc/example.PNG', diff: 'diff --git PRIVATE-DATA' }
-  for (const paired of [true, false]) {
+  for (const paired of ['review', 'pair'] as const) {
     const result = diffMaterial([rules, image], true, paired)
     assert.equal(result.label, '仅附文件摘要')
     assert.equal(result.summaries, 2)
     assert.match(result.text, /未附行级差异/)
+    assert.match(result.text, /只看到现稿/)
+    assert.doesNotMatch(result.text, /读取项目说明|核对原文件/)
     assert.match(result.text, /src\/AGENTS.md · 项目说明变更/)
     assert.match(result.text, /doc\/example.PNG · 图片变更/)
     assert.doesNotMatch(result.text, /PRIVATE/)
@@ -138,6 +140,13 @@ test('仅附路径不拼入差异，合计预算含文件间换行', () => {
   const a = { path: 'a', diff: '中'.repeat(39999) }
   const b = { path: 'b', diff: 'ok' }
   assert.equal(diffMaterial([a, b], true).label, '已附差异')
+  assert.doesNotMatch(diffMaterial([a, b], true, 'review').text, /只看到现稿/)
+  const large = [a, { ...b, diff: '你' }]
+  const check = diffMaterial(large, true, 'review')
+  assert.match(check.text, /超过 120 KB，仅附路径/)
+  assert.match(check.text, /只看到现稿/)
+  assert.doesNotMatch(check.text, /中中|你/)
+  assert.equal(diffMaterial(large, false, 'review').text, '')
   for (const changed of [
     { ...b, diff: '你' },
     { ...b, kind: '?' },

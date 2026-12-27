@@ -452,7 +452,7 @@ test('不勾差异时不暴露内容，勾选日志才附输出，测试配置�
   assert.match(stdin('claude-0'), /测试或配置变更.*package\.json/)
   assert.match(stdin('claude-0'), /未验证/)
   assert.match(stdin('claude-0'), /仅附路径/)
-  assert.doesNotMatch(stdin('claude-0'), /SKIP-CONTENT-01/)
+  assert.doesNotMatch(stdin('claude-0'), /SKIP-CONTENT-01|只看到现稿|请按需读取当前文件/)
   assert.equal(status(t), '待核对')
 })
 
@@ -634,5 +634,6 @@ test('自动复核也会区分文件摘要和实际差异，不把项目说明�
   assert.equal(t.runs[1]?.state, '已完成', t.runs[0]?.reviewGap)
   assert.match(stdin('claude-0'), /AGENTS\.md · 项目说明变更/)
   assert.match(stdin('claude-0'), /未附行级差异/)
+  assert.match(stdin('claude-0'), /只看到现稿/)
   assert.doesNotMatch(stdin('claude-0'), /LOCAL-ONLY-RULES/)
 })
