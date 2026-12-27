@@ -104,7 +104,7 @@ export function reviewRole({ dispatch }: Run) {
   if (dispatch?.direct?.kind === 'pair' && dispatch.index === 1) return '复核'
 }
 
-export function reviewStatus(run: Run, snapshot?: string) {
+export function reviewStatus(run: Run, snapshot?: string, beforeCommit?: string) {
   const role = reviewRole(run)
   if (role && run.reviewChanged) return 'stale'
   if (!role || !snapshot || !run.reviewedVersion) return 'unknown'
@@ -113,7 +113,16 @@ export function reviewStatus(run: Run, snapshot?: string) {
   const tree = run.reviewedVersion + '/'
   const source = role === '复核' ? tree : run.dispatch?.direct?.revision
   if (!source?.startsWith(tree)) return 'unknown'
-  return source === snapshot ? 'current' : 'stale'
+  if (source === snapshot) return 'current'
+  // This label describes a past review. It never authorizes a send or retry.
+  if (
+    run.state === '已完成' &&
+    run.reviewedVersion === beforeCommit &&
+    source === tree &&
+    !snapshot.endsWith('/')
+  )
+    return 'before'
+  return 'stale'
 }
 
 const inspect =

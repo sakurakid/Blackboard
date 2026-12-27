@@ -184,6 +184,12 @@ test('复核跟随实际文件版本，继续对话、重开、撤回全部改�
     reviewStatus(check, reviewSnapshot(task, { ...d, warning: '目录不可用' })),
     'unknown',
   )
+  restored.handle({ action: 'deliver', id: task.id, version: d.version })
+  const delivered = restored.detail(task)
+  assert.equal(
+    reviewStatus(check, reviewSnapshot(task, delivered), delivered.reviewedBeforeCommit),
+    'before',
+  )
 })
 
 test('没有文件产出，空口声称写好了也不发复核、不重启、不标为已交付', async (ctx) => {

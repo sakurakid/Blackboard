@@ -33,6 +33,7 @@ test('追加回复时，仅复用字段完全相同的已完成独立回答', ()
   }
   assert(sameAnswer(quoted, structuredClone(quoted)))
   assert(!sameAnswer(quoted, { ...quoted, quote: { ...quoted.quote, stale: true } }))
+  assert(!sameAnswer(quoted, { ...quoted, quote: { ...quoted.quote, beforeCommit: true } }))
   assert(!sameAnswer(quoted, { ...quoted, quote: { ...quoted.quote, text: '不同意见' } }))
   const copy = structuredClone(reply)
   assert.notEqual(copy.attachments, reply.attachments)

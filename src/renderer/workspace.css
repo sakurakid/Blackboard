@@ -1034,6 +1034,9 @@ main header .jump-latest:hover:not(:disabled) {
 .by .review-badge.pair-role {
   color: var(--blue);
 }
+.by .review-badge.review-before {
+  color: var(--dim);
+}
 .by .review-badge.review-wait {
   color: var(--gold);
 }

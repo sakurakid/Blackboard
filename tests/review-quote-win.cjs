@@ -241,7 +241,10 @@ module.exports = async function quoteTest({
   await draft.waitFor()
   assert.equal(await box.inputValue(), prompt)
   assert.equal(await draft.locator('.ellipsis.grow').innerText(), text)
-  fs.appendFileSync(path.join(current.dir, '升级说明.md'), '\n升级前请备份。\n')
+  const guide = path.join(current.dir, '升级说明.md')
+  const saved = fs.readFileSync(guide)
+  const extra = '\n升级前请备份。\n'
+  fs.appendFileSync(guide, extra)
   await p.reload()
   await draft.getByText('旧版', { exact: true }).waitFor()
   await draft.locator('.opinion-preview').click()
@@ -265,6 +268,30 @@ module.exports = async function quoteTest({
   await p.locator('.question .opinion-preview').click()
   assert.equal(await p.locator('.question .opinion-text').innerText(), text)
   await shot('quote-sent')
+
+  // Restore exactly the reviewed bytes. Earlier sent quotes retain their
+  // original labels, but both reviews now describe the local commit.
+  assert.deepEqual(fs.readFileSync(guide), Buffer.concat([saved, Buffer.from(extra)]))
+  fs.writeFileSync(guide, saved)
+  await p.reload()
+  await first.getByText('只读审查', { exact: true }).waitFor()
+  await p.getByText('提交到分支', { exact: true }).first().click()
+  await p.locator('dialog[open]').getByText('确认提交', { exact: true }).click()
+  const stamped = review.locator('.review-badge.review-before')
+  await stamped.nth(1).waitFor()
+  assert.deepEqual(await stamped.allTextContents(), ['提交前审查', '提交前审查'])
+  assert.equal(await p.locator('.question .opinion .gold').innerText(), '旧版')
+  await p.reload()
+  await stamped.nth(1).waitFor()
+  await resize(860, 600)
+  await review.last().hover()
+  await review.last().getByLabel('引用这条意见').click()
+  await draft.getByText('提交前', { exact: true }).waitFor()
+  await fit()
+  await shot('quote-before-commit')
+  assert.equal(read('calls'), calls + 'codex\n')
+  await draft.getByLabel('移除引用').click()
+  await draft.waitFor({ state: 'detached' })
   console.log(
     'Selection, R, IME guard, copy, full reply, switching, stale quote, preview and one receiver OK',
   )

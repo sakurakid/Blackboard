@@ -192,15 +192,23 @@ export function Opinion({
   remove?: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const state = remove ? status : quote.stale ? 'stale' : 'current'
+  const state = remove
+    ? status
+    : quote.beforeCommit
+      ? 'before'
+      : quote.stale
+        ? 'stale'
+        : 'current'
   const warning =
     state === 'current'
       ? ''
-      : state === 'stale'
-        ? '旧版'
-        : quote.discussion
-          ? '来源未确认'
-          : '版本未确认'
+      : state === 'before'
+        ? '提交前'
+        : state === 'stale'
+          ? '旧版'
+          : quote.discussion
+            ? '来源未确认'
+            : '版本未确认'
   return (
     <div className={'opinion' + (open ? ' open' : '')}>
       <div className="row">
@@ -213,7 +221,7 @@ export function Opinion({
         >
           <Quote aria-hidden="true" />
           <span className="opinion-label ellipsis">{quote.label}</span>
-          {warning && <span className="gold">{warning}</span>}
+          {warning && <span className={state === 'before' ? 'muted' : 'gold'}>{warning}</span>}
           <span className="ellipsis grow">{open ? '' : quote.text.replace(/\s+/g, ' ')}</span>
           <ChevronDown />
         </button>

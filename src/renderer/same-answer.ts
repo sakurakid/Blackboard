@@ -30,6 +30,7 @@ export function sameAnswer(prev: Run, next: Run) {
       prev.quote.revision === next.quote.revision &&
       prev.quote.label === next.quote.label &&
       prev.quote.stale === next.quote.stale &&
+      prev.quote.beforeCommit === next.quote.beforeCommit &&
       prev.quote.text === next.quote.text
     )
       continue

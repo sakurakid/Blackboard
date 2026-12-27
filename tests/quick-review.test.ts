@@ -3,7 +3,8 @@ import test from 'node:test'
 import path from 'node:path'
 import fs from 'node:fs'
 import { reviewPrompt, reviewRole, reviewSnapshot, reviewStatus } from '../src/direct'
-import { hash } from '../src/main/workspace'
+import { Engine } from '../src/main/engine'
+import { git, hash } from '../src/main/workspace'
 import { file, scenario, step, plan } from './team-fixture'
 import type { Provider } from '../src/shared'
 
@@ -162,4 +163,107 @@ test('轻量讨论没有待审文件，不能伪造审查或预览其他任务',
   assert.throws(() => e.handle(saved), /任务/)
   assert.throws(() => e.previewReview(t.id, saved.directKey), /任务/)
   assert.deepEqual(calls(), [])
+})
+
+test('提交前审查跟随核对过的本地提交，提交后的检查与引用各有自己的版本', async (ctx) => {
+  const s = scenario(ctx, {
+    google: [{ answer: '需要覆盖旧版本。' }, { answer: '已核对提交。' }],
+    codex: [{ answer: '说明收到。' }],
+  })
+  const { e, t, done, calls, act, root, stdin } = s
+  const { select, review } = controls(s)
+  const status = (run = t.runs[0], d = e.detail(t)) =>
+    reviewStatus(run, reviewSnapshot(t, d), d.reviewedBeforeCommit)
+  select('google')
+  e.handle(review())
+  await done()
+  const before = e.detail(t)
+  assert.equal(status(), 'current')
+  act('deliver', '', before.version)
+  assert(t.commit)
+  const d = e.detail(t)
+  assert.equal(d.reviewedBeforeCommit, before.version)
+  assert.equal(status(), 'before')
+  assert.equal(reviewStatus(t.runs[0], reviewSnapshot(t, d)), 'stale')
+  assert.equal(status({ ...t.runs[0], reviewChanged: true }), 'stale')
+  assert.equal(status({ ...t.runs[0], state: '失败' }), 'stale')
+  assert.equal(status({ ...t.runs[0], reviewedVersion: undefined }), 'unknown')
+  assert.equal(e.detail({ ...t, commitReview: undefined }).reviewedBeforeCommit, undefined)
+  const prior = t.commitReview!
+  for (const key of ['head', 'commit'] as const) {
+    const changed = { ...t, commitReview: { ...prior, [key]: 'b'.repeat(40) } }
+    assert.equal(e.detail(changed).reviewedBeforeCommit, undefined)
+  }
+  const restored = new Engine(root)
+  const task = restored.db.tasks.find((v) => v.id === t.id)!
+  const after = restored.detail(task)
+  assert.equal(
+    reviewStatus(task.runs[0], reviewSnapshot(task, after), after.reviewedBeforeCommit),
+    'before',
+  )
+  const run = (...args: string[]) => git(t.dir, ...args)
+  const other = run(
+    'commit-tree',
+    t.commit + '^{tree}',
+    '-p',
+    t.head,
+    '-m',
+    'equivalent',
+  ).trim()
+  run('replace', t.commit, other)
+  assert.equal(status(), 'stale')
+  run('replace', '-d', t.commit)
+  assert.equal(status(), 'before')
+  run('switch', '-c', 'same-tree')
+  assert.equal(status(), 'stale')
+  run('switch', t.branch)
+  assert.equal(status(), 'before')
+  const file = path.join(t.dir, 'rotation.ts')
+  const original = fs.readFileSync(file)
+  fs.appendFileSync(file, '// 后续工作\n')
+  assert.equal(status(), 'stale')
+  fs.writeFileSync(file, original)
+  assert.equal(status(), 'before')
+  e.handle(review())
+  await done()
+  assert.equal(status(t.runs[1]), 'current')
+  assert.equal(status(), 'before')
+  select('codex')
+  e.handle({
+    action: 'quote',
+    id: t.id,
+    step: t.runs[0].id,
+    version: reviewSnapshot(t, e.detail(t)),
+    value: '需要覆盖旧版本。',
+  })
+  assert.equal(e.detail(t).quoteStatus, 'before')
+  assert.match(e.detail(t).context, /提交前.*核对当前文件/)
+  act('draft', '解释一下这条意见，仅作讨论。')
+  const selected = e.snapshot()
+  e.handle({
+    action: 'send',
+    id: t.id,
+    value: t.draft,
+    version: hash(selected.detail!.context),
+    directKey: selected.quoteKey,
+  })
+  await done()
+  assert.match(stdin('codex-0'), /提交前.*核对当前文件/)
+  assert(t.runs.at(-1)?.quote?.beforeCommit)
+  assert.deepEqual(calls(), ['codex-0.txt', 'google-0.txt', 'google-1.txt'])
+})
+
+test('审查后再编辑并提交不显示提交前审查', async (ctx) => {
+  const s = scenario(ctx, { google: [{ answer: '只看过第一版。' }] })
+  const { e, t, done, act } = s
+  const { select, review } = controls(s)
+  select('google')
+  e.handle(review())
+  await done()
+  fs.appendFileSync(path.join(t.dir, 'rotation.ts'), '// 多了一行\n')
+  act('deliver', '', e.detail(t).version)
+  const d = e.detail(t)
+  assert(t.commit)
+  assert(!t.commitReview)
+  assert.equal(reviewStatus(t.runs[0], reviewSnapshot(t, d), d.reviewedBeforeCommit), 'stale')
 })

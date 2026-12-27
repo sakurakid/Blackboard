@@ -201,24 +201,36 @@ function FollowAnswer({ run }: { run: Run }) {
 const needsNavigation = (r: Run) =>
   r.answer.length >= 720 || r.answer.split('\n', 13).length === 13
 
-const ReviewSnapshot = React.createContext<string | undefined>(undefined)
+const ReviewSnapshot = React.createContext<{ snapshot?: string; beforeCommit?: string }>({})
 function ReviewBadge({ run, show }: { run: Run; show: (id: string) => void }) {
-  const snapshot = React.useContext(ReviewSnapshot)
+  const { snapshot, beforeCommit } = React.useContext(ReviewSnapshot)
   const role = reviewRole(run)
   if (!role) return <span className="role pair-role">执行</span>
-  const state = reviewStatus(run, snapshot)
-  return (
-    <button
-      className={'review-badge role ' + (state === 'current' ? 'pair-role' : 'review-wait')}
-      title={'查看' + role + '要求和资料 · ' + run.model}
-      onClick={() => show(run.id)}
-    >
-      <ScanEye aria-hidden="true" />
-      {state === 'stale'
+  const state = reviewStatus(run, snapshot, beforeCommit)
+  const label =
+    state === 'before'
+      ? '提交前' + role
+      : state === 'stale'
         ? role + '针对旧版'
         : state === 'unknown'
           ? role + ' · 版本未确认'
-          : '只读' + role}
+          : '只读' + role
+  const color =
+    state === 'current' ? 'pair-role' : state === 'before' ? 'review-before' : 'review-wait'
+  return (
+    <button
+      className={'review-badge role ' + color}
+      title={
+        (state === 'before' ? '这条意见针对本次提交前的改动。\n' : '') +
+        '查看' +
+        role +
+        '要求和资料 · ' +
+        run.model
+      }
+      onClick={() => show(run.id)}
+    >
+      <ScanEye aria-hidden="true" />
+      {label}
     </button>
   )
 }
@@ -560,6 +572,7 @@ export function Turns({
   retain,
   compactRun,
   snapshot,
+  beforeCommit,
   show,
   receipt,
   recall,
@@ -573,6 +586,7 @@ export function Turns({
   retain: StepHistory['retain']
   compactRun?: string
   snapshot?: string
+  beforeCommit?: string
   show: (id: string) => void
   receipt: React.ReactNode
   recall?: React.ReactNode
@@ -612,9 +626,10 @@ export function Turns({
     }
     return list
   }, [task.runs])
+  const review = React.useMemo(() => ({ snapshot, beforeCommit }), [snapshot, beforeCommit])
   const anchor = receipt && commitAnchor(task)
   return (
-    <ReviewSnapshot.Provider value={snapshot}>
+    <ReviewSnapshot.Provider value={review}>
       <PinAction.Provider value={pin ? pinCurrent : undefined}>
         <AnswerChoices.Provider value={choices}>
           {(!anchor || anchor === 'initial') && receipt}

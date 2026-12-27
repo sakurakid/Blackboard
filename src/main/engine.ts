@@ -95,6 +95,8 @@ import {
   resume,
   atomic,
   checkedChanges,
+  changeVersion,
+  matchesReceipt,
   committedChanges,
   checkWhitespace,
   commit,
@@ -700,20 +702,22 @@ export class Engine {
         )
       if (p.git && (p.base || t.branch) && !t.closed) {
         d.changes = checkedChanges(t, selecting)
-        // A clean directory can be on a different branch or commit. Reuse the
-        // branch guard only for a candidate package in the latest receipt.
-        if (
-          t.commit &&
+        // Match the local checkout only for the latest package or a recorded
+        // pre-commit review. Neither may be carried to a different branch.
+        const localPackage =
           t.commitRunId === t.runs.at(-1)?.id &&
-          !d.changes.length &&
           d.committed?.some((c) => c.kind !== 'D' && packageFile.test(c.path))
+        const prior = t.commitReview
+        const reviewed =
+          prior && prior.head === t.head && prior.commit === t.commit && prior.version
+        if (
+          !d.changes.length &&
+          d.committed?.length &&
+          (localPackage || reviewed) &&
+          matchesReceipt(t)
         ) {
-          try {
-            guard({ ...t, commit: undefined, head: t.commit })
-            d.localCommit = t.commit
-          } catch {
-            // The immutable receipt is still useful. Do not link the checkout.
-          }
+          if (localPackage) d.localCommit = t.commit
+          if (reviewed) d.reviewedBeforeCommit = reviewed
         }
       }
       if (!p.discussion && !t.closed) d.rules = ruleFiles(t.dir)
@@ -733,7 +737,7 @@ export class Engine {
       if (notes !== t.board) {
         t.board = notes
       }
-      d.version = hash(JSON.stringify([d.changes.map((x) => x.key), t.head, t.branch]))
+      d.version = changeVersion(t, d.changes)
       if (!t.closed && t.branch && !t.commit) {
         d.testPlan = testPlan(
           t.dir,

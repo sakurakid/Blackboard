@@ -104,6 +104,10 @@ test('两人同看一份改动，独立只读并发，不附作者结论、不�
   assert.equal(t.direct, undefined)
   assert.equal(t.provider, 'claude')
   assert.equal(t.draft, '')
+  act('deliver', '', e.detail(t).version)
+  const d = e.detail(t)
+  for (const r of [r1, r2])
+    assert.equal(reviewStatus(r, reviewSnapshot(t, d), d.reviewedBeforeCommit), 'before')
   assert.deepEqual(calls(), ['claude-0.txt', 'codex-0.txt', 'google-0.txt'])
 })
 

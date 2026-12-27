@@ -2708,6 +2708,7 @@ function App() {
                     compactRun={triage?.compactRun}
                     summary={d.comparison && followUp}
                     snapshot={snapshot}
+                    beforeCommit={d?.reviewedBeforeCommit}
                     show={show}
                     pin={running || t.closed ? undefined : pin}
                     answers={

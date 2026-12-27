@@ -161,6 +161,7 @@ export type MessageQuote = {
   text: string
   revision: string
   stale?: true
+  beforeCommit?: true
   discussion?: true
 }
 export type Run = {
@@ -325,6 +326,7 @@ export type Task = Draft & {
   verified?: string
   previous?: { head: string; commit: string }
   commitRunId?: string
+  commitReview?: { head: string; commit: string; version: string }
   commit?: string
   proposal?: Proposal
   test?: TestResult
@@ -346,7 +348,8 @@ export type State = {
   profilesRoot: string
 }
 export type Detail = {
-  quoteStatus?: 'current' | 'stale' | 'unknown'
+  quoteStatus?: 'current' | 'before' | 'stale' | 'unknown'
+  reviewedBeforeCommit?: string
   answers?: AnswerSource[]
   selectedExcerpt?: boolean
   reviewBasis?: { count: number; clipped: boolean; partial: boolean; test?: TestResult['state'] }

@@ -288,7 +288,12 @@ export function prepareTurn(
   const root = create(leader, message, base)
   if (!direct && !retry && (t.heldDraft || references(t).length))
     root.questionRefs = references(t).slice()
-  if (quote) root.quote = { ...quote, stale: detail.quoteStatus === 'stale' || undefined }
+  if (quote)
+    root.quote = {
+      ...quote,
+      stale: detail.quoteStatus === 'stale' || undefined,
+      beforeCommit: detail.quoteStatus === 'before' || undefined,
+    }
   root.planning = !single
   root.solo = single
   if (retry) {

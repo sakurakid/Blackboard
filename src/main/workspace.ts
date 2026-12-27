@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createPatch } from 'diff'
+import { reviewStatus } from '../direct'
 import { batchedPatches, splitDeletions } from './diff-batch'
 import { rasterType } from './images'
 import { edits, type Change, type Project, type Task, type Proposal } from '../shared'
@@ -575,6 +576,9 @@ function treeSizes(dir: string, files: string[], base: string) {
   return entries
 }
 
+export const changeVersion = (t: Task, files: Change[]) =>
+  hash(JSON.stringify([files.map((x) => x.key), t.head, t.branch]))
+
 export function changes(t: Task) {
   const files = changedPaths(t)
   return files.length ? readChanges(t, files, treeSizes(t.dir, files, 'HEAD'), 'HEAD') : []
@@ -750,6 +754,16 @@ function verifyBranch(t: Task, withReplacements = false) {
 export function guard(t: Task) {
   verifyBranch(t)
 }
+// The saved commit is still useful if the working copy can no longer be
+// verified. Do not associate the two across branch or object replacements.
+export function matchesReceipt(t: Task) {
+  if (!t.commit) return false
+  try {
+    return !verifyBranch({ ...t, commit: undefined, head: t.commit }, true).hasReplacements
+  } catch {
+    return false
+  }
+}
 export const proposalKey = (proposal?: Proposal) =>
   hash(proposal?.create || proposal?.more?.length ? JSON.stringify(proposal) : proposal?.diff || '')
 export function apply(t: Task) {
@@ -861,13 +875,38 @@ export function commit(t: Task, files: Change[], batch = false) {
   guard(t)
   if (files.some((f) => f.kind === '?' || (!batch && !t.seen.includes(f.key))) || !files.length)
     throw Error('仍有未确认的改动')
-  const selected = files.map((f) => f.path)
-  git(t.dir, 'add', '--', ...selected)
+  const version = changeVersion(t, files)
+  const reviewed = t.runs.some(
+    (r) => r.state === '已完成' && reviewStatus(r, version + '/') === 'current',
+  )
+  git(t.dir, 'add', '--', ...files.map((f) => f.path))
+  // Capture the staged tree before checking the working files again.
+  const tree = reviewed ? git(t.dir, 'write-tree').trim() : undefined
   if (JSON.stringify(files) !== JSON.stringify(changes(t)))
     throw Error('暂存时内容变化，请重新核对')
   git(t.dir, 'diff', '--cached', '--check')
-  guard(t)
+  if (tree) git(t.dir, '--no-replace-objects', ...diffArgs, '--quiet', tree, '--')
+  const { hasReplacements } = verifyBranch(t, reviewed)
   git(t.dir, 'commit', '-m', t.title)
   t.commitRunId = t.runs.at(-1)?.id || 'initial'
   t.commit = ref(t.dir)
+  delete t.commitReview
+  // Record a historical review only for a single expected parent and tree.
+  if (tree && !hasReplacements) {
+    try {
+      const saved = git(
+        t.dir,
+        '--no-replace-objects',
+        'show',
+        '-s',
+        '--no-show-signature',
+        '--format=%P %T',
+        t.commit,
+      )
+      if (saved.trim() === t.head + ' ' + tree)
+        t.commitReview = { head: t.head, commit: t.commit, version }
+    } catch {
+      // A failed read after a successful commit cannot justify a second commit.
+    }
+  }
 }
