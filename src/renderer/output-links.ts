@@ -76,21 +76,20 @@ function link(href: string, child: ElementContent): Element {
   return { type: 'element', tagName: 'a', properties: { href }, children: [child] }
 }
 
+const proseTokens =
+  /!?\[([^\]\n]{1,160})\]\(([^()\n]{1,1024})\)|[^\s，。、：；！？“”‘’《》【】（）,;<>"'()]+/gu
+const prosePrefix =
+  /^\p{sc=Han}+(?=(?:https?:\/\/|file:\/\/|localhost:|127\.0\.0\.1:))|^\p{sc=Han}*?(?:打开|预览|查看|点击|参见|访问|创建|新建|新增|修改|保存到|位于|生成到|生成在|生成|打包到|输出到)(?=[a-zA-Z./])/u
+
 // Split prose, not Markdown source. Unescaped spaces in destinations are a
 // common model output that CommonMark otherwise leaves as plain text.
 function prose(value: string) {
   const result: ElementContent[] = []
   let from = 0
-  const tokens =
-    /!?\[([^\]\n]{1,160})\]\(([^()\n]{1,1024})\)|[^\s，。、：；！？“”‘’《》【】（）,;<>"'()]+/gu
-  for (const match of value.matchAll(tokens)) {
+  for (const match of value.matchAll(proseTokens)) {
     const [, label, destination] = match
     const token = match[0].replace(/[.!?:]+$/, '')
-    const prefix = destination
-      ? ''
-      : token.match(
-          /^\p{sc=Han}+(?=(?:https?:\/\/|file:\/\/|localhost:|127\.0\.0\.1:))|^\p{sc=Han}*?(?:打开|预览|查看|点击|参见|访问|创建|新建|新增|修改|保存到|位于|生成到|生成在|生成|打包到|输出到)(?=[a-zA-Z./])/u,
-        )?.[0] || ''
+    const prefix = destination ? '' : token.match(prosePrefix)?.[0] || ''
     const bare = token.slice(prefix.length)
     const href = candidate(destination ?? bare)
     if (!href) continue
@@ -101,6 +100,27 @@ function prose(value: string) {
   }
   if (from < value.length) result.push({ type: 'text', value: value.slice(from) })
   return result
+}
+
+// Extract unique local task output paths from reply markdown without invoking
+// the full AST parser. Remote URLs and fenced code blocks are ignored.
+export function extractLocalOutputs(text: string): string[] {
+  const cleaned = text.replace(/```[\s\S]*?```/g, '\n').replace(/`([^`\r\n]+)`/g, '$1')
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const match of cleaned.matchAll(proseTokens)) {
+    const [, , destination] = match
+    const token = match[0].replace(/[.!?:]+$/, '')
+    const prefix = destination ? '' : token.match(prosePrefix)?.[0] || ''
+    const raw = destination ?? token.slice(prefix.length)
+    const href = candidate(raw)
+    if (!href || /^(?:https?|file):\/\//i.test(href)) continue
+    const target = href.replace(suffix, '').replace(/[?#].*$/, '')
+    if (!target || seen.has(target)) continue
+    seen.add(target)
+    out.push(target)
+  }
+  return out
 }
 function decorate(node: ElementContent): ElementContent[] {
   if (node.type === 'text') return prose(node.value)

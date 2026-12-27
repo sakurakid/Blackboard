@@ -49,6 +49,21 @@ npm run smoke:win -- --only sidebar-win --150 --capture
 npm run bench:review -- --smoke --files --125
 ```
 
+### 0.11.3 的 Windows x64 验证
+
+本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试开启本机回环后共 416 项，415 项通过、1 项跳过、0 项失败（跳过项为未安装的独立 Claude Code 真实 CLI 回环）。Windows 打包版完整 28 组界面回归均通过（隔离桌面采样 1,459 次，1,354 次可见，前台匹配 0，回收临时目录 1,066.8 MiB）。另在 100%、125%、150%、175%、200% 缩放抽测 `return-triage-win`，在 100%、150% 抽测 `attention-win`，在 100%、125%（`--scale`）、150% 抽测 `appearance-win`，10 项全过且前台匹配均为 0。
+
+### 0.11.3 离开半小时再回来
+
+针对「离开半小时回来」在「待查看」中原因折叠过粗、长对话滚出警告、测试失败被旧错误隐藏以及缺少交付物直达入口的问题，实施并验证以下改动：
+
+- **侧栏原因明细**：[共享类型与判定](../src/shared.ts)新增可选 `Task['summary']['detail']` 与纯函数 `blockedDetail(t)`（单行、≤40 字、无敏感信息，非阻塞返回 `undefined`）；[历史索引](../src/main/history.ts)在不唤醒未加载 `runs` 的前提下持久化与校验 `detail`，`测试通过` 过期时清除，`unreadable` 时标记「无法读取任务历史」；[任务列表](../src/renderer/project-tasks.tsx)将明细合入行 `title` 与 `aria-label`。
+- **固定卡点栏与三处修复**：新增 [triage.ts](../src/renderer/triage.ts)、[triage-bar.tsx](../src/renderer/triage-bar.tsx) 与 [triage.css](../src/renderer/triage.css)，覆盖全部 6 类阻塞（工作区警告、待写入、合并失败/中断、测试卡点、双人复核、运行失败/中断）并输出诚实的本地证据标签。修复 [src.tsx](../src/renderer/src.tsx) 中 `!lastError(t)` 隐藏 `testButton`/`fixTests` 的缺陷、将 `d.warning` 提升至固定卡点栏并避免正文重复、在卡点栏存在时隐藏标题栏不可点击小标。
+- **交付物与核对包直达**：在 [output-links.ts](../src/renderer/output-links.ts) 导出 `extractLocalOutputs(text)` 复用既有路径规则（忽略远程链接、代码块并去重行号）；中断运行会清空 `r.answer`，因此在 `extractArtifacts` 中补充从 `detail.changes` 回退提取非删除压缩包与可读文档（`.md`/`.markdown`/`.txt`/`.html?`/`.pdf`），并统一复用 `<OutputLink>` 保持主进程边界与 SHA-256 校验。已完成任务的最新核对包也在文件汇总、提交回执与底栏提供「核对包」入口。
+- **端到端验证**：[单元测试](../tests/triage.test.ts)覆盖 `extractLocalOutputs`、`blockedDetail`、`extractArtifacts`（含中断回退与排除删除/源码）、`latestPackage`、`triageState` 全部 6 类阻塞及 `History` 懒加载/损坏/过期校验。[隔离桌面测试](../tests/return-triage-win.cjs)覆盖三项目混合阻塞/进行中/仅未读、`F8` 先阻塞后未读且零额外模型调用、Bug #1 实测、`T3` 真实 `.zip` 与 `.sha256` 校验一致、`834×503` 与 `1280×860` 下对比度 ≥ 4.5:1、按钮高度 ≥ 26px、无水平溢出，以及仅未读讨论零卡点栏。
+- **升级验证**：在隔离桌面（200 次采样，20 次可见，4 个 UI 进程，0 次输入桌面命中，0 次前台命中）完成 `0.11.1 → 0.11.3` 临时原位覆盖升级（旧版 88 文件、新版归档 89 文件）、历史与草稿保留、单实例与全新解压启动验证。测试压缩包验证后已回收（SHA-256 `d2df11b026efbde3746e52c8fd224d36ae6393f4786723e2f90b350d1c7a3d02`），`C:\Users\Administrator\Downloads` 未变动。
+- **未测范围**：未连接真实线上账号测试登录、计费额度与回答质量；独立 Claude Code CLI 未安装（对应 1 项真实回环跳过）；macOS 未在实机验证。
+
 ### 0.11.2 的 Windows x64 验证
 
 本次使用 Node.js 24.14.1、npm 11.11.0、Git for Windows 2.53.0 和 Electron 41.10.7。自动化测试开启本机回环后共 410 项，409 项通过、1 项跳过、0 项失败（跳过项为未安装的独立 Claude Code 真实 CLI 回环）。Codex CLI 在临时用户目录连接本地模拟服务。Windows 打包版完整 27 组界面回归均通过（隔离桌面采样 1,391 次，1,292 次可见，前台匹配 0，回收临时目录 1,052.5 MiB）。另在 100%、125%、150%、175%、200% 缩放抽测 `quick-review-win`、`partner-win`，在 125%、150% 抽测 `quota-win` 与 `appearance-win`，11 项全过且前台匹配均为 0。

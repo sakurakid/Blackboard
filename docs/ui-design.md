@@ -20,7 +20,11 @@
 
 「待查看」覆盖需要处理的任务和普通未读。两类同时出现时，显示「待处理 2 · 仅未读 4」。同一任务只计一次。蓝点单独保留。数量超过 99 时显示 99+，悬停可看精确数字，读屏也能读出原值。分开呈现状态与阅读进度，参考 [Linear 收件箱](https://linear.app/docs/inbox)和 [GitHub 的通知筛选](https://docs.github.com/en/subscriptions-and-notifications/reference/inbox-filters)。
 
-在「全部」或「待查看」按 F8 可以[接着看下一条](previews/windows/attention.png)。入口只在「待查看」筛选下显示，和键盘走同一条路径。淡紫底是当前项，蓝点是未读，失败和中断依旧显示文字。读到末尾后，让当前行留在原处并标明「当前」，换到下一条才收起。能放下项目名和当前项时，两者一起滚入可见区域。参考 [Codex 的窗口内导航](https://learn.chatgpt.com/docs/app/commands)和 [Orca 对等待和完成状态的区分](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/model/agents-sessions.mdx)。
+在「全部」或「待查看」按 F8 可以[接着看下一条](previews/windows/attention.png)。入口只在「待查看」筛选下显示，和键盘走同一条路径。淡紫底是当前项，蓝点是未读，失败和中断依旧显示文字。悬停或读屏时会补充具体阻塞原因（来自可选的 `summary.detail`，不唤醒未加载的历史记录，也不包含敏感信息）。读到末尾后，让当前行留在原处并标明「当前」，换到下一条才收起。能放下项目名和当前项时，两者一起滚入可见区域。参考 [Codex 的窗口内导航](https://learn.chatgpt.com/docs/app/commands)和 [Orca 对等待和完成状态的区分](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/model/agents-sessions.mdx)。
+
+### 卡点栏与交付物直达（0.11.3）
+
+切到阻塞任务（工作区警告、待写入、合并失败或中断、测试失败/仅命令成功/中断、双人复核未完成或待复核、运行失败或中断）且非执行中时，主标题栏下方固定显示 `.triage-bar`（`role="region"`），滚动长对话时仍保持可见，并隐藏标题栏内重复的不可点击状态小标与正文中重复的 `d.warning`。左侧展示状态徽章、单行截断原因与诚实的本地证据胶囊（如「1 个本地改动」「含未合入改动」「无本地改动」「工作区待核对」），右侧提供直达操作及最多 1 个核对包与 1 个说明文件（通过 `<OutputLink>` 保持主进程校验与 SHA-256 核对）。若执行中途停止清空了回复正文，会从 `detail.changes` 回退提取非删除的压缩包与可读文档。正常、进行中与仅未读讨论不渲染卡点栏。
 
 [右下角额度](previews/windows/quota-summary.png)借鉴 [Orca 状态栏](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/agents/usage-tracking.mdx)并排展示各家的做法。[窗口标注的反馈](https://github.com/stablyai/orca/issues/68408)指出同一百分比可能来自 5 小时或一周。底栏用细线分隔各组，保留名称、时段和最低剩余值。全部未知或全部待刷新时把状态提到最前面。悬停可读每组的完整含义，点开[详情](previews/windows/quota.png)按来源查看账号、型号、各时段余量和重置时间。型号数量和展开键保持可见，展开后长名换行。按 Esc 返回入口。
 

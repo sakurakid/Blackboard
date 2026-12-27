@@ -289,11 +289,13 @@ export const ProjectTasks = memo(function ProjectTasks({
                     ? item.branch
                     : '')
                 const info = states.get(item.id)!
+                const reason = item.summary?.detail
                 const archivedHere = !!item.archived && filter !== '已归档'
                 const detail = [
                   item.title,
                   item.unread && '有新结果',
                   info.text,
+                  reason && reason !== info.text ? reason : undefined,
                   item === retained && '当前',
                   archivedHere && '已归档',
                   branch,

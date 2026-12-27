@@ -1,0 +1,109 @@
+.triage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 7px 14px;
+  background: #1c1c22;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+  flex: none;
+}
+
+.triage-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.triage-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex: none;
+}
+
+.triage-badge svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+
+.triage-badge.red {
+  color: var(--red);
+}
+
+.triage-badge.gold {
+  color: var(--gold);
+}
+
+.triage-summary {
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.triage-evidence {
+  font-size: 12px;
+  line-height: 1.2;
+  color: #b8b8c4;
+  background: #23232a;
+  border: 1px solid #32323c;
+  border-radius: 999px;
+  padding: 3px 8px;
+  white-space: nowrap;
+  flex: none;
+}
+
+.triage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.triage-bar .triage-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 26px;
+  min-width: 26px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px solid #3c3c46;
+  background: #26262e;
+  color: #e4e4ec;
+  font-size: 12px;
+  line-height: 1.2;
+  text-decoration: none;
+  max-width: 180px;
+}
+
+.triage-bar .triage-action:hover:not(:disabled) {
+  background: #30303a;
+  border-color: #4f4f5c;
+  color: #ffffff;
+}
+
+.triage-bar .triage-action svg.lucide {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.triage-bar .triage-artifact {
+  max-width: 200px;
+}

@@ -2,6 +2,7 @@ import { isUtf8 } from 'node:buffer'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
+  blockedDetail,
   providers,
   status,
   type Task,
@@ -130,7 +131,17 @@ export class History {
           : ref.digest !== undefined)
       )
         throw Error('任务历史索引异常，已停止保存')
-      if (t.test?.state === '已过期' && ref.status === '测试通过') ref.status = '有改动'
+      if (
+        ref.detail !== undefined &&
+        (typeof ref.detail !== 'string' ||
+          ref.detail.length > 80 ||
+          /[\r\n\x00-\x1f]/.test(ref.detail))
+      )
+        delete ref.detail
+      if (t.test?.state === '已过期' && ref.status === '测试通过') {
+        ref.status = '有改动'
+        delete ref.detail
+      }
       delete t.history
       this.index.set(t, ref)
       if (!ref.runs) t.runs = []
@@ -187,15 +198,17 @@ export class History {
 
   summary(t: Task): Summary {
     if (!this.loaded(t)) {
-      const { status, provider, runs, compared } = this.index.get(t)!
-      return { status, provider, runs, compared }
+      const { status, provider, runs, compared, detail } = this.index.get(t)!
+      return { status, provider, runs, compared, ...(detail ? { detail } : {}) }
     }
     const last = t.runs.at(-1)
+    const detail = blockedDetail(t)
     return {
       status: status(t),
       provider: last?.dispatch?.planner?.provider || last?.provider || t.provider,
       compared: last?.dispatch?.direct?.kind === 'compare' || undefined,
       runs: t.runs.length,
+      ...(detail ? { detail } : {}),
     }
   }
 
@@ -204,7 +217,10 @@ export class History {
     if (t.draft.trim() || t.quote || t.heldDraft || t.attachments?.length)
       summary.hasDraft = true
     // Keep the on-disk status for crash recovery if the file is restored.
-    if (this.unreadable.has(t)) summary.status = '待核对'
+    if (this.unreadable.has(t)) {
+      summary.status = '待核对'
+      summary.detail = '无法读取任务历史'
+    }
     return summary
   }
 

@@ -256,6 +256,7 @@ export type Task = Draft & {
     runs: number
     hasDraft?: boolean
     compared?: boolean
+    detail?: string
   }
   undo?: { id: string; group: string; files: string[]; effects?: UndoEffect[] }
   restored?: { group: string; files: string[]; retest?: boolean }
@@ -485,4 +486,36 @@ export function status(t: TaskListItem) {
   if (t.commit) return '已提交'
   if (t.changeCount) return t.test?.state === '通过' ? '测试通过' : '有改动'
   return r ? '已回复' : '待开始'
+}
+function clipDetail(text: string): string {
+  const line = text.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return line.length > 40 ? line.slice(0, 39) + '…' : line
+}
+// Short, secret-free single-line blocker reason for sidebar tooltips/ARIA labels.
+export function blockedDetail(t: Task): string | undefined {
+  const state = status(t)
+  if (!taskFlags(state).blocked) return undefined
+  if (t.commit && t.integration?.source === t.commit) {
+    if (t.integration.state === '已中断') return '合并已中断'
+    if (t.integration.state === '失败')
+      return t.integration.message?.includes('冲突') ? '合并冲突，待处理' : '合并失败'
+  }
+  if (t.proposal) return clipDetail(edits(t.proposal).length + ' 个文件待写入')
+  if (!t.commit && t.test?.state === '仅命令成功') return '仅命令退出 0，未证实通过'
+  if (!t.commit && t.test?.state === '已中断') return '测试已中断'
+  if (!t.commit && t.test?.state === '失败') {
+    const empty = emptyTestLabel(t.test)
+    if (empty) return empty === '部分未实测' ? '部分用例未实测' : '无有效测试用例'
+    if (t.test.missingDependency) return '测试缺少依赖'
+    if (t.test.evidence?.counts) return clipDetail('测试失败 · ' + t.test.evidence.counts)
+    return '测试未通过'
+  }
+  const r = lastError(t) || t.runs.at(-1)
+  if (!t.commit && r?.dispatch?.direct?.kind === 'pair') {
+    if (r.dispatch.index === 1 && r.state !== '已完成')
+      return r.state === '已中断' ? '复核已中断' : '复核步骤未完成'
+    if (r.dispatch.index === 0 && r.state === '已完成') return '改动待复核'
+  }
+  if (r && r.state !== '已完成') return r.state === '已中断' ? '执行已中断' : '执行失败'
+  return undefined
 }

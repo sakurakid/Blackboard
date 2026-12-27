@@ -38,6 +38,8 @@ import {
 import { ReviewNotes, groupNotes, matchesNote } from './review-notes'
 import { editPermission } from '../intent'
 import { OutputLink } from './outputs'
+import { TriageBar } from './triage-bar'
+import { latestPackage, triageState, type TriageAction } from './triage'
 import { partnerProblem } from '../partner'
 import { turnScope } from '../turn-options'
 import { FollowBar, PairBar, PartnerBar, RecipientBar } from './recipients'
@@ -85,6 +87,7 @@ import {
   Loader,
   Maximize2,
   MoreHorizontal,
+  Package,
   PanelLeft,
   PanelRight,
   PanelRightClose,
@@ -911,6 +914,59 @@ function App() {
       </OutputLink>
     ) : null
   const label = (item: Task) => (item === t && d?.warning ? '待核对' : status(item))
+  const triage = React.useMemo(
+    () =>
+      t && d
+        ? triageState(t, d, {
+            discussing,
+            running,
+            paused,
+            statusText: label(t),
+          })
+        : undefined,
+    [t, d, discussing, running, paused],
+  )
+  const pack = React.useMemo(
+    () => (t && d && !triage && !running ? latestPackage(t, d, discussing) : undefined),
+    [t, d, triage, running, discussing],
+  )
+  const openPackage = pack ? (
+    <OutputLink
+      id={pack.runId}
+      value={pack.target}
+      title={'核对包 · ' + pack.target}
+      className="page-link"
+    >
+      <Package /> 核对包
+    </OutputLink>
+  ) : null
+  const handleTriage = (item: TriageAction) => {
+    switch (item.kind) {
+      case 'diff':
+        reopenPanel('改动')
+        break
+      case 'apply':
+        setEditIndex(0)
+        show('apply')
+        break
+      case 'committedDiff':
+        showRevision(true)
+        break
+      case 'test':
+        show('test')
+        break
+      case 'step':
+      case 'unmerged':
+        void window.desk.openRun(item.runId)
+        break
+      case 'refresh':
+        refresh()
+        break
+      case 'jump':
+        latest()
+        break
+    }
+  }
 
   const close = () => {
     returnRequest.current = null
@@ -1663,6 +1719,7 @@ function App() {
             )}
           </button>
           {openPage}
+          {!triage && openPackage}
           {testButton}
           {fixTests}
           {t.branch && !testButton && (
@@ -2262,7 +2319,8 @@ function App() {
                     恢复任务
                   </button>
                 )}
-                {live(t) &&
+                {!triage &&
+                  live(t) &&
                   !running &&
                   !(testButton && (label(t) === '测试失败' || emptyTest)) && (
                     <small className="row">
@@ -2370,10 +2428,11 @@ function App() {
           </Welcome>
         ) : (
           <>
+            {triage && <TriageBar info={triage} onAction={handleTriage} />}
             <ThreadFind key={t.id} ref={findThread} stream={stream} />
             <div className="stream grow" ref={stream}>
               <div className="reading">
-                {d.warning && <p className="gold">{d.warning}</p>}
+                {d.warning && !triage && <p className="gold">{d.warning}</p>}
                 {d.customLog && !db.saveIssue && !executing && !d.warning && (
                   <p className="gold">
                     记录文件和对话内容有差异。已保留原文件，下次发送前请核对资料预览。
@@ -2479,6 +2538,7 @@ function App() {
                             本地提交 · {t.commit.slice(0, 8)}
                           </button>
                           {!pageInFooter && openPage}
+                          {!pageInFooter && !triage && openPackage}
                           {testButton}
                         </div>
                       ) : null
@@ -2538,7 +2598,7 @@ function App() {
                 {!d.comparison && followUp}
                 {!projectStart &&
                   !executing &&
-                  !lastError(t) &&
+                  (!lastError(t) || !!t.test) &&
                   !t.commit &&
                   !files.length &&
                   testButton && (
@@ -2551,9 +2611,11 @@ function App() {
             </div>
             <div className="compose">
               {controls()}
-              {((pageInFooter && openPage) || (projectStart && testButton)) && (
+              {((pageInFooter && (openPage || (!triage && openPackage))) ||
+                (projectStart && testButton)) && (
                 <div className="row project-links">
                   {pageInFooter && openPage}
+                  {pageInFooter && !triage && openPackage}
                   {projectStart && testButton}
                 </div>
               )}
