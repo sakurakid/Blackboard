@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { directKey } from '../src/direct'
 import { Engine } from '../src/main/engine'
 import { hash } from '../src/main/workspace'
-import { providers, type Provider } from '../src/shared'
+import { providers, type Provider, type Tool } from '../src/shared'
 const { writeCli } = require('./fixture-cli.cjs')
 
 export type Reply = {
@@ -113,16 +113,20 @@ export function scenario(
   fs.mkdirSync(base, { recursive: true })
   const root = fs.mkdtempSync(path.join(base, 'team-'))
   fs.writeFileSync(path.join(root, 'replies.json'), JSON.stringify(replies))
-  for (const name of ['codex', 'claude', 'agy']) writeCli(root, name, cli)
-  const old = process.env.PATH
-  const e = (() => {
-    process.env.PATH = root + path.delimiter + old
-    try {
-      return new Engine(root)
-    } finally {
-      process.env.PATH = old
+  // Launch the actual fixture for every answer, but avoid three extra
+  // --version processes for each independent conversation.
+  const detected: Partial<Record<Provider, Tool>> = {}
+  for (const p of providers) {
+    const file = writeCli(root, p === 'google' ? 'agy' : p, cli)
+    detected[p] = {
+      path: file,
+      paths: [file],
+      version: 'fixture',
+      account: '默认',
+      profiles: [{ name: '默认', windows: [] }],
     }
-  })()
+  }
+  const e = new Engine(root, undefined, false, detected)
   for (const p of providers) assert.equal(path.dirname(e.db.tools[p].path), root)
   e.db.tools.google.catalog = [{ label: 'Gemini', id: 'gemini-check' }]
   e.handle({ action: 'sample' })

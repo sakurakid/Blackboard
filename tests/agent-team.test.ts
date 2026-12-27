@@ -233,6 +233,42 @@ test('调度响应限定模型、数量和唯一依赖，普通 JSON 和文本�
   )
 })
 
+test('按 PATH 找到三家本地替身，版本和选中路径与常规协作测试一致并可实际执行', async (ctx) => {
+  const { e, t, root, act, send, done, calls } = scenario(ctx, {
+    codex: [{ answer: '来自 codex' }],
+    google: [{ answer: '来自 google' }],
+    claude: [{ answer: '来自 claude' }],
+  })
+  const old = process.env.PATH
+  try {
+    process.env.PATH = root + path.delimiter + old
+    for (const provider of providers) {
+      const tool = e.db.tools[provider]
+      const file = tool.path
+      assert.equal(path.dirname(file), root)
+      assert.equal(tool.version, 'fixture')
+      tool.version = ''
+      tool.path = ''
+      await e.request({ action: 'probe', provider })
+      assert.equal(tool.path, file)
+      assert.equal(tool.paths[0], file)
+      assert.equal(tool.version, 'fixture')
+    }
+  } finally {
+    process.env.PATH = old
+  }
+  assert.deepEqual(calls(), [])
+  act('single', 'yes')
+  for (const provider of providers) {
+    e.handle({ action: 'model', id: t.id, provider, model: e.catalog(provider)[0].label })
+    send('请只读说明本次核对范围。')
+    await done()
+    assert.equal(t.runs.at(-1)?.state, '已完成')
+    assert.equal(t.runs.at(-1)?.answer, '来自 ' + provider)
+  }
+  assert.deepEqual(calls(), ['claude-0.txt', 'codex-0.txt', 'google-0.txt'])
+})
+
 test('由当前型号直接回答，提到其他模型不触发额外调用', async (ctx) => {
   const { t, send, done, calls, release } = scenario(
     ctx,
