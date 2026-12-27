@@ -2048,6 +2048,8 @@ function App() {
       disabled={running || (!t && (busy || pictures.uploading || !!db.saveIssue))}
       className="model"
       title="切换模型"
+      aria-haspopup="dialog"
+      aria-expanded={pop?.kind === 'model' && pop.el === modelButton.current}
       onClick={
         t
           ? picker('model')
@@ -2657,7 +2659,6 @@ function App() {
                 )}
                 {starting && discussing && (
                   <div className="greeting">
-                    <Mark />
                     <h1>想聊点什么？</h1>
                   </div>
                 )}
@@ -3149,6 +3150,8 @@ function App() {
                     ) : options.reviewCandidates.length ? (
                       <ReviewButton
                         className="send-review pick-reviewer"
+                        aria-haspopup="dialog"
+                        aria-expanded={pop?.kind === 'reviewer'}
                         disabled={busy}
                         hint={options.attribution + '。选择型号后可只读审查，选中不会发送。'}
                         onClick={picker('reviewer')}

@@ -370,11 +370,15 @@ async function run() {
     await box.fill(longReviewNote)
     await p.locator('.tools .model').click()
     await picker.waitFor()
-    await verifyPickerPlacement('834x503-long-draft', true)
+    const selector = p.locator('.tools .model')
+    assert.equal(await selector.getAttribute('aria-expanded'), 'true')
+    assert.equal(await selector.getAttribute('aria-haspopup'), 'dialog')
+    await verifyPickerPlacement('narrow-long-draft', true)
     await shot('picker-narrow-long')
     await picker.locator('.provider-row[data-provider=google] .provider-direct').click()
     await picker.waitFor({ state: 'hidden' })
     await p.getByRole('button', { name: '发送审查' }).waitFor()
+    assert.equal(await selector.getAttribute('aria-expanded'), 'false')
     assert.equal(await box.inputValue(), longReviewNote)
     assert(await box.evaluate((el) => el === document.activeElement))
     await box.fill('')
@@ -419,6 +423,16 @@ async function run() {
     const reviewDraft = '请重点检查覆盖已有配置的风险。'
     await box.fill(reviewDraft)
     await p.locator('.send:enabled').waitFor()
+    assert(
+      await send.evaluate((el) => {
+        const normal = el.parentElement.querySelector('.send')
+        const style = getComputedStyle(el)
+        return (
+          style.backgroundColor !== getComputedStyle(normal).backgroundColor &&
+          el.getBoundingClientRect().right + 15.99 <= normal.getBoundingClientRect().left
+        )
+      }),
+    )
     await shot('review-draft')
     await send.hover()
     await hint.waitFor({ timeout: 2200 })

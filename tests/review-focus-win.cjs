@@ -202,6 +202,18 @@ module.exports = async function reviewFocus({
   await box.press('Enter')
   assert.equal(read('calls'), 'claude\nagy\nagy\n')
   await fit(p.locator('.tools'))
+  await context.getByText(/重点已变.*核对/).waitFor()
+  assert(
+    await context.evaluate((el) => {
+      const label = el.querySelector('span')
+      const send = document.querySelector('.tools .dual-send')
+      return (
+        el.getBoundingClientRect().right <= send.getBoundingClientRect().left &&
+        label.getBoundingClientRect().width > 0 &&
+        label.scrollWidth <= label.clientWidth + 1
+      )
+    }),
+  )
   await shot('focus-changed')
   await context.click()
   await material.getByText('项目审查重点已变').waitFor()

@@ -37,16 +37,22 @@ module.exports = async function verifyComposer(p) {
         gap: review ? Number((send.left - review.right).toFixed(3)) : null,
         model: label.width,
         permission: permission.width + 1 >= text + padding,
-        visible: ['.send', '.agency', '.context-size'].every(
-          (s) => rect(s).width >= 24 && rect(s).height >= 24,
+        visible: ['.add-attachment', '.model', '.send', '.agency', '.context-size'].every(
+          (s) => rect(s).width >= 31.99 && rect(s).height >= 31.99,
         ),
+        ordered:
+          rect('.add-attachment').right <= rect('.model').left + 0.01 &&
+          rect('.model').right <= permission.left + 0.01 &&
+          permission.right <= rect('.agency').left + 0.01 &&
+          rect('.agency').right <= rect('.context-size').left + 0.01 &&
+          rect('.context-size').right <= (review || send).left + 0.01,
       }
     } finally {
       model.replaceChildren(...original)
     }
   })
   console.log('Long toolbar labels', JSON.stringify(values))
-  assert(values.occupied <= values.available + 1 && values.sameLine)
+  assert(values.occupied <= values.available + 1 && values.sameLine && values.ordered)
   assert.match(values.modeText, /^(自动协作|协作|仅当前模型|单模型)$/)
   if (values.review) assert(values.context > 0 && values.modeText !== '协作')
   if (values.available >= 700)

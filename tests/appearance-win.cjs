@@ -98,13 +98,8 @@ async function run() {
     ? path.resolve('.local-data/screens')
     : undefined
   if (output) fs.mkdirSync(output, { recursive: true })
-  const scale = process.argv.includes('--150')
-    ? 1.5
-    : process.argv.includes('--scale')
-      ? 1.25
-      : process.argv.includes('--100')
-        ? 1
-        : 0
+  const dpi = process.argv.find((flag) => /^--(100|125|150|175|200)$/.test(flag))
+  const scale = dpi ? Number(dpi.slice(2)) / 100 : process.argv.includes('--scale') ? 1.25 : 0
   const app = await _electron.launch({
     args: scale ? ['--force-device-scale-factor=' + scale] : [],
     executablePath: path.resolve('dist/windows/Blackboard.exe'),
@@ -113,7 +108,9 @@ async function run() {
   })
   try {
     const p = await app.firstWindow()
-    if (scale) assert.equal(await p.evaluate(() => devicePixelRatio), scale)
+    const actual = await p.evaluate(() => devicePixelRatio)
+    if (scale) assert.equal(actual, scale)
+    console.log('Windows UI scale', actual)
     const errors = []
     p.setDefaultTimeout(9000)
     p.on('pageerror', (e) => errors.push(e.message))
@@ -235,6 +232,12 @@ async function run() {
       '.model',
     ]
     await check('draft-small', ...emptyChecks)
+    assert.equal(await p.locator('.tools .send-review,.tools .review-wait').count(), 0)
+    assert.equal(await p.locator('.tools .agency').getAttribute('aria-pressed'), 'true')
+    await p.locator('.starting textarea').press('Tab')
+    assert.equal(await p.locator('.tools .add-attachment:focus').count(), 1)
+    await p.keyboard.press('Tab')
+    assert.equal(await p.locator('.tools .model:focus').count(), 1)
     await p.getByTitle('切换模型', { exact: true }).click()
     await p.locator('.model-picker').waitFor()
     assert(
@@ -298,7 +301,16 @@ async function run() {
     await check('workspace', ...projectChecks)
     await require('./panels-win.cjs').verifyPanels(p, check, resize, state)
     await resize(860, 600)
-    await check('workspace-small', '.task.active', '.access-select', '.commit-work', '.send-review')
+    await check(
+      'workspace-small',
+      '.task.active',
+      '.access-select',
+      '.commit-work',
+      '.send-review',
+      '.tools .model',
+      '.tools .agency',
+      '.tools .context-size',
+    )
     const side = p.locator('.side')
     await side.waitFor({ state: 'detached' })
     await resize(1380, 880)
