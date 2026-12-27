@@ -312,7 +312,7 @@ if(input==='实现账单导出'){
     assert.match(await hint.textContent(), /Codex、Claude 参与写入/)
     assert.equal(await page.locator('.send-review').count(), 0)
     await capture('waiting')
-    await page.getByTitle('查看全部改动').click()
+    await page.getByTitle('改动与黑板').click()
     await page.locator('.side .filetitle').waitFor()
     await require('./composer-layout.cjs')(page)
     await page.locator('.tools .agency').click()

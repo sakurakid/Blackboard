@@ -29,7 +29,8 @@ module.exports = async function checkDelivery({ app, p, dir, box, shot, draft, r
   await p.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   )
-  if ((await count.getAttribute('aria-expanded')) === 'false') await count.click()
+  const panel = p.getByTitle('改动与黑板')
+  if ((await count.getAttribute('aria-expanded')) === 'false') await panel.click()
   await p.locator('.side .filetitle').waitFor()
   const check = async (name, failed) => {
     await row.locator(failed ? '.fix-tests' : '.commit-work').waitFor()
@@ -89,7 +90,7 @@ module.exports = async function checkDelivery({ app, p, dir, box, shot, draft, r
   await check('delivery-passed', false)
   await p.locator('.side header button').filter({ hasText: '黑板' }).click()
   await check('delivery-board', false)
-  await count.click()
+  await p.locator('.side header button').filter({ hasText: '改动' }).click()
   await p.locator('.side .filetitle').waitFor()
   await count.click()
   await p.locator('.side').waitFor({ state: 'hidden' })
@@ -103,7 +104,7 @@ module.exports = async function checkDelivery({ app, p, dir, box, shot, draft, r
     .waitFor()
   await p.keyboard.press('Escape')
   assert.equal(await box.inputValue(), draft)
-  await count.click()
+  await panel.click()
   await p.locator('.side .filetitle').waitFor()
   // Real spec output includes misleading application logs before its summary.
   fs.writeFileSync(

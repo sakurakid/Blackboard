@@ -74,7 +74,7 @@ async function verifyPanels(p, check, resize, state) {
   }
   await resize(860, 600)
   await check('panel-closed', '.change-count', '.tab')
-  await count.click()
+  await toggle.click()
   await side.locator('.filetitle').waitFor()
   assert.equal(await p.locator('aside').count(), 0)
   await select('新对话')

@@ -49,6 +49,62 @@ async function checkFiles(app, p, task) {
   const initial = await metrics()
   console.log('80 files', JSON.stringify(initial))
   await shot('review-list')
+  async function checkReviewPage(minimum) {
+    const page = p.getByRole('dialog', { name: '审阅改动' })
+    const patch = page.locator('.diff')
+    const rows = page.locator('.change-list')
+    await patch.waitFor()
+    const result = await page.evaluate((el) => {
+      const list = el.querySelector('.change-list')
+      const diff = el.querySelector('.diff')
+      const bounds = list.getBoundingClientRect()
+      const outside = [
+        el,
+        list,
+        el.querySelector('.patch-bar'),
+        el.querySelector('.patch-footer'),
+        ...el.querySelectorAll('.file'),
+      ].filter((n) => n.scrollWidth > n.clientWidth + 1).length
+      const whole = [...list.querySelectorAll('.file')].filter((n) => {
+        const r = n.getBoundingClientRect()
+        return r.top >= bounds.top - 1 && r.bottom <= bounds.bottom + 1
+      }).length
+      return {
+        outside,
+        whole,
+        width: innerWidth,
+        height: innerHeight,
+        visible: diff.clientHeight,
+        code: diff.clientWidth,
+      }
+    })
+    console.log('Review layout', JSON.stringify(result))
+    assert.equal(result.outside, 0)
+    assert(result.whole >= minimum)
+    assert(result.visible >= result.height - 125)
+    assert(result.code >= result.width * 0.63)
+    assert.equal(await rows.locator('.file').count(), 80)
+    assert(
+      await rows.locator('.file.active').evaluate((row) => {
+        const item = row.getBoundingClientRect()
+        const list = row.parentElement.getBoundingClientRect()
+        return item.top >= list.top - 1 && item.bottom <= list.bottom + 1
+      }),
+      '展开时应直接看到当前文件',
+    )
+    assert.equal(await p.locator('.diff').count(), 1)
+    return page
+  }
+  await p.getByTitle('宽屏查看').click()
+  const expanded = await checkReviewPage(initial.height > 680 ? 16 : 10)
+  await shot('review-wide')
+  await expanded.getByTitle('下一个文件').click()
+  await expanded.locator('.patch-bar').getByText('module-02').waitFor()
+  await expanded.getByTitle('上一个文件').click()
+  await p.keyboard.press('Escape')
+  await expanded.waitFor({ state: 'detached' })
+  await preview.waitFor()
+  assert.equal(await box.inputValue(), '保留前台草稿')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(860, 600))
   await p.waitForFunction(() => innerWidth < 900)
   // At high DPI the initial window may already be compact with the review open.
@@ -121,7 +177,45 @@ async function checkFiles(app, p, task) {
   await file('73').click()
   await check('73')
   await p.getByTitle('收起右栏').click()
-  await p.getByTitle('查看全部改动').click()
+  const open = p.getByTitle('查看全部改动')
+  await open.click()
+  const full = await checkReviewPage(10)
+  const currentFile = full.locator('.file[aria-current=true]')
+  await currentFile.filter({ hasText: 'module-73' }).waitFor()
+  await shot('review-wide-small')
+  await full.getByTitle('查找改动文件').click()
+  const query = full.getByRole('combobox', { name: '查找改动文件' })
+  await query.fill('module-42')
+  assert.equal(await full.getByRole('option').count(), 1)
+  await query.press('Escape')
+  await currentFile.filter({ hasText: 'module-73' }).waitFor()
+  await currentFile.focus()
+  await p.keyboard.press('/')
+  await query.fill('module-42')
+  await query.press('Enter')
+  await currentFile.filter({ hasText: 'module-42' }).waitFor()
+  await full.locator('.diff').getByText('export const price1 = 4201').waitFor()
+  const mark = full.locator('.mark-file')
+  await mark.click()
+  await currentFile.getByRole('img', { name: '已看' }).waitFor()
+  await full.getByText('已看 1/80').waitFor()
+  await mark.click()
+  await full.getByText('已看 0/80').waitFor()
+  await full.getByRole('button', { name: '批注第 3 行', exact: true }).click()
+  await full.getByLabel('行批注').fill('核对 42 号文件')
+  await full.getByTitle('下一个文件').click()
+  await currentFile.filter({ hasText: 'module-43' }).waitFor()
+  assert.equal(await full.getByLabel('行批注').count(), 0)
+  await full.getByTitle('上一个文件').click()
+  assert.equal(await full.getByLabel('行批注').inputValue(), '核对 42 号文件')
+  await full.getByTitle('取消批注').click()
+  await full.locator('.file').filter({ hasText: 'module-73' }).click()
+  await full.getByTitle('返回对话 (Esc)').click()
+  await full.waitFor({ state: 'detached' })
+  assert.equal(await p.locator('.side').count(), 0)
+  assert.equal(await box.inputValue(), '保留前台草稿')
+  assert(await open.evaluate((el) => el === document.activeElement))
+  await restore.click()
   await check('73')
   await preview.evaluate((el) => {
     el.scrollTop = 525

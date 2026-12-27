@@ -487,11 +487,11 @@ function FilePreview({
 
 export function OutputLink({ id, value, intent = 'open', title, className, children }: Props) {
   const [file, preview] = useState<Preview>()
-  const [error, fail] = useState('')
+  const [error, fail] = useState<{ message: string; root: Element }>()
   const busy = useRef(false)
   React.useEffect(() => {
     if (!error) return
-    const clear = () => fail('')
+    const clear = () => fail(undefined)
     const timer = setTimeout(clear, 4000)
     document.addEventListener('pointerdown', clear, true)
     document.addEventListener('keydown', clear, true)
@@ -506,12 +506,13 @@ export function OutputLink({ id, value, intent = 'open', title, className, child
     event.stopPropagation()
     if (busy.current) return
     busy.current = true
-    fail('')
+    const root = event.currentTarget.closest('dialog') || document.body
+    fail(undefined)
     try {
       const result = await window.desk.output(id, value, intent)
       if ('name' in result) preview(result)
     } catch (e) {
-      fail(failure(e))
+      fail({ message: failure(e), root })
     } finally {
       busy.current = false
     }
@@ -534,9 +535,9 @@ export function OutputLink({ id, value, intent = 'open', title, className, child
       {error &&
         createPortal(
           <div role="alert" className="output-error">
-            {error}
+            {error.message}
           </div>,
-          document.body,
+          error.root,
         )}
     </>
   )

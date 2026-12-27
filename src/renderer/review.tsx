@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import {
+  ArrowLeft,
   Check,
   ChevronRight,
   ChevronUp,
@@ -47,9 +48,100 @@ export const changeNames = { A: '新增', M: '修改', D: '删除', '?': '待核
 
 export function ChangeKind({ file }: { file: Change }) {
   return (
-    <small className={file.kind === 'A' ? 'green' : 'gold'}>
-      {changeNames[file.kind]}
-    </small>
+    <small className={file.kind === 'A' ? 'green' : 'gold'}>{changeNames[file.kind]}</small>
+  )
+}
+
+// A single native dialog keeps the conversation mounted and inert. Reuse
+// the same list selection and notebook as the compact preview.
+export function ReviewPage({
+  file,
+  navigation,
+  index,
+  tools,
+  children,
+  close,
+  step,
+}: {
+  file?: Change
+  navigation: React.ReactNode
+  index?: React.ReactNode
+  tools?: React.ReactNode
+  children: React.ReactNode
+  close: () => void
+  step: (offset: number) => void
+}) {
+  const ref = React.useRef<HTMLDialogElement>(null)
+  React.useLayoutEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    // Children run their layout effects while the dialog is still hidden.
+    dialog.querySelector('.file.active')?.scrollIntoView({ block: 'nearest' })
+    return () => dialog.close()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      className="review-page"
+      aria-label="审阅改动"
+      onCancel={(e) => {
+        if (e.target === e.currentTarget) close()
+      }}
+      onKeyDown={(e) => {
+        if (
+          !e.currentTarget.contains(e.target as Node) ||
+          e.defaultPrevented ||
+          e.nativeEvent.isComposing ||
+          e.metaKey ||
+          e.ctrlKey ||
+          e.shiftKey ||
+          e.altKey ||
+          (e.target as HTMLElement).closest('input,textarea,select')
+        )
+          return
+        if (e.key === '/' && index) {
+          const search = ref.current?.querySelector<HTMLButtonElement>('.find-file')
+          if (search) {
+            e.preventDefault()
+            search.click()
+          }
+        }
+        if ((e.target as HTMLElement).closest('.change-list,.diff')) return
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault()
+          step(e.key === 'ArrowDown' ? 1 : -1)
+        }
+      }}
+    >
+      <section className="patch-view">
+        <div className="row patch-bar">
+          <button className="back-to-thread" title="返回对话 (Esc)" onClick={close}>
+            <ArrowLeft /> 返回对话
+          </button>
+          {file && (
+            <>
+              <FileCode2 className="patch-icon" />
+              <FileLabel path={file.path} />
+              <ChangeKind file={file} />
+              {!file.omitted && file.kind !== '?' && (
+                <span className="stats">
+                  <span className="green">+{file.plus}</span>{' '}
+                  <span className="red">−{file.minus}</span>
+                </span>
+              )}
+            </>
+          )}
+          <div className="row patch-actions">{navigation}</div>
+        </div>
+        {children}
+        {tools}
+      </section>
+      {index && (
+        <section className="review-index" aria-label="审阅文件列表">
+          {index}
+        </section>
+      )}
+    </dialog>
   )
 }
 
@@ -148,6 +240,8 @@ export function ChangeBrowser({
             {heading}
             {canFind && (
               <button
+                className="find-file"
+                aria-keyshortcuts="/"
                 ref={toggle}
                 title="查找改动文件"
                 onClick={() => setFind({ text: '', path: active })}

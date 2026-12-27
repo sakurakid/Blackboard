@@ -50,7 +50,7 @@ const { _electron } = require('playwright-core'),
         await shot('welcome')
         await click('体验本地示例')
       }
-      await title('查看全部改动')
+      await title('改动与黑板')
       await p.locator('.filetitle').waitFor()
       await shot('desk')
       assert(
@@ -209,7 +209,11 @@ const { _electron } = require('playwright-core'),
       await p.locator('dialog').getByRole('button', { name: '清理工作树' }).click()
       await p.locator('.tree .task').filter({ hasText: '修复 429' }).first().click()
       await title('查看全部改动')
-      await p.locator('.filetitle').waitFor()
+      await p
+        .locator('dialog.review-page .patch-bar')
+        .filter({ hasText: 'rotation.ts' })
+        .waitFor()
+      await p.keyboard.press('Escape')
 
       assert.equal(errors.length, 0)
       console.log('Desktop smoke OK')

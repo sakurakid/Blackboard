@@ -278,7 +278,7 @@ async function run() {
       '.commit-work',
       '.access-select',
     )
-    await p.getByTitle('查看全部改动').click()
+    await p.getByTitle('改动与黑板').click()
     await p.locator('.filetitle').waitFor()
     assert.equal(await p.locator('.side .change-list').count(), 0)
     assert.equal(await p.locator('.side .file-label').count(), 1)

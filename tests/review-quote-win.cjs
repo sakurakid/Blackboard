@@ -169,7 +169,7 @@ module.exports = async function quoteTest({
   assert(body.includes(text) && body.includes('第 3 行'))
   assert(!body.includes('**'))
   if (process.argv.includes('--long-quote')) {
-    await p.getByTitle('查看全部改动').click()
+    await p.getByTitle('改动与黑板').click()
     await p.locator('.side .filetitle').waitFor()
     const layout = await p.evaluate(() => {
       const q = (s) => document.querySelector(s)

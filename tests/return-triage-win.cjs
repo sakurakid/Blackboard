@@ -385,7 +385,9 @@ async function run() {
     if ((await changes.getAttribute('aria-expanded')) === 'true') await changes.click()
     assert.match(await changes.innerText(), /1 个文件/)
     await changes.click()
-    await p.locator('.change-list, .diff').first().waitFor()
+    await p.locator('dialog.review-page .diff').waitFor()
+    await p.keyboard.press('Escape')
+    await p.locator('dialog.review-page').waitFor({ state: 'detached' })
 
     // Compact layout 834x503 check on T1
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(834, 503))

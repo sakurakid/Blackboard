@@ -172,7 +172,7 @@ dialog.output-preview[open]:has(> img) {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-body > .output-error {
+:is(body, .review-page) > .output-error {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);

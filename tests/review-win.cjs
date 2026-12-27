@@ -293,6 +293,7 @@ async function run() {
     await dialog.locator('.added .line-number').nth(3).click()
     await wide.fill('从宽屏追加')
     await wide.press('Control+Enter')
+    await dialog.getByText('已加入草稿', { exact: true }).waitFor()
     await wide.waitFor({ state: 'detached' })
     await p.keyboard.press('Escape')
     await dialog.waitFor({ state: 'detached' })
