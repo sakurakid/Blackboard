@@ -39,8 +39,44 @@ export function splitPatches(raw: string, files: string[]) {
   if (offset === raw.length && result.size === files.length) return result
 }
 
+// Deletions have no context or added lines. Validate each whole section against
+// the requested paths. Missing files or unsupported patches fall back on their
+// own. Unknown, duplicate or reordered headers invalidate the whole response.
+export function splitDeletions(raw: string, files: string[]) {
+  const headers = new Map(files.map((file, i) => ['diff --git a/' + file + ' b/' + file, i]))
+  const result = new Map<string, string>()
+  let last = -1
+  // A literal CR or Unicode line separator can occur inside a removed line.
+  // Only LF delimits Git records.
+  for (const patch of raw.split(/(?<=\n)(?=diff --git )/)) {
+    const lines = patch.split('\n')
+    const index = headers.get(lines[0])
+    if (index === undefined || index <= last) return
+    last = index
+    const file = files[index]
+    if (
+      lines.pop() !== '' ||
+      !/^deleted file mode 100(644|755)$/.test(lines[1]) ||
+      !/^index [a-f0-9]+\.\.0+$/.test(lines[2]) ||
+      (lines[3] !== '--- a/' + file && lines[3] !== '--- a/' + file + '\t') ||
+      lines[4] !== '+++ /dev/null'
+    )
+      continue
+    const hunk = /^@@ -1(?:,([1-9]\d*))? \+0,0 @@$/.exec(lines[5])
+    if (!hunk) continue
+    if (lines.at(-1)?.startsWith('\\ ')) lines.pop()
+    if (lines.length !== 6 + Number(hunk[1] ?? 1)) continue
+    if (lines.every((line, i) => i < 6 || line.startsWith('-'))) result.set(file, patch)
+  }
+  return result
+}
+
 type Candidate = { path: string; bytes: number }
-export function batchedPatches(items: Candidate[], read: (paths: string[]) => string) {
+export function batchedPatches(
+  items: Candidate[],
+  read: (paths: string[]) => string,
+  split = splitPatches,
+) {
   const patches = new Map<string, string>()
   let group: string[] = [],
     size = 0,
@@ -48,7 +84,7 @@ export function batchedPatches(items: Candidate[], read: (paths: string[]) => st
   function flush() {
     if (group.length > 1) {
       try {
-        const result = splitPatches(read(group), group)
+        const result = split(read(group), group)
         if (result) for (const [file, diff] of result) patches.set(file, diff)
       } catch {
         // Fall back to individual queries, which report file-specific errors.

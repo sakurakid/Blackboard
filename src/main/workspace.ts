@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createPatch } from 'diff'
-import { batchedPatches } from './diff-batch'
+import { batchedPatches, splitDeletions } from './diff-batch'
 import { rasterType } from './images'
 import { edits, type Change, type Project, type Task, type Proposal } from '../shared'
 export const hash = (s: string | Buffer) => createHash('sha256').update(s).digest('hex')
@@ -600,7 +600,12 @@ function readChanges(
   entries: Map<string, number | null>,
   base: string,
 ): Change[] {
-  const pending: { path: string; bytes: number; digest: string }[] = []
+  const pending: { path: string; bytes: number; digest: string; kind: 'M' | 'D' }[] = []
+  function verified(file: string, kind: Change['kind'], diff: string, digest: string) {
+    if (kind === 'D' && fs.lstatSync(path.join(t.dir, file), { throwIfNoEntry: false }))
+      throw Error('已删除的文件重新出现，请刷新改动')
+    return textChange(file, kind, checkedDiff(diff), digest)
+  }
   const prepared = files.map((file): Change | undefined => {
     const full = path.join(t.dir, file)
     if (path.isAbsolute(file) || file.split('/').includes('..')) throw Error('异常路径')
@@ -626,27 +631,43 @@ function readChanges(
         diff = omittedDiff
       } else if (old === undefined) {
         diff = bounded(createPatch(file, '', current!.text))
-      } else if (current && !/[\x00-\x1f"\\]/.test(file)) {
+      } else if ((current || old > 0) && !/[\x00-\x1f"\\]/.test(file)) {
         // Only plain, allowed files enter a grouped call. Keep their content
         // hashes, never their bodies. The map below restores path order.
-        pending.push({ path: file, bytes: current.size + old, digest })
+        pending.push({
+          path: file,
+          bytes: (current?.size ?? 0) + old,
+          digest,
+          kind: current ? 'M' : 'D',
+        })
         return
       } else {
         diff = bounded(worktreeDiff(t.dir, [file], base))
       }
-      return textChange(file, kind, checkedDiff(diff), digest)
+      return verified(file, kind, diff, digest)
     } catch (e) {
       return textChange(file, '?', (e as Error).message, digest)
     }
   })
-  const patches = batchedPatches(pending, (names) => worktreeDiff(t.dir, names, base))
+  const read = (names: string[]) => worktreeDiff(t.dir, names, base)
+  const patches = {
+    M: batchedPatches(
+      pending.filter((x) => x.kind === 'M'),
+      read,
+    ),
+    D: batchedPatches(
+      pending.filter((x) => x.kind === 'D'),
+      read,
+      splitDeletions,
+    ),
+  }
   let index = 0
   return prepared.map((change) => {
     if (change) return change
-    const { path: file, digest } = pending[index++]
+    const { path: file, digest, kind } = pending[index++]
     try {
-      const patch = patches.get(file) ?? worktreeDiff(t.dir, [file], base)
-      return textChange(file, 'M', checkedDiff(bounded(patch)), digest)
+      const patch = patches[kind].get(file) ?? read([file])
+      return verified(file, kind, bounded(patch), digest)
     } catch (e) {
       return textChange(file, '?', (e as Error).message, digest)
     }
