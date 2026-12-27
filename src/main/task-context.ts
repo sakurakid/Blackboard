@@ -1,7 +1,9 @@
+import type { ModelSelection } from '../turn-options'
 import { sender } from '../partner'
 import { directKey, matchesAnswer } from '../direct'
 import { retainedRefs } from '../recall'
 import {
+  providers,
   references,
   type Detail,
   type Direct,
@@ -22,6 +24,57 @@ export function ruleFiles(dir: string) {
     const stat = fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false })
     return stat?.isFile() && stat.nlink === 1
   })
+}
+
+// An unsent task may still have a permission, a recipient or selected material.
+// Opening it from the sidebar restores those choices. New chat must not.
+export function reusableChat(t: Task, source: ModelSelection) {
+  if (
+    !t.untitled ||
+    t.archived ||
+    t.closed ||
+    t.branch ||
+    t.base ||
+    t.access ||
+    t.single ||
+    t.direct ||
+    t.quote ||
+    t.draft ||
+    t.heldDraft ||
+    t.attachments?.length ||
+    references(t).length ||
+    t.board ||
+    t.test ||
+    t.includeDiff !== undefined ||
+    t.includeOutput !== undefined ||
+    t.seen.length ||
+    t.provider !== source.provider
+  )
+    return false
+  // A later delegation can use a different provider's saved choice.
+  return providers.every((p) => {
+    const a = p === t.provider ? t : t.preferences?.[p]
+    const b = p === source.provider ? source : source.preferences?.[p]
+    return (
+      a?.model === b?.model &&
+      a?.modelId === b?.modelId &&
+      a?.effort === b?.effort &&
+      !!a?.fast === !!b?.fast
+    )
+  })
+}
+
+// Both files can be edited outside the app. Check only the first matching
+// candidate, never open the contents of other tasks to find a blank.
+export function emptyChatFiles(dir: string) {
+  try {
+    return ['issue.md', 'thread-log.md'].every((name) => {
+      const stat = fs.lstatSync(path.join(dir, name))
+      return stat.isFile() && stat.nlink === 1 && stat.size === 0
+    })
+  } catch {
+    return false
+  }
 }
 
 export function pinAnswer(t: Task, id: string) {

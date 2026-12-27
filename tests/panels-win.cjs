@@ -1,5 +1,38 @@
 const assert = require('node:assert/strict')
 
+async function verifyNewChat(p, state, select, sample) {
+  const access = p.getByRole('combobox', { name: '本轮权限' })
+  const choice = p.locator('.tools .agency')
+  const previous = (await state()).current
+  await access.selectOption('write')
+  await p.locator('.access-select:enabled:has(option[value=write]:checked)').waitFor()
+  await choice.click()
+  await p.locator('.tools .agency[aria-pressed=false]:enabled').waitFor()
+  await select(sample)
+  await p.keyboard.press('Control+n')
+  await p.locator('.project-greeting').waitFor()
+  await p.locator('.compose textarea:focus').waitFor()
+  const created = await state()
+  assert.notEqual(created.current, previous)
+  assert.equal(await access.inputValue(), 'auto')
+  assert.equal(await choice.getAttribute('aria-pressed'), 'true')
+  await access.focus()
+  await p.keyboard.press('Control+n')
+  await p.locator('.compose textarea:focus').waitFor()
+  const repeated = await state()
+  assert.equal(repeated.current, created.current)
+  assert.equal(repeated.tasks.length, created.tasks.length)
+  // Restore the sample as the previous entry for the panel-switch checks.
+  await select(sample)
+  await p.locator('#task-' + previous).click()
+  await p.locator('#task-' + previous + '.active').waitFor()
+  assert.equal(await access.inputValue(), 'write')
+  assert.equal(await choice.getAttribute('aria-pressed'), 'false')
+  console.log(
+    'Ctrl+N starts in auto mode, repeat reuses the blank, sidebar restores prior choices',
+  )
+}
+
 async function verifyPanels(p, check, resize, state) {
   const side = p.locator('.side')
   const active = side.locator('header [aria-pressed=true]')
@@ -22,6 +55,7 @@ async function verifyPanels(p, check, resize, state) {
   const gain = (await p.locator('main').evaluate((el) => el.clientWidth)) - priorWidth
   assert(gain >= 300)
   await require('./project-start-win.cjs').verifyProjectStart(p, check, resize, state)
+  await verifyNewChat(p, state, select, sample)
   await box.fill('等同事一起看')
   await toggle.click()
   await side.locator('header button').filter({ hasText: '黑板' }).click()

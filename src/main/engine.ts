@@ -19,6 +19,8 @@ import { History } from './history'
 import { PendingSaves, saveReason, type LogTarget } from './pending'
 import {
   draftFields,
+  emptyChatFiles,
+  reusableChat,
   recallQuestion,
   returnDraft,
   holdQuestion,
@@ -846,20 +848,11 @@ export class Engine {
     }
     if (!group) throw Error('找不到项目')
     const pid = group.id
-    const empty = db.tasks.find(
-      (x) =>
-        x.pid === pid &&
-        !x.closed &&
-        x.untitled &&
-        !x.archived &&
-        !this.taskSummary(x).runs &&
-        !x.draft &&
-        !x.direct &&
-        !x.attachments?.length &&
-        !x.branch &&
-        !references(x).length &&
-        !x.board,
-    )
+    const source = t ?? this.initialModel()
+    const reusable = (x: Task) =>
+      x.pid === pid && reusableChat(x, source) && !this.taskSummary(x).runs
+    const candidate = t && reusable(t) ? t : db.tasks.find(reusable)
+    const empty = candidate && emptyChatFiles(this.board(candidate)) ? candidate : undefined
     const next = empty || this.newTask(pid, '新对话', '', '')
     next.untitled = true
     if (!empty && t)
