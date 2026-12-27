@@ -15,7 +15,8 @@ const mock = [
   'const emit=x=>console.log(JSON.stringify(x))',
   'function finish(text){emit({type:"item.completed",item:{type:"agent_message",text}});emit({type:"turn.completed"})}',
   'const closing=raw.includes("升级时怎么保留我的本地配置")?"ok":raw.match(/收尾预览 (exit|cancel|fail)/)?.[1]',
-  'if(closing){',
+  'if(raw.includes("只读，重新查看"))finish("再次检查完成。")',
+  'else if(closing){',
   '  finish(closing==="ok"?"先备份本地配置。更新程序时保留配置目录，首次启动后再核对账号、快捷键和项目列表。":"建议先备份，再覆盖安装。 token=NOT_FOR_DISPLAY")',
   '  const deadline=Date.now()+20000',
   '  function waitFor(key,fn){',
@@ -28,7 +29,7 @@ const mock = [
   '    if(closing==="fail"){emit({type:"turn.failed"});waitFor("late-close",()=>{})}',
   '  })',
   '}',
-  'else if(raw.includes("手动收尾")){emit({type:"response.output_text.delta",delta:"等待停止"});setTimeout(()=>process.exit(1),20000)}',
+  'else if(raw.includes("手动收尾")){emit({type:"response.output_text.delta",delta:"等待停止 [检查文档](notes.md) token=LOCAL_FIXTURE_ONLY"});setTimeout(()=>process.exit(1),20000)}',
   'else if(!raw.includes("验收流"))finish("第一次检查完成。")',
   'else {',
   ' let i=1',
@@ -205,8 +206,34 @@ async function run() {
     await p.locator('.send:not(.stopping)').waitFor()
     assert.equal((await task()).runs.at(-1).state, '已中断')
     assert.equal(await box.inputValue(), '停止后仍保留')
+    await assert.rejects(
+      p.evaluate(
+        (id) => window.desk.invoke({ action: 'inspect', id }),
+        (await task()).runs.at(-1).id,
+      ),
+      /请在步骤窗口/,
+    )
+    const fragment = stopped.locator('.interrupted-reply')
+    await fragment.locator('summary').filter({ hasText: '未完成的回复' }).waitFor()
+    assert(!(await fragment.locator('pre').isVisible()))
+    await fragment.locator('summary').click()
+    assert.equal(
+      await fragment.locator('pre').innerText(),
+      '等待停止 [检查文档](notes.md) token=[已隐藏]',
+    )
+    assert.equal(await fragment.locator('a,button').count(), 0)
+    assert(!(await p.locator('main').innerText()).includes('等待停止'))
+    assert(!JSON.stringify(await task()).includes('等待停止'))
+    const captureDir = path.resolve('.local-data/screens')
+    fs.mkdirSync(captureDir, { recursive: true })
+    await stopped.screenshot({
+      path: path.join(captureDir, 'interrupted-preview.png'),
+      scale: 'css',
+      animations: 'disabled',
+    })
     console.log('Stopped turn and inspector agree, draft OK')
     const release = (name) => fs.writeFileSync(path.join(dir, name), 'go')
+    let cancelledPanel
     for (const kind of ['ok', 'exit', 'fail', 'cancel']) {
       await p.locator('aside .talk').click()
       await p.locator('.tab').getByText('新对话').waitFor()
@@ -260,6 +287,21 @@ async function run() {
       assert.equal(done.preview, undefined)
       assert.equal(done.previewSequence, undefined)
       assert.equal(done.answer, kind === 'ok' ? text : '')
+      if (kind !== 'ok') {
+        // No inspector was open when this request stopped.
+        const panel = await open(done.id)
+        const note = panel.locator('.interrupted-reply')
+        if (kind === 'cancel') {
+          cancelledPanel = panel
+          await note.locator('summary').click()
+          assert.equal(await note.locator('pre').innerText(), text)
+          assert(
+            !JSON.stringify(await panel.evaluate(() => window.desk.inspect())).includes(
+              'NOT_FOR_DISPLAY',
+            ),
+          )
+        } else assert.equal(await note.count(), 0)
+      }
       assert.equal(await box.inputValue(), draft)
       assert.equal(await p.locator('.message .answer.streaming').count(), 0)
       assert.equal(
@@ -271,6 +313,10 @@ async function run() {
         kind === 'ok' ? 1 : 0,
       )
     }
+    await send('只读，重新查看')
+    await p.getByText('再次检查完成。', { exact: true }).waitFor()
+    await cancelledPanel.locator('.interrupted-reply').waitFor({ state: 'detached' })
+    assert.equal(await fragment.count(), 1)
     console.log('Post-result preview, switch, draft, stop, late failure and nonzero exit OK')
   } finally {
     await app.close()

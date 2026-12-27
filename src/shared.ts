@@ -198,6 +198,7 @@ export type PreviewFrame = {
 }
 export type RunView = {
   title: string
+  interrupted?: string
   runs: Run[]
   changes: Record<string, { path: string; diff: string }[]>
 }

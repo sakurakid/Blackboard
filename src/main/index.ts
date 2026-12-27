@@ -335,6 +335,17 @@ ipcMain.on('reload-view', (e) => {
   )
     e.sender.reloadIgnoringCache()
 })
+const panelChanges = new Set([
+  'apply',
+  'discard',
+  'stop',
+  'send',
+  'review',
+  'retry',
+  'undo',
+  'archive',
+  'close',
+])
 ipcMain.handle('desk', async (e, c: Command) => {
   const child = [...panels].find(
     ([, panel]) => !panel.isDestroyed() && panel.webContents === e.sender,
@@ -366,6 +377,7 @@ ipcMain.handle('desk', async (e, c: Command) => {
     typeof c.action !== 'string'
   )
     throw Error('无效的请求')
+  if (c.action === 'inspect') throw Error('请在步骤窗口查看本轮记录')
   if (c.action === 'savedText')
     return disconnected && blocked && !quitting ? savedText(stateFile, blocked, c.id) : undefined
   if (c.action === 'reconnect') return reconnect()
@@ -427,8 +439,7 @@ ipcMain.handle('desk', async (e, c: Command) => {
   if (['add', 'pin', 'quit', 'location'].includes(c.action))
     throw Error('操作只能从系统选择器发起')
   const result = await call(c)
-  if (['apply', 'discard', 'stop', 'send', 'review', 'retry', 'undo'].includes(c.action))
-    refreshPanels()
+  if (panelChanges.has(c.action)) refreshPanels()
   return result
 })
 if (!app.requestSingleInstanceLock()) app.quit()

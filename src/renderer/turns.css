@@ -359,6 +359,11 @@ article.turn:first-of-type {
   padding: 10px;
   border-radius: 8px;
 }
+.inspect-body .interrupted-reply pre {
+  font: inherit;
+  color: var(--text);
+  white-space: pre-wrap;
+}
 .inspect-body .add-line {
   color: #aee5b9;
   background: #183021;

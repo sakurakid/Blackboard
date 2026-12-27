@@ -410,6 +410,7 @@ export function prepareTurn(
   function launch(r: Run, instructions: string, job?: Job) {
     // Keep the raw protocol (including partial JSON and base64) out of snapshots.
     const wire = { ...r }
+    let interrupted: string | undefined
     // Antigravity in print mode stops at an interactive permission request.
     // Guide it to its native file tools without expanding command permissions.
     const fileTools =
@@ -504,13 +505,18 @@ export function prepareTurn(
               r.error = '本轮已停止'
             }
             if (r.state !== '已完成') r.answer = ''
+            if (interrupted && wire.state === '已中断')
+              engine.interruptedReplies.keep(t.id, r, interrupted)
             finish(r, job)
           },
-          (text) => {
+          (text, wasInterrupted) => {
             if (!active.has(r.id)) return
             const target = { task: t.id, root: turnRoot(r) }
             if (!text) {
               if (!r.preview) return
+              // Only keep the last frame offered to the user. A regular withdrawal
+              // (tools, errors, oversized output) permanently ends the preview.
+              if (wasInterrupted && !job) interrupted = r.preview
               delete r.preview
               delete r.previewSequence
               engine.notify(target)

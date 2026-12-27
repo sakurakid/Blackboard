@@ -38,6 +38,7 @@ export function RunWindow() {
     const off = window.desk.subscribe((lost) => {
       if (!lost) return updates.request()
       ++generation
+      set((v) => (v?.interrupted ? { ...v, interrupted: undefined } : v))
       setOffline(true)
     })
     updates.request()
@@ -149,6 +150,15 @@ export function RunWindow() {
             <PreviewImage key={img.src} {...img} />
           ))}
         </div>
+        {run.state === '已中断' && view.interrupted && (
+          <details className="interrupted-reply">
+            <summary>
+              未完成的回复 <small>未加入上下文</small>
+            </summary>
+            <small>临时保留，重新发送、归档或退出后清除。</small>
+            <pre tabIndex={0}>{view.interrupted}</pre>
+          </details>
+        )}
         {!!run.actions?.length && (
           <details className="tool-actions" key={run.state} open={run.state === '执行中'}>
             <summary>

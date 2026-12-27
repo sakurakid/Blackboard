@@ -697,3 +697,21 @@ test('旧任务确认值不能隐藏另一任务的同名回答、读取故障�
   assert.equal(changed.reuseRuns, undefined)
   assert.equal(changed.detail?.log, '手动更新')
 })
+
+test('并行步骤写入历史和事件时跳过临时正文，运行中的窗口仍能看到', (ctx) => {
+  const { e, t, root, revision } = setup(ctx)
+  const live = entry({
+    state: '执行中',
+    answer: '',
+    preview: '屏幕临时正文',
+    previewSequence: 9,
+  })
+  t.runs.push(live, entry())
+  e.record(t, live)
+  e.save()
+  const events = path.join(root, 'tasks', t.id, 'runs', live.id, 'events.jsonl')
+  for (const f of [revision(t.id), e.file, events])
+    assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /屏幕临时正文|"previewSequence"/)
+  assert.equal(e.inspect(live.id).runs[0].preview, '屏幕临时正文')
+  assert.equal(live.previewSequence, 9)
+})

@@ -21,7 +21,8 @@ import {
 import { pathKey } from '../reviewers'
 import { recipientRevision } from './pair'
 import { projectEvidence, reviewRequests, selectedAnswer, thread, threadView } from './thread'
-import { History } from './history'
+import { History, durableRun } from './history'
+import { InterruptedReplies } from './reply-preview'
 import { PendingSaves, saveReason, type LogTarget } from './pending'
 import {
   draftFields,
@@ -150,6 +151,7 @@ export class Engine {
     return new Engine(root, notify, native, found, { history, saved })
   }
   readonly draftTurns = new DraftTurns()
+  readonly interruptedReplies = new InterruptedReplies()
   private draftTimer?: NodeJS.Timeout
   private drafted?: Task
   private pending = new PendingSaves()
@@ -410,7 +412,7 @@ export class Engine {
   record(t: Task, r: Run, opening?: string[]) {
     this.history.mark(t)
     const file = path.join(this.root, 'tasks', t.id, 'runs', r.id, 'events.jsonl')
-    const entry = JSON.stringify({ eventTime: date(), ...r }) + '\n'
+    const entry = JSON.stringify({ eventTime: date(), ...durableRun(r) }) + '\n'
     const dir = path.dirname(file)
     if (opening) {
       // Only new, exclusively created step folders belong to this attempt.
@@ -478,6 +480,7 @@ export class Engine {
       }
       return {
         title: t.title,
+        interrupted: this.interruptedReplies.get(t.id, found),
         runs: runs.map((r) => ({ ...r, account: '', accountLabel: undefined })),
         changes,
       }
@@ -1263,6 +1266,7 @@ export class Engine {
     }
     // Execute outside the rollback block. Sending must never be reported as
     // unattempted once even one CLI might have observed the request.
+    this.interruptedReplies.clear(t.id)
     this.draftTurns.begin(t, turn)
     if (result.current === t.id) result.inputTurn = turn
     if (direct?.kind === 'partner') this.partnerApprovals.delete(direct)
@@ -2067,6 +2071,8 @@ export class Engine {
     }
     const result = this.snapshot()
     if (!this.saveIssue) this.save()
+    if (t && ((a === 'archive' && t.archived) || a === 'close'))
+      this.interruptedReplies.clear(t.id)
     return result
   }
 }

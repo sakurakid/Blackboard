@@ -16,6 +16,13 @@ import { atomic, hash } from './workspace'
 import { sender } from '../partner'
 import { recheckTest } from './test-evidence'
 
+// A sibling can finish while another step still has a transient preview.
+export function durableRun(run: Run): Run {
+  if (run.preview === undefined && run.previewSequence === undefined) return run
+  const { preview, previewSequence, ...record } = run
+  return record
+}
+
 // Historical contexts include repeated thread logs, references and diffs.
 // Keep those exact bytes on the worker until the user inspects one step.
 export function desktopSnapshot(value: Snapshot, knownRuns?: string): Snapshot {
@@ -282,7 +289,7 @@ export class History {
       if (!prior || this.dirty.has(t) || (this.loaded(t) && prior.runs !== t.runs.length)) {
         // Reuse exactly the bytes hashed for the immutable revision.
         const data = t.runs.length
-          ? Buffer.from(JSON.stringify({ task: t.id, runs: t.runs }))
+          ? Buffer.from(JSON.stringify({ task: t.id, runs: t.runs.map(durableRun) }))
           : undefined
         digest = data ? hash(data) : undefined
         if (digest !== prior?.digest) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { Run } from '../src/shared'
-import { replyPreview, usedTool } from '../src/main/reply-preview'
+import { InterruptedReplies, replyPreview, usedTool } from '../src/main/reply-preview'
 import { step, plan, scenario, until } from './team-fixture'
 
 function sample(overrides: Partial<Run> = {}) {
@@ -133,4 +133,164 @@ test('各家只读收尾预览不提前触发下游，非零退出丢弃回答�
     if (!fail) assert(stdin(check + '-0').includes(text))
     assert.equal(t.draft, '下一轮独立草稿')
   }
+})
+
+test('临时片段与步骤绑定，按任务淘汰，拒绝未授权的内容并按字节保留开头', () => {
+  const notes = new InterruptedReplies()
+  const { run } = sample({ state: '已中断' })
+  const key = 'active'
+  for (const override of [
+    { state: '执行中' },
+    { state: '失败' },
+    { state: '已完成' },
+    { mode: '修改' },
+    { native: true },
+    { actions: ['read_file'] },
+    { images: [{ src: 'x', name: '图' }] },
+    { attachments: [{ src: 'x', name: '图' }] },
+    { dispatch: { id: 'pair' } },
+  ] as Partial<Run>[]) {
+    notes.keep(key, { ...run, ...override }, '不应可见')
+    assert.equal(notes.get(key, run), undefined)
+  }
+  for (const text of [
+    '',
+    '\n',
+    '正文\ndiff --git a/a b/a',
+    '{"dispatch":[]}',
+    '先看 "dispatch": [',
+    '图 data:image/png;base64,AA',
+  ]) {
+    notes.keep(key, run, text)
+    assert.equal(notes.get(key, run), undefined)
+  }
+  const sensitive = [
+    'token="MISSING_QUOTE',
+    "api-key='MISSING_QUOTE\\",
+    'ghp_abc',
+    'password="BEFORE\nAFTER',
+    'sk-abc',
+    'aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT0',
+  ]
+  for (const secret of sensitive) {
+    notes.keep(key, run, '前提。 ' + secret)
+    const saved = notes.get(key, run)!
+    assert.match(saved, /前提。 .*\[已隐藏\]/)
+    assert.doesNotMatch(saved, /MISSING|BEFORE|AFTER|ghp_|sk-|aB1c/)
+  }
+  const long = '适用前提：仅限本机。' + '查🐈'.repeat(4000) + '结尾'
+  notes.keep(key, run, long)
+  const text = notes.get(key, run)!
+  assert(text.startsWith('适用前提：仅限本机。'))
+  assert(text.endsWith('（仅保留开头）'))
+  assert(!text.includes('�') && !text.includes('结尾'))
+  assert(Buffer.byteLength(text) <= 16384)
+  assert.equal(notes.get(key, { ...run, id: 'another' }), undefined)
+  assert.equal(notes.get('other', run), undefined)
+  for (let i = 0; i < 23; i++) notes.keep(String(i), run, String(i))
+  assert.equal(notes.get(key, run), text)
+  notes.keep('next', run, '新任务')
+  assert.equal(notes.get(key, run), undefined)
+  assert.equal(notes.get('next', run), '新任务')
+  notes.clear('next')
+  assert.equal(notes.get('next', run), undefined)
+})
+
+test('撤下的片段、未展示的尾帧、半截凭据不能被停止操作取回', (ctx) => {
+  const time = clock(ctx)
+  for (const kind of ['工具', '图片', '过长', '未发布', '手动']) {
+    let shown = ''
+    let kept = ''
+    const { run } = sample()
+    const live = replyPreview(run, (frame, interrupted) => {
+      if (interrupted) kept = shown
+      shown = frame
+    })
+    live.delta('已显示 token="SENSITIVE')
+    assert.equal(shown, '已显示 token="[已隐藏]"')
+    if (kind === '工具') live.withdraw()
+    if (kind === '图片') live.delta(' data:image/png;base64,XXX')
+    if (kind === '过长') live.delta('x'.repeat(48000))
+    if (kind === '未发布') live.delta('LATER')
+    live.withdraw(true)
+    live.delta('不再接收')
+    time.tick(500)
+    assert.equal(shown, '')
+    assert.equal(kept, ['未发布', '手动'].includes(kind) ? '已显示 token="[已隐藏]"' : '')
+  }
+})
+
+for (const timed of [false, true]) {
+  test(
+    (timed ? '超时' : '手动停止') + '后只在原步骤展示，切换任务可找回，重发不带片段',
+    async (ctx) => {
+      const fragment = '这句只为中断检查'
+      const marked = fragment + ' token=LOCAL_ABCD'
+      const message = '只读，帮我查看计划。'
+      const { e, t, act, calls, send, release, stdin, done } = scenario(ctx, {
+        codex: [
+          { answer: '不应采纳', partial: marked, gate: 'end' },
+          { answer: '重新检查完成', gate: 'retry' },
+        ],
+      })
+      let offset = 0
+      const now = performance.now.bind(performance)
+      if (timed) ctx.mock.method(performance, 'now', () => now() + offset)
+      send(message)
+      await until(() => !!t.runs[0]?.preview, '没有读到首帧')
+      const step = t.runs[0].id
+      assert.equal(e.inspect(step).interrupted, undefined)
+      if (timed) {
+        offset = 301000
+        release('end')
+      } else act('stop')
+      await done()
+      assert.deepEqual(calls(), ['codex-0.txt'])
+      const r = t.runs[0]
+      assert.equal(r.state, '已中断')
+      if (timed) assert.match(r.error!, /5 分钟/)
+      assert.equal(r.answer, '')
+      assert.equal(r.preview, undefined)
+      assert.equal(t.draft, message)
+      assert.equal(e.inspect(step).interrupted, fragment + ' token=[已隐藏]')
+      assert(!JSON.stringify(e.snapshot()).includes(fragment))
+      assert(!e.detail(t).context.includes(fragment))
+      e.handle({ action: 'talk' })
+      assert.equal(e.inspect(step).interrupted, fragment + ' token=[已隐藏]')
+      act('select')
+      assert.equal(e.inspect(step).interrupted, fragment + ' token=[已隐藏]')
+      if (timed) {
+        act('archive', 'yes')
+        act('archive', 'no')
+        assert.equal(e.inspect(step).interrupted, undefined)
+      }
+      send(message)
+      assert.equal(e.inspect(step).interrupted, undefined)
+      release('retry')
+      await done()
+      assert(!stdin('codex-1').includes(fragment))
+      assert.equal(t.runs.at(-1)?.answer, '重新检查完成')
+      assert.deepEqual(calls(), ['codex-0.txt', 'codex-1.txt'])
+    },
+  )
+}
+
+test('普通失败和被停止的多人分工均不保留片段，后继不启动', async (ctx) => {
+  const { e, t, act, calls, send, done } = scenario(ctx, {
+    codex: [
+      { answer: '', partial: '短暂预览', fail: true },
+      plan(step('a', 'claude'), step('b', 'google', 'a')),
+    ],
+    claude: [{ answer: '终态', partial: '不完整的调查', gate: 'wait' }],
+  })
+  send('只读，先拟一个提纲')
+  await done()
+  assert.equal(t.runs[0].state, '失败')
+  assert.equal(e.inspect(t.runs[0].id).interrupted, undefined)
+  send('只读，先拟提纲，再复核')
+  await until(() => t.runs.at(-1)?.preview === '不完整的调查', '未开始分工')
+  act('stop')
+  await done()
+  assert.equal(e.inspect(t.runs.at(-1)!.id).interrupted, undefined)
+  assert.deepEqual(calls(), ['claude-0.txt', 'codex-0.txt', 'codex-1.txt'])
 })

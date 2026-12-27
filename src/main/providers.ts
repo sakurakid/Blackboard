@@ -2,7 +2,7 @@ import { redact } from '../redact'
 import { partnerId } from '../shared'
 import { capture } from './images'
 import { cliLimit, watchCli } from './cli-timeout'
-import { replyPreview, usedTool } from './reply-preview'
+import { replyPreview, usedTool, type PreviewSink } from './reply-preview'
 import { inputPictures, googleVision, claudeInput } from './vision'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -377,7 +377,7 @@ export function run(
   r: Run,
   prompt: string,
   done: () => void,
-  preview?: (s: string) => void,
+  preview?: PreviewSink,
   workspace?: string,
   onActivity?: (action: string) => void,
 ) {
@@ -460,11 +460,11 @@ export function run(
       child.kill(force ? 'SIGKILL' : 'SIGTERM')
     }
   }
-  function stop(reason = '用户已停止') {
+  function stop(reason = '用户已停止', keepPreview = true) {
     if (stopped) return
     stopped = reason
     watch.close()
-    live.withdraw()
+    live.withdraw(keepPreview)
     terminate(false)
   }
   const watch = watchCli(r.provider, !!workspace && r.mode === '修改', stop)
@@ -515,7 +515,7 @@ export function run(
   })
   child.stdout.on('data', (chunk) => {
     count += chunk.length
-    if (count > 5_000_000) stop('输出过长，已停止')
+    if (count > 5_000_000) stop('输出过长，已停止', false)
   })
   const lines = createInterface({ input: child.stdout })
   lines.on('line', (line) => {
