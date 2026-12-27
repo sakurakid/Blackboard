@@ -137,7 +137,7 @@ console.log(JSON.stringify({type:"turn.completed"}))
       await p.locator('.test-link').click()
       await dialog.locator('.primary').click()
       await wait()
-      await p.locator('.test-link').filter({ hasText: expected }).waitFor()
+      await p.locator('.test-link, .triage-badge').filter({ hasText: expected }).waitFor()
     }
     await run('失败')
     assert.equal(await p.locator('.project-greeting').count(), 0)

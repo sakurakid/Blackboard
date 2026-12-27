@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Check,
   Layers,
+  Files,
   ExternalLink,
   X,
   CircleAlert,
@@ -265,10 +266,12 @@ function Answer({
   run,
   show,
   grouped,
+  compact,
 }: {
   run: Run
   show: (id: string) => void
   grouped?: boolean
+  compact?: boolean
 }) {
   const [expanded, expand] = useState(false)
   const answer = run.native ? run.answer : summary(run.answer)
@@ -280,7 +283,7 @@ function Answer({
       : answer)
   const complete = run.state === '已完成' && !run.preview && !run.isolated && !!text
   const quotable = complete && !!run.reviewedVersion && !!reviewRole(run)
-  const error = run.error
+  const error = !compact && run.error
   const continuation = run.dispatch?.direct?.kind === 'compare' && run.state === '已完成' && (
     <FollowAnswer run={run} />
   )
@@ -292,7 +295,7 @@ function Answer({
     (text.length > 360 || text.split('\n').length > 8)
   return (
     <section
-      className="message"
+      className={compact ? 'message compact-stop' : 'message'}
       id={'run-' + run.id}
       data-review={quotable ? run.id : undefined}
       data-discussion={complete && run.mode === '讨论' ? run.id : undefined}
@@ -346,18 +349,30 @@ function Answer({
           <small>已放弃，未写入</small>
         )}
       </div>
+      {compact && run.native && !!run.files?.length && (
+        <small title={run.files.join('、')}>本步改动了 {run.files.length} 个文件</small>
+      )}
       <div className="row msg-tools">
         {!run.dispatch && (run.state === '失败' || run.state === '已中断') && <RecallSlot />}
         {text && <CopyText title="复制回复" text={text} />}
         {quotable && <QuoteButton id={run.id} />}
         {continuation}
-        <div className="row reply-extra">
+        <div className={compact ? 'row' : 'row reply-extra'}>
           {text && !run.isolated && run.state === '已完成' && <PinAnswer id={run.id} />}
-          <button title="在子窗口查看" onClick={() => window.desk.openRun(run.id)}>
-            <ExternalLink />
-          </button>
+          {!compact && (
+            <button title="在子窗口查看" onClick={() => window.desk.openRun(run.id)}>
+              <ExternalLink />
+            </button>
+          )}
           <button title="发送时的上下文" onClick={() => show(run.id)}>
-            <Layers />
+            {compact ? (
+              <>
+                <Files />
+                提问资料
+              </>
+            ) : (
+              <Layers />
+            )}
           </button>
         </div>
       </div>
@@ -409,7 +424,15 @@ function ComparisonLinks({ finished }: { finished: Run[] }) {
   )
 }
 
-function Turn({ runs, show }: { runs: Run[]; show: (id: string) => void }) {
+function Turn({
+  runs,
+  show,
+  compact,
+}: {
+  runs: Run[]
+  show: (id: string) => void
+  compact: boolean
+}) {
   const first = runs[0]
   const dispatch = first.dispatch
   const active = runs.some((r) => r.state === '执行中')
@@ -480,7 +503,7 @@ function Turn({ runs, show }: { runs: Run[]; show: (id: string) => void }) {
         </details>
       )}
       {answers.map((r) => (
-        <Answer key={r.id} run={r} show={show} grouped={!!grouped} />
+        <Answer key={r.id} run={r} show={show} grouped={!!grouped} compact={compact} />
       ))}
       {grouped && applied && (
         <small className="applied-files">
@@ -500,7 +523,7 @@ function Turn({ runs, show }: { runs: Run[]; show: (id: string) => void }) {
           查看未合入任务分支的改动 <ExternalLink />
         </button>
       )}
-      {failure && !active && (dispatch || native) && (
+      {failure && !active && !compact && (dispatch || native) && (
         <small className="turn-note">
           {native
             ? runs.some((r) => !r.isolated && r.files?.length)
@@ -533,12 +556,14 @@ const MemoTurn = React.memo(
   Turn,
   (a, b) =>
     a.show === b.show &&
+    a.compact === b.compact &&
     a.runs.length === b.runs.length &&
     a.runs.every((r, i) => sameAnswer(r, b.runs[i])),
 )
 
 export function Turns({
   task,
+  compactRun,
   snapshot,
   show,
   receipt,
@@ -550,6 +575,7 @@ export function Turns({
   busy,
 }: {
   task: Task
+  compactRun?: string
   snapshot?: string
   show: (id: string) => void
   receipt: React.ReactNode
@@ -599,7 +625,11 @@ export function Turns({
             <React.Fragment key={g[0].dispatch?.planner?.id || g[0].dispatch?.id || g[0].id}>
               <SummaryAction.Provider value={g === groups.at(-1) ? summary : null}>
                 <RecallAction.Provider value={g === groups.at(-1) ? recall : null}>
-                  <MemoTurn runs={g} show={show} />
+                  <MemoTurn
+                    runs={g}
+                    show={show}
+                    compact={g.length === 1 && g[0].id === compactRun}
+                  />
                 </RecallAction.Provider>
               </SummaryAction.Provider>
               {task.restored && (g[0].dispatch?.id || g[0].id) === task.restored.group && (

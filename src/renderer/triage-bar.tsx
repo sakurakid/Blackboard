@@ -46,18 +46,23 @@ export function TriageBar({
       role="region"
       aria-label="当前任务卡点"
       data-tone={info.tone}
+      data-pending-files={info.pendingFiles || undefined}
     >
       <div className="triage-main">
         <span className={'triage-badge ' + info.tone}>
           <CircleAlert aria-hidden="true" />
           <span>{info.badge}</span>
         </span>
-        <span className="triage-summary" title={info.summary}>
-          {info.summary}
-        </span>
-        <span className="triage-evidence" title={info.evidence}>
-          {info.evidence}
-        </span>
+        {info.summary && (
+          <span className="triage-summary" title={info.summary}>
+            {info.summary}
+          </span>
+        )}
+        {info.evidence && (
+          <span className="triage-evidence" title={info.evidence}>
+            {info.evidence}
+          </span>
+        )}
       </div>
       {(info.actions.length > 0 || info.artifacts.length > 0) && (
         <div className="triage-actions">
@@ -66,6 +71,7 @@ export function TriageBar({
               key={action.kind + ('runId' in action ? ':' + action.runId : '')}
               type="button"
               className="triage-action"
+              data-action={action.kind}
               title={action.title || action.label}
               onClick={() => onAction(action)}
             >

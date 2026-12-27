@@ -161,6 +161,7 @@ async function checkTriageVisual(p, label) {
       }
     }
     return {
+      height: barRect.height,
       overflow: bar.scrollWidth > bar.clientWidth + 1,
       checks,
       hasTestLink: !!bar.querySelector('.test-link'),
@@ -169,11 +170,12 @@ async function checkTriageVisual(p, label) {
   assert(info, 'Missing .triage-bar for ' + label)
   assert.equal(info.hasTestLink, false, '.triage-bar must not use .test-link class')
   assert.equal(info.overflow, false, '.triage-bar overflows horizontally at ' + label)
+  assert(info.height <= 75, label + ' toolbar too tall: ' + info.height)
   for (const c of info.checks) {
     assert(c.contrast >= 4.5, `${label} low contrast ${c.contrast.toFixed(2)} on ${c.sel} (${c.text})`)
     assert(c.rightOk, `${label} clipped right edge on ${c.sel} (${c.text})`)
     if (c.sel === '.triage-action')
-      assert(c.h >= 26, `${label} button height ${c.h.toFixed(1)} < 26 on ${c.text}`)
+      assert(c.h >= 31, `${label} button height ${c.h.toFixed(1)} < 31 on ${c.text}`)
   }
 }
 
@@ -339,18 +341,31 @@ async function run() {
     })
     await p.locator('.triage-bar').waitFor()
     await checkTriageVisual(p, 'T1-1280')
-    assert(await p.locator('.triage-bar .triage-action', { hasText: '测试日志' }).isVisible())
-    assert(await p.locator('.triage-bar .triage-action', { hasText: '查看差异' }).isVisible())
+    const log = p.locator('.triage-action[data-action="test"]')
+    const changes = p.locator('.compose .change-count')
+    assert.equal(await log.innerText(), '测试日志')
+    assert.equal(await p.locator('.test-link').count(), 0)
+    assert.equal(await p.locator('.triage-action[data-action="diff"]').count(), 0)
+    assert.equal(await p.locator('.triage-summary').innerText(), '0/1')
+    assert.equal(await changes.count(), 1)
+    assert.equal(await p.locator('.compose .fix-tests').innerText(), '带日志修复')
     await shot('test')
 
-    // Verify action: 测试日志 opens test dialog
-    await p.locator('.triage-bar .triage-action', { hasText: '测试日志' }).click()
-    await p.locator('dialog[open]').waitFor()
+    // Keyboard users can reach the log and retest from the single pinned action.
+    await log.focus()
+    await p.keyboard.press('Shift+Tab')
+    await p.keyboard.press('Tab')
+    assert(await log.evaluate((el) => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'))
+    await p.keyboard.press('Enter')
+    const retest = p.locator('dialog[open]').getByRole('button', { name: '重新测试' })
+    await retest.waitFor()
     await p.keyboard.press('Escape')
     await waitFor(async () => !(await p.locator('dialog[open]').count()), 'test dialog closed')
 
-    // Verify action: 查看差异 opens right diff panel
-    await p.locator('.triage-bar .triage-action', { hasText: '查看差异' }).click()
+    // The file count near the draft opens the same diff, including after collapsing.
+    if ((await changes.getAttribute('aria-expanded')) === 'true') await changes.click()
+    assert.match(await changes.innerText(), /1 个文件/)
+    await changes.click()
     await p.locator('.change-list, .diff').first().waitFor()
 
     // Compact layout 834x503 check on T1
@@ -359,13 +374,18 @@ async function run() {
     await checkTriageVisual(p, 'T1-834x503')
     await shot('compact')
 
-    // Verify Bug Fix #1 live on T2: earlier run error + command-only test still shows both .triage-bar and bottom .actions .test-link
+    // An earlier run error cannot hide the subsequent command-only result or its retest.
     await p.locator('#task-' + t2).click()
     await p.locator('.triage-bar[data-tone="gold"]').waitFor()
-    await checkTriageVisual(p, 'T2-1280')
+    await checkTriageVisual(p, 'T2-834x503')
     assert(await p.locator('.triage-bar .triage-badge', { hasText: '待核对' }).isVisible())
     assert(await p.locator('.triage-bar .triage-action', { hasText: '测试日志' }).isVisible())
-    assert(await p.locator('.actions .test-link').isVisible(), 'Bug Fix #1: bottom .actions .test-link must stay visible when t.test exists after earlier run error')
+    assert.equal(await p.locator('.actions .test-link').count(), 0)
+    assert.match(await p.locator('.triage-summary').innerText(), /退出码 0.*未证实/)
+    await log.click()
+    await retest.waitFor()
+    await p.keyboard.press('Escape')
+    await p.locator('dialog[open]').waitFor({ state: 'hidden' })
 
     // Inspect T3: interrupted packaging task with real zip + 升级说明.md
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 860))
@@ -385,6 +405,22 @@ async function run() {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(834, 503))
     await checkTriageVisual(p, 'T3-834x503')
     await shot('interrupted-compact')
+    assert.equal(await p.locator('.stream .issue, .stream .turn-note').count(), 0)
+    assert.equal(await p.locator('.triage-action[data-action="step"]').innerText(), '步骤详情')
+    const meta = p.locator('.compact-stop')
+    assert.match(await meta.innerText(), /Codex/)
+    assert((await meta.boundingBox()).height < 40)
+    assert.match(await meta.innerText(), /本步改动了 3 个文件/)
+    assert.match(await changes.innerText(), /5 个文件/)
+    assert.equal(await p.locator('.triage-bar').getAttribute('data-pending-files'), 'true')
+    await meta.getByRole('button', { name: '提问资料' }).click()
+    await p.locator('dialog[open]').waitFor()
+    await p.keyboard.press('Escape')
+    const box = p.locator('.compose textarea')
+    assert.match(await box.inputValue(), /T3_PACK/)
+    await box.fill('保留新想法')
+    await meta.getByRole('button', { name: '取回提问' }).waitFor()
+    assert.equal(callCount(), callsBeforeF8)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 860))
     await zipBtn.click()
     const dlg = p.locator('dialog[open]')

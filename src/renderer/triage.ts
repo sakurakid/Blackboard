@@ -31,6 +31,8 @@ export type TriageInfo = {
   evidence: string
   actions: TriageAction[]
   artifacts: ArtifactLink[]
+  pendingFiles: boolean
+  compactRun?: string
 }
 
 function baseName(target: string) {
@@ -104,7 +106,13 @@ export function latestPackage(
 export function triageState(
   task: Task,
   detail: Detail | undefined,
-  opts: { discussing: boolean; running: boolean; paused: boolean; statusText: string },
+  opts: {
+    discussing: boolean
+    running: boolean
+    paused: boolean
+    statusText: string
+    changesBelow?: boolean
+  },
 ): TriageInfo | undefined {
   if (opts.running || !taskFlags(opts.statusText).blocked) return undefined
   const latest = latestTurnRuns(task)
@@ -117,6 +125,7 @@ export function triageState(
   let tone: 'red' | 'gold' = 'gold'
   let badge = opts.statusText
   let summary = ''
+  let compactRun: string | undefined
 
   if (detail?.warning) {
     tone = 'gold'
@@ -126,7 +135,7 @@ export function triageState(
   } else if (task.proposal) {
     tone = 'gold'
     badge = '待写入'
-    summary = edits(task.proposal).length + ' 个文件建议待写入工作区'
+    summary = edits(task.proposal).length + ' 个文件'
     actions.push({ kind: 'apply', label: '查看差异', title: '查看待写入的文件差异' })
   } else if (
     task.commit &&
@@ -152,24 +161,15 @@ export function triageState(
     if (task.test.state === '仅命令成功') {
       tone = 'gold'
       badge = '待核对'
-      summary = '命令退出码为 0，未证实测试通过'
+      summary = '退出码 0 · 未证实测试通过'
     } else if (task.test.state === '已中断') {
       tone = 'gold'
-      badge = '已中断'
-      summary = '测试已中断，结果未完成'
+      badge = '测试已中断'
     } else {
-      const empty = emptyTestLabel(task.test)
+      const { missingDependency, evidence } = task.test
       tone = 'red'
-      badge = empty || '测试失败'
-      summary = empty
-        ? empty === '部分未实测'
-          ? '存在未实测的测试用例'
-          : '未运行到有效测试用例'
-        : task.test.missingDependency
-          ? '缺少测试依赖：' + oneLine(task.test.missingDependency, 32)
-          : task.test.evidence?.counts
-            ? oneLine('测试未通过 · ' + task.test.evidence.counts)
-            : '测试未通过，请查看日志'
+      badge = missingDependency ? '未运行 · 缺少依赖' : emptyTestLabel(task.test) || '测试失败'
+      summary = oneLine(missingDependency || evidence?.counts || '')
     }
     actions.push({ kind: 'test', label: '测试日志', title: '打开测试结果与日志' })
   } else if (
@@ -191,17 +191,25 @@ export function triageState(
   } else if (r && r.state !== '已完成') {
     tone = r.state === '失败' ? 'red' : 'gold'
     badge = r.state
-    summary =
-      r.state === '已中断'
-        ? r.error
-          ? oneLine(r.error)
-          : '执行已中断，可核对已有产物或重试'
-        : r.error
-          ? oneLine(r.error)
-          : '执行失败，请查看步骤详情'
+    const stopped =
+      r.state === '已中断' && (r.error === '本轮已停止' || r.error === '用户已停止')
+    summary = stopped ? '' : oneLine(r.error || '')
+    // Only collapse an empty latest reply if the pinned row fully covers it.
+    if (
+      r.state === '已中断' &&
+      r === task.runs.at(-1) &&
+      !r.dispatch &&
+      !r.isolated &&
+      !r.reviewGap &&
+      !r.answer &&
+      !r.preview &&
+      !r.images?.length &&
+      (stopped ||
+        (summary === r.error &&
+          /^(本步骤已达 |连续 [0-9]+ 分钟没有|工具运行超过 )/.test(summary)))
+    )
+      compactRun = r.id
     actions.push({ kind: 'step', label: '步骤详情', runId: r.id, title: '查看本步骤详情' })
-  } else {
-    summary = badge
   }
 
   if (unmergedIso) {
@@ -213,6 +221,7 @@ export function triageState(
     })
   }
   if (
+    !opts.changesBelow &&
     detail?.changes.length &&
     !actions.some((a) => a.kind === 'apply' || a.kind === 'diff' || a.kind === 'committedDiff')
   ) {
@@ -222,28 +231,23 @@ export function triageState(
     actions.push({ kind: 'jump', label: '跳到底部', title: '滚到最新消息' })
   }
 
-  const evidence = opts.discussing
-    ? '仅讨论 · 无本地改动'
-    : detail?.warning
-      ? '工作区待核对'
-      : unmergedIso
-        ? '含未合入改动'
-        : detail?.changes.length
-          ? detail.changes.length + ' 个本地改动'
-          : task.commit
-            ? '本地提交 ' + task.commit.slice(0, 8)
-            : task.proposal
-              ? '尚未写入工作区'
-              : !detail
-                ? '未核对改动'
-                : '无本地改动'
+  let evidence = ''
+  if (!opts.discussing && !detail?.warning && !task.proposal) {
+    if (unmergedIso) evidence = '含未合入改动'
+    else if (detail?.changes.length) {
+      if (!opts.changesBelow) evidence = detail.changes.length + ' 个本地改动'
+    } else if (task.commit) evidence = '本地提交 ' + task.commit.slice(0, 8)
+    else evidence = detail ? '无本地改动' : '未核对改动'
+  }
 
-  const pending = artifacts.length && latest.some((r) => r.state !== '已完成')
+  const pending = artifacts.length > 0 && latest.some((r) => r.state !== '已完成')
   return {
     tone,
     badge,
     summary,
-    evidence: pending ? evidence + ' · 文件待核对' : evidence,
+    evidence: pending ? [evidence, '文件待核对'].filter(Boolean).join(' · ') : evidence,
+    pendingFiles: pending,
+    compactRun,
     actions,
     artifacts,
   }

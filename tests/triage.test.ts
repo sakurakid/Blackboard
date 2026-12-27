@@ -459,7 +459,8 @@ test('triageState covers all 6 blocker classes and returns undefined for running
   })!
   assert.equal(warn.badge, '待核对')
   assert.equal(warn.tone, 'gold')
-  assert.equal(warn.evidence, '工作区待核对')
+  assert.equal(warn.evidence, '')
+  assert.equal(warn.summary, '检测到外部改动')
   assert.deepEqual(
     warn.actions.map((a) => a.kind),
     ['refresh', 'jump'],
@@ -471,7 +472,8 @@ test('triageState covers all 6 blocker classes and returns undefined for running
     { discussing: false, running: false, paused: false, statusText: '待写入' },
   )!
   assert.equal(prop.badge, '待写入')
-  assert.equal(prop.evidence, '尚未写入工作区')
+  assert.equal(prop.evidence, '')
+  assert.equal(prop.summary, '1 个文件')
   assert.deepEqual(
     prop.actions.map((a) => a.kind),
     ['apply'],
@@ -570,6 +572,87 @@ test('triageState covers all 6 blocker classes and returns undefined for running
     ['step', 'unmerged', 'diff'],
   )
   assert.equal(interrupted.artifacts[0].target, 'dist/out.zip')
+})
+
+test('顶栏和文件计数共用一个差异入口，测试失败保留实测证据', () => {
+  const opts = {
+    discussing: false,
+    running: false,
+    paused: false,
+    changesBelow: true,
+    statusText: '测试失败',
+  }
+  const detail = makeDetail({ changes: [changedFile('src/app.ts')] })
+  const task = makeTask({
+    test: {
+      command: 'npm test',
+      version: 'v1',
+      state: '失败',
+      output: '',
+      evidence: { version: 1, counts: '0/4' },
+    },
+  })
+  const failed = triageState(task, detail, opts)!
+  assert.deepEqual([failed.badge, failed.summary, failed.evidence], ['测试失败', '0/4', ''])
+  assert.deepEqual(
+    failed.actions.map((a) => a.kind),
+    ['test'],
+  )
+  task.test!.missingDependency = 'diff'
+  const missing = triageState(task, detail, opts)!
+  assert.deepEqual([missing.badge, missing.summary], ['未运行 · 缺少依赖', 'diff'])
+  task.test = { command: 'npm test', version: 'v1', state: '已中断', output: '' }
+  const stopped = triageState(task, detail, { ...opts, statusText: '已中断' })!
+  assert.equal(stopped.badge, '测试已中断')
+  assert.equal(stopped.summary, '')
+  assert.deepEqual(
+    stopped.actions.map((a) => a.kind),
+    ['test'],
+  )
+  const unmerged = makeRun({ id: 'iso', state: '已中断', isolated: true, files: ['x'] })
+  const held = triageState(makeTask({ runs: [unmerged] }), detail, {
+    ...opts,
+    statusText: '已中断',
+  })!
+  assert.equal(held.evidence, '含未合入改动')
+  assert.deepEqual(
+    held.actions.map((a) => a.kind),
+    ['step', 'unmerged'],
+  )
+})
+
+test('只压缩顶栏已经说明的最近单次空回复，历史和实质错误仍显示在对话中', () => {
+  const opts = { discussing: true, running: false, paused: false, statusText: '已中断' }
+  const stop = makeRun({ mode: '讨论', state: '已中断', error: '本轮已停止' })
+  const show = (run: Partial<Run>) =>
+    triageState(makeTask({ runs: [{ ...stop, ...run }] }), makeDetail(), opts)!
+  const manual = show({})
+  assert.equal(manual.compactRun, stop.id)
+  assert.equal(manual.evidence, '')
+  assert.equal(manual.summary, '')
+  assert.deepEqual(
+    manual.actions.map((a) => a.kind),
+    ['step'],
+  )
+  for (const error of [
+    '连续 8 分钟没有收到有效进展，已停止',
+    '工具运行超过 10 分钟，已停止',
+    '本步骤已达 15 分钟上限',
+  ]) {
+    const info = show({ error })
+    assert.equal(info.compactRun, stop.id)
+    assert.equal(info.summary, error)
+  }
+  assert.equal(show({ error: '中断前保存失败，请检查目录' }).compactRun, undefined)
+  assert.equal(show({ answer: '部分结果' }).compactRun, undefined)
+  assert.equal(show({ preview: '仍在写' }).compactRun, undefined)
+  assert.equal(
+    show({ dispatch: { id: 'team', index: 0, steps: [], message: 'discuss' } }).compactRun,
+    undefined,
+  )
+  assert.equal(show({ isolated: true }).compactRun, undefined)
+  const task = makeTask({ runs: [stop, makeRun({ id: 'new' })] })
+  assert.equal(triageState(task, makeDetail(), { ...opts, statusText: '已回复' }), undefined)
 })
 
 test('History persists blocker detail lazily, expires stale detail, validates, and flags unreadable runs', (ctx) => {

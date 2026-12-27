@@ -35,33 +35,39 @@ module.exports = async function checkDelivery({ app, p, dir, box, shot, draft, r
     await row.locator(failed ? '.fix-tests' : '.commit-work').waitFor()
     assert.equal(await row.locator(failed ? '.commit-work' : '.fix-tests').count(), 0)
     const value = failed ? '2303/2304' : '2304/2304'
-    assert.equal(await row.locator('.test-total').getAttribute('title'), value)
-    const layout = await row.evaluate((el) => {
-      const label = el.querySelector('.test-total')
-      const good =
-        el.clientHeight <= 32 &&
-        el.scrollWidth <= el.clientWidth + 1 &&
-        Array.from(el.querySelectorAll('button')).every(
-          (b) =>
-            b.offsetWidth >= 24 && b.offsetHeight >= 24 && b.scrollWidth <= b.clientWidth + 1,
-        )
-      const visible = label.scrollWidth <= label.clientWidth + 1
-      const cells = label.lastChild.nodeValue
-      try {
-        label.lastChild.nodeValue = '9'.repeat(40) + '/' + '9'.repeat(40)
-        return {
-          name: el.innerText.split('\n')[0],
-          width: el.clientWidth,
-          scale: devicePixelRatio,
-          good,
-          visible,
-          shortened:
-            label.scrollWidth > label.clientWidth && el.scrollWidth <= el.clientWidth + 1,
+    const total = failed ? p.locator('.triage-summary') : row.locator('.test-total')
+    assert.equal(await total.getAttribute('title'), value)
+    const layout = await row.evaluate(
+      (el, label) => {
+        const region = label.closest('.triage-bar, .delivery')
+        const good =
+          el.clientHeight <= 32 &&
+          el.scrollWidth <= el.clientWidth + 1 &&
+          Array.from(el.querySelectorAll('button')).every(
+            (b) =>
+              b.offsetWidth >= 24 && b.offsetHeight >= 24 && b.scrollWidth <= b.clientWidth + 1,
+          )
+        const visible = label.scrollWidth <= label.clientWidth + 1
+        const cells = label.lastChild.nodeValue
+        try {
+          label.lastChild.nodeValue = '9'.repeat(40) + '/' + '9'.repeat(40)
+          return {
+            name: el.innerText.split('\n')[0],
+            width: el.clientWidth,
+            scale: devicePixelRatio,
+            good,
+            visible,
+            shortened:
+              label.scrollWidth > label.clientWidth &&
+              region.scrollWidth <= region.clientWidth + 1 &&
+              el.scrollWidth <= el.clientWidth + 1,
+          }
+        } finally {
+          label.lastChild.nodeValue = cells
         }
-      } finally {
-        label.lastChild.nodeValue = cells
-      }
-    })
+      },
+      await total.elementHandle(),
+    )
     assert(layout.good && layout.visible && layout.shortened, JSON.stringify(layout))
     const model = p.locator('.tools .model > span')
     assert.match(await model.innerText(), /Codex 默认/)
@@ -110,9 +116,10 @@ module.exports = async function checkDelivery({ app, p, dir, box, shot, draft, r
   await run('无有效用例')
   assert.match(await row.locator('.fix-tests').innerText(), /排查/)
   assert.equal(await row.locator('.commit-work').count(), 0)
-  assert.equal(await row.locator('.test-total').getAttribute('title'), '0/2')
+  assert.equal(await p.locator('.triage-summary').innerText(), '0/2')
+  assert.equal(await row.locator('.test-link').count(), 0)
   assert.equal(await box.inputValue(), draft)
-  await row.locator('.test-link').click()
+  await p.locator('.triage-action[data-action="test"]').click()
   const detail = p.locator('dialog[open] .test-detail')
   await detail.getByText(/未执行有效用例/).waitFor()
   assert.match(await detail.innerText(), /退出码 0/)

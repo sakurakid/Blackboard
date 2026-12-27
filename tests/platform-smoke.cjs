@@ -84,13 +84,13 @@ const cases = [
       const t = (await state()).tasks[0]
       const run = async (expected) => {
         assert.equal((await state()).detail.testPlan?.command, command)
-        await p.locator('.test-link').click()
+        await p.locator('.test-link, .triage-action[data-action="test"]').click()
         await dialog.locator('.primary').click()
         await dialog.waitFor({ state: 'detached' })
         // Test status remains visible while a command runs. Wait for its terminal state.
         await p
-          .locator('.test-link')
-          .filter({ hasText: /失败|通过|需重测|已停止/ })
+          .locator('.test-link, .triage-badge')
+          .filter({ hasText: /失败|通过|需重测|已停止|已中断/ })
           .waitFor({ timeout: 95000 })
         const { tasks, detail } = await state(),
           r = tasks[0].test

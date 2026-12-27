@@ -57,6 +57,19 @@ article.turn:first-of-type {
   margin: 0 0 7px;
   min-height: 24px;
 }
+.compact-stop {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.compact-stop .answer:empty {
+  display: none;
+}
+.compact-stop .by,
+.compact-stop .msg-tools {
+  margin: 0;
+}
 .message .by img {
   width: 18px;
   height: 18px;

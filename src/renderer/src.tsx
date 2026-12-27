@@ -916,6 +916,9 @@ function App() {
       </OutputLink>
     ) : null
   const label = (item: Task) => (item === t && d?.warning ? '待核对' : status(item))
+  const changesBelow = !!(
+    t && d && !t.closed && !t.commit && !executing && !t.proposal && files.length
+  )
   const triage = React.useMemo(
     () =>
       t && d
@@ -924,10 +927,12 @@ function App() {
             running,
             paused,
             statusText: label(t),
+            changesBelow,
           })
         : undefined,
-    [t, d, discussing, running, paused],
+    [t, d, discussing, running, paused, changesBelow],
   )
+  const bottomTest = !triage?.actions.some((a) => a.kind === 'test') && testButton
   const pack = React.useMemo(
     () => (t && d && !triage && !running ? latestPackage(t, d, discussing) : undefined),
     [t, d, triage, running, discussing],
@@ -1697,8 +1702,7 @@ function App() {
     </span>
   )
   function controls() {
-    if (!t || !d || t.closed || t.commit || executing || t.proposal || !files.length)
-      return null
+    if (!t || !d || !changesBelow) return null
     const expanded = sideOpen && activeTab === '改动'
     return (
       <div className="result work-summary">
@@ -1723,7 +1727,7 @@ function App() {
           </button>
           {openPage}
           {!triage && openPackage}
-          {testButton}
+          {bottomTest}
           {fixTests}
           {t.branch && !testButton && (
             <small title="未找到支持的测试命令，提交前只做 Git 空白检查">未识别项目测试</small>
@@ -2490,6 +2494,7 @@ function App() {
                 >
                   <Turns
                     task={t}
+                    compactRun={triage?.compactRun}
                     summary={d.comparison && followUp}
                     snapshot={snapshot}
                     show={show}
@@ -2604,9 +2609,9 @@ function App() {
                   (!lastError(t) || !!t.test) &&
                   !t.commit &&
                   !files.length &&
-                  testButton && (
+                  (bottomTest || fixTests) && (
                     <div className="row actions">
-                      {testButton}
+                      {bottomTest}
                       {fixTests}
                     </div>
                   )}
@@ -2615,11 +2620,11 @@ function App() {
             <div className="compose">
               {controls()}
               {((pageInFooter && (openPage || (!triage && openPackage))) ||
-                (projectStart && testButton)) && (
+                (projectStart && bottomTest)) && (
                 <div className="row project-links">
                   {pageInFooter && openPage}
                   {pageInFooter && !triage && openPackage}
-                  {projectStart && testButton}
+                  {projectStart && bottomTest}
                 </div>
               )}
               {toolMissing ? (

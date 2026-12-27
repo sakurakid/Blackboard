@@ -110,8 +110,7 @@ async function whileLocked(file, check) {
     await dialog.waitFor({ state: 'detached' })
     const task = (await state()).tasks[0]
     stateFile = path.resolve(task.dir, '../../../state.json')
-    const run = page.locator('.test-link').first()
-    await run.click()
+    await page.locator('.test-link').click()
     await dialog.locator('.primary').click()
     await dialog.waitFor({ state: 'detached' })
     await page
@@ -120,7 +119,7 @@ async function whileLocked(file, check) {
       .waitFor()
     const failed = (await state()).tasks[0].test
     assert.match(failed.output, /缺少 diff|Cannot find module/)
-    await run.click()
+    await page.locator('.triage-action[data-action="test"]').click()
     await dialog.getByText('用本地依赖测试').waitFor()
     await page.screenshot({ path: path.join(evidence, 'dependency.png'), scale: 'css' })
     if (process.platform === 'win32' && process.env.DESK_APP && process.env.DESK_TEST === '1') {
