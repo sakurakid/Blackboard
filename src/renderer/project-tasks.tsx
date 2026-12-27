@@ -197,12 +197,14 @@ export function useTaskList(
 
 export const ProjectTasks = memo(function ProjectTasks({
   list,
+  opening,
   expanded,
   highlighted,
   commands,
 }: {
   list: ReturnType<typeof useTaskList>
   expanded?: string
+  opening?: string
   highlighted?: string
   commands: React.RefObject<Commands>
 }) {
@@ -323,6 +325,7 @@ export const ProjectTasks = memo(function ProjectTasks({
                     unread={!!item.unread}
                     offset={offsets.get(item.id)}
                     active={item === t}
+                    opening={opening === item.id}
                     highlighted={highlighted === item.id}
                     expanded={expanded === item.id}
                     searching={searching}
@@ -350,6 +353,7 @@ type RowProps = ReturnType<typeof taskIndicator> &
     unread: boolean
     offset?: number
     active: boolean
+    opening: boolean
     highlighted: boolean
     expanded: boolean
     searching: boolean
@@ -382,6 +386,7 @@ const TaskRow = memo(function TaskRow(props: RowProps) {
         id={'task-' + id}
         aria-keyshortcuts="Shift+F10"
         aria-current={active ? 'true' : undefined}
+        aria-busy={props.opening || undefined}
         title={detail}
         aria-label={detail}
         className={'task ' + (active ? 'active' : '') + (highlighted ? ' highlight' : '')}

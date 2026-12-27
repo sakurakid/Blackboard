@@ -12,6 +12,7 @@ import { rememberTask, recentTasks } from './recent'
 import { TaskActions, type RowTarget } from './task-actions'
 import { TaskSwitcher, hasPendingNote } from './task-switcher'
 import { useTaskList, useTaskCommands, ProjectTasks } from './project-tasks'
+import { selectRows, type RowSelection } from './task-selection'
 import { tabs, usePanels } from './panels'
 import { useReadingPosition } from './reading-position'
 import {
@@ -319,6 +320,8 @@ function App() {
     stream = useRef<HTMLDivElement>(null)
   const currentId = useRef(''),
     pending = useRef<Command | null>(null)
+  const selection = useRef<RowSelection | null>(null)
+  const [opening, setOpening] = useState('')
   const acceptedRuns = useRef<SavedRuns | undefined>(undefined)
   const [updates] = useState(() => new RefreshQueue(() => act({ action: 'get' })))
   const [offline, setOffline] = useState(false)
@@ -367,7 +370,12 @@ function App() {
     }
     try {
       const prior = acceptedRuns.current
-      const received = await window.desk.invoke(prior ? { ...c, knownRuns: prior.revision } : c)
+      const invoke = (command: Command) =>
+        window.desk.invoke(prior ? { ...command, knownRuns: prior.revision } : command)
+      const row = c.action === 'select' && selection.current
+      const { received, issue } = row
+        ? await selectRows(c, row, () => selection.current === row, invoke)
+        : { received: await invoke(c), issue: undefined }
       if (!received || issued !== session.current.generation) return
       if (!lock && !current(currentId.current)) {
         updates.request()
@@ -417,7 +425,7 @@ function App() {
       }
       // Keep the reason an attempted send was rejected while its paste finishes.
       if (lock && !(c.action === 'attach' && incomingPaste.current && !c.inputTurn))
-        setError('')
+        setError(issue || '')
       acceptedRuns.current = savedRuns(snapshot)
       setView(workspaceView(snapshot))
       if (currentId.current !== snapshot.current) {
@@ -481,6 +489,10 @@ function App() {
         // unlock this one on failure or when reusing the same empty task.
         if (outgoing && currentId.current === from) outgoing.readOnly = false
         pending.current = null
+        if (selection.current) {
+          selection.current = null
+          setOpening('')
+        }
         setBusyAction('')
         updates.end()
       }
@@ -502,6 +514,8 @@ function App() {
         session.current.offline = true
         updates.begin()
         pending.current = null
+        selection.current = null
+        setOpening('')
         setBusyAction('')
         setOffline(true)
         setPop(undefined)
@@ -1008,9 +1022,26 @@ function App() {
   }
   const action = (a: string, value?: string, version?: string) =>
     act({ action: a, id: t?.id, value, version })
-  const choose = async (id: string, next = false) => {
+  const chooseRow = (id: string) => {
+    if (session.current.offline || (pending.current && !selection.current)) return
+    const task = db?.tasks.find((item) => item.id === id)
+    if (!task) return
+    setOpening(id)
+    const target = { id, archived: !!task.archived }
+    if (selection.current) Object.assign(selection.current, target)
+    else {
+      selection.current = target
+      void choose(id, false, target)
+    }
+  }
+  const choose = async (requested: string, next = false, row?: RowSelection) => {
     hide()
-    const selected = await act({ action: 'select', id, value: next ? 'attention' : undefined })
+    const selected = await act({
+      action: 'select',
+      id: requested,
+      value: next ? 'attention' : undefined,
+    })
+    const id = row?.id ?? requested
     if (selected?.current !== id) return
     if (next || filter === '待查看') {
       const round =
@@ -1360,7 +1391,7 @@ function App() {
     pass?.selected,
   )
   const commands = useTaskCommands({
-    choose,
+    choose: chooseRow,
     openRow,
     collapse,
     add: (project) => create(project.id),
@@ -2221,6 +2252,7 @@ function App() {
                     id={'task-' + item.id}
                     key={item.id}
                     aria-current={item.id === t?.id ? 'true' : undefined}
+                    aria-busy={opening === item.id || undefined}
                     title={item.title + ' · ' + item.project}
                     className={
                       'task' +
@@ -2228,7 +2260,7 @@ function App() {
                       (item.id === highlighted ? ' highlight' : '')
                     }
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => choose(item.id)}
+                    onClick={() => chooseRow(item.id)}
                   >
                     <span className="row">
                       <span className="grow ellipsis">{item.title}</span>
@@ -2245,6 +2277,7 @@ function App() {
             {!lastTasks && (
               <ProjectTasks
                 list={list}
+                opening={opening}
                 highlighted={highlighted}
                 expanded={pop?.row?.id}
                 commands={commands}

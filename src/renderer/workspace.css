@@ -418,6 +418,27 @@ aside header .open-project {
   color: #ebe8ff;
   background: #272633;
 }
+/* Keep the active background with the visible editor until IPC confirms. */
+.task[aria-busy='true'] {
+  box-shadow: inset 0 0 0 1px #b6a2ff42;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task[aria-busy='true']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--accent);
+    pointer-events: none;
+    opacity: 0;
+    animation: opening-task 700ms ease-in-out 150ms infinite alternate;
+  }
+  @keyframes opening-task {
+    to {
+      opacity: 0.64;
+    }
+  }
+}
 /* A search can have a separate Enter target. Keep the current row distinct
    in that state, including when both refer to the same task. */
 .find:focus-within ~ .tree .task.active::before,
