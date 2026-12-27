@@ -53,6 +53,7 @@ import {
   needsAttention,
   merging,
   lastError,
+  packageFile,
   edits,
   tuning,
   references,
@@ -538,6 +539,21 @@ export class Engine {
         )
       if (p.git && (p.base || t.branch) && !t.closed) {
         d.changes = checkedChanges(t, selecting)
+        // A clean directory can be on a different branch or commit. Reuse the
+        // branch guard only for a candidate package in the latest receipt.
+        if (
+          t.commit &&
+          t.commitRunId === t.runs.at(-1)?.id &&
+          !d.changes.length &&
+          d.committed?.some((c) => c.kind !== 'D' && packageFile.test(c.path))
+        ) {
+          try {
+            guard({ ...t, commit: undefined, head: t.commit })
+            d.localCommit = t.commit
+          } catch {
+            // The immutable receipt is still useful. Do not link the checkout.
+          }
+        }
       }
       if (!p.discussion && !t.closed) d.rules = ruleFiles(t.dir)
       const notes = fs.readFileSync(path.join(this.board(t), 'issue.md'), 'utf8')

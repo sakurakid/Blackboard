@@ -266,6 +266,9 @@ async function run() {
     // T3: interrupted packaging task with 升级说明.md + real zip + matching sha256
     const t3 = (await invoke('new', { id: p2.id, value: '打包发布', base: p2.base, branch: 'release/pack' })).current
     await invoke('single', { id: t3, value: 'yes' })
+    const checkout = (await state()).tasks.find((x) => x.id === t3).dir
+    fs.writeFileSync(path.join(checkout, '000-old.zip'), 'older file')
+    fs.writeFileSync(path.join(checkout, '000-old.md'), 'older note')
     await invoke('draft', { id: t3, value: '打包发布并更新升级说明，标识 T3_PACK' })
     await invoke('send', { id: t3, value: '打包发布并更新升级说明，标识 T3_PACK', version: (await state()).detail.contextKey })
     await waitFor(() => fs.existsSync(path.join(dir, 'T3.ready')), 'T3 ready')
@@ -376,6 +379,13 @@ async function run() {
     const mdBtn = p.locator('.triage-bar .triage-artifact', { hasText: '升级说明.md' })
     await zipBtn.waitFor()
     await mdBtn.waitFor()
+    assert.match(await p.locator('.triage-evidence').innerText(), /文件待核对/)
+    assert.equal(await p.locator('.triage-artifact').count(), 2)
+    assert.doesNotMatch(await p.locator('.triage-bar').innerText(), /000-old/)
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(834, 503))
+    await checkTriageVisual(p, 'T3-834x503')
+    await shot('interrupted-compact')
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 860))
     await zipBtn.click()
     const dlg = p.locator('dialog[open]')
     await dlg.waitFor()

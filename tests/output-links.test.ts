@@ -33,6 +33,25 @@ const render = (text: string) =>
   )
 const targets = (text: string) => [...render(text).matchAll(/href="([^"]+)"/g)].map((m) => m[1])
 
+test('回答里仍可核对未跟踪的包、校验文件和说明，代码块不会生成入口', () => {
+  const text = [
+    '已生成到 dist/app-0.11.3.zip 和 \x60dist/app-0.11.3.zip.sha256\x60。',
+    '更新了 [升级说明](docs/upgrade.md#L12) 以及 docs/upgrade.md:20。',
+    '参考 src/main/engine.ts:45 和 https://example.com/guide.md。',
+    '~~~',
+    'dist/ignored-in-fence.zip',
+    '~~~',
+  ].join('\n')
+  assert.deepEqual(targets(text), [
+    'dist/app-0.11.3.zip',
+    'dist/app-0.11.3.zip.sha256',
+    'docs/upgrade.md#L12',
+    'docs/upgrade.md:20',
+    'src/main/engine.ts:45',
+    'https://example.com/guide.md',
+  ])
+})
+
 test('文档内相对链接基于文档目录，层级不能超出任务目录', () => {
   const doc = 'docs/part A/start.md'
   assert.equal(relativeOutput('./sub/f.ts#L9', doc), 'docs/part%20A/sub/f.ts#L9')

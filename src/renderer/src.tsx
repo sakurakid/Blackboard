@@ -39,7 +39,7 @@ import { ReviewNotes, groupNotes, matchesNote } from './review-notes'
 import { editPermission } from '../intent'
 import { OutputLink } from './outputs'
 import { TriageBar } from './triage-bar'
-import { latestPackage, triageState, type TriageAction } from './triage'
+import { artifactValue, latestPackage, triageState, type TriageAction } from './triage'
 import { partnerProblem } from '../partner'
 import { reselectModel, turnScope } from '../turn-options'
 import { needsReselection } from './provider-settings'
@@ -936,7 +936,8 @@ function App() {
   const openPackage = pack ? (
     <OutputLink
       id={pack.runId}
-      value={pack.target}
+      value={artifactValue(pack.target)}
+      intent="info"
       title={'核对包 · ' + pack.target}
       className="page-link"
     >

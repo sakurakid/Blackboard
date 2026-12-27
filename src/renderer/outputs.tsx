@@ -141,7 +141,7 @@ export const Rich = React.memo(function Rich({
 type Props = {
   id: string
   value: string
-  intent?: 'open' | 'reveal'
+  intent?: 'open' | 'reveal' | 'preview' | 'info'
   children: React.ReactNode
   title?: string
   className?: string

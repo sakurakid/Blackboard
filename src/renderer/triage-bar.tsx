@@ -11,7 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { OutputLink } from './outputs'
-import type { TriageAction, TriageInfo } from './triage'
+import { artifactValue, type TriageAction, type TriageInfo } from './triage'
 import './triage.css'
 
 function ActionIcon({ kind }: { kind: TriageAction['kind'] }) {
@@ -77,8 +77,17 @@ export function TriageBar({
             <OutputLink
               key={artifact.kind + ':' + artifact.runId + ':' + artifact.target}
               id={artifact.runId}
-              value={artifact.target}
-              title={(artifact.kind === 'package' ? '核对包 · ' : '打开文件 · ') + artifact.target}
+              value={artifactValue(artifact.target)}
+              intent={
+                artifact.kind === 'package'
+                  ? 'info'
+                  : /\.(?:html?|pdf)$/i.test(artifact.target)
+                    ? 'open'
+                    : 'preview'
+              }
+              title={
+                (artifact.kind === 'package' ? '核对包 · ' : '打开文件 · ') + artifact.target
+              }
               className="triage-action triage-artifact"
             >
               {artifact.kind === 'package' ? (

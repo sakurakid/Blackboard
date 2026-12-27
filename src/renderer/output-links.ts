@@ -102,26 +102,6 @@ function prose(value: string) {
   return result
 }
 
-// Extract unique local task output paths from reply markdown without invoking
-// the full AST parser. Remote URLs and fenced code blocks are ignored.
-export function extractLocalOutputs(text: string): string[] {
-  const cleaned = text.replace(/```[\s\S]*?```/g, '\n').replace(/`([^`\r\n]+)`/g, '$1')
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const match of cleaned.matchAll(proseTokens)) {
-    const [, , destination] = match
-    const token = match[0].replace(/[.!?:]+$/, '')
-    const prefix = destination ? '' : token.match(prosePrefix)?.[0] || ''
-    const raw = destination ?? token.slice(prefix.length)
-    const href = candidate(raw)
-    if (!href || /^(?:https?|file):\/\//i.test(href)) continue
-    const target = href.replace(suffix, '').replace(/[?#].*$/, '')
-    if (!target || seen.has(target)) continue
-    seen.add(target)
-    out.push(target)
-  }
-  return out
-}
 function decorate(node: ElementContent): ElementContent[] {
   if (node.type === 'text') return prose(node.value)
   if (node.type !== 'element' || ['pre', 'math', 'svg'].includes(node.tagName)) return [node]

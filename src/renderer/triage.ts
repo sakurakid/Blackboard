@@ -2,13 +2,12 @@ import {
   edits,
   emptyTestLabel,
   lastError,
+  latestTurnRuns,
   packageFile,
   taskFlags,
   type Detail,
-  type Run,
   type Task,
 } from '../shared'
-import { extractLocalOutputs } from './output-links'
 
 export type ArtifactLink = {
   kind: 'package' | 'file'
@@ -34,12 +33,6 @@ export type TriageInfo = {
   artifacts: ArtifactLink[]
 }
 
-function latestTurnRuns(task: Task): Run[] {
-  const last = task.runs.at(-1)
-  if (!last) return []
-  return last.dispatch ? task.runs.filter((r) => r.dispatch?.id === last.dispatch!.id) : [last]
-}
-
 function baseName(target: string) {
   return target.split(/[\\/]/).filter(Boolean).at(-1) || target
 }
@@ -49,40 +42,38 @@ function oneLine(text: string, limit = 72) {
   return clean.length > limit ? clean.slice(0, limit - 1) + '…' : clean
 }
 
-// Surface at most one package (.zip/.exe/...) and one companion file from the
-// latest turn's non-isolated runs, newest first. Companion .sha256 files are
-// verified inside PackagePreview, so skip them when picking the file shortcut.
+// A model can mention an old build, an example or a file it never wrote.
+// Shortcuts need both a real writer and a path still present in this checkout.
 export function extractArtifacts(
   task: Task,
   detail: Detail | undefined,
   discussing: boolean,
+  latest = latestTurnRuns(task),
 ): ArtifactLink[] {
-  if (discussing || task.closed || !task.runs.length) return []
-  const turnRuns = latestTurnRuns(task).filter((r) => !r.isolated)
-  const runs = turnRuns.filter((r) => !!r.answer)
+  if (discussing || task.closed || !detail || detail.warning || !latest.length) return []
+  const changes = task.commit
+    ? detail.localCommit === task.commit && !detail.changes.length
+      ? detail.committed
+      : undefined
+    : detail.changes
+  if (!changes?.length) return []
+  const present = new Set(changes.filter((c) => c.kind !== 'D').map((c) => c.path))
+  const incomplete = latest.some((r) => r.state !== '已完成')
   let pack: ArtifactLink | undefined
   let file: ArtifactLink | undefined
-  for (let i = runs.length - 1; i >= 0 && (!pack || !file); i--) {
-    const run = runs[i]
-    for (const target of extractLocalOutputs(run.answer)) {
-      if (packageFile.test(target)) {
-        if (!pack) pack = { kind: 'package', runId: run.id, target, label: baseName(target) }
-      } else if (!/\.sha256$/i.test(target)) {
-        if (!file) file = { kind: 'file', runId: run.id, target, label: baseName(target) }
-      }
-      if (pack && file) break
-    }
-  }
-  // Interrupted runs clear r.answer in the worker, so recover generated
-  // packages and readable deliverables from the current worktree changes.
-  if ((!pack || !file) && detail?.changes?.length) {
-    const anchorId = turnRuns.at(-1)?.id ?? task.id
-    for (const c of detail.changes) {
-      if (c.kind === 'D') continue
-      if (!pack && packageFile.test(c.path)) {
-        pack = { kind: 'package', runId: anchorId, target: c.path, label: baseName(c.path) }
-      } else if (!file && /\.(?:md|markdown|txt|html?|pdf)$/i.test(c.path)) {
-        file = { kind: 'file', runId: anchorId, target: c.path, label: baseName(c.path) }
+  for (let i = latest.length - 1; i >= 0 && (!pack || !file); i--) {
+    const run = latest[i]
+    if (run.isolated || run.mode !== '修改' || !run.files?.length) continue
+    for (const target of run.files) {
+      if (!present.has(target)) continue
+      if (!pack && packageFile.test(target)) {
+        pack = { kind: 'package', runId: run.id, target, label: baseName(target) }
+      } else if (
+        !file &&
+        (/\.(?:md|markdown|txt)$/i.test(target) ||
+          (!incomplete && /\.(?:html?|pdf)$/i.test(target)))
+      ) {
+        file = { kind: 'file', runId: run.id, target, label: baseName(target) }
       }
       if (pack && file) break
     }
@@ -90,15 +81,24 @@ export function extractArtifacts(
   return [pack, file].filter((x): x is ArtifactLink => !!x)
 }
 
+// Git supplies literal paths. OutputLink expects a URL-like destination,
+// where a literal "#" or "%20" would otherwise resolve to a different file.
+export function artifactValue(path: string) {
+  return path.split('/').map(encodeURIComponent).join('/')
+}
+
 export function latestPackage(
   task: Task,
   detail: Detail | undefined,
   discussing: boolean,
 ): ArtifactLink | undefined {
-  if (discussing || task.closed || task.runs.some((r) => r.state === '执行中')) return undefined
-  const latest = latestTurnRuns(task).filter((r) => !r.isolated)
-  if (!latest.length || latest.some((r) => r.state !== '已完成')) return undefined
-  return extractArtifacts(task, detail, discussing).find((x) => x.kind === 'package')
+  const latest = latestTurnRuns(task)
+  if (
+    latest.some((r) => r.state !== '已完成' || (r.isolated && r.files?.length)) ||
+    task.runs.some((r) => r.state === '执行中')
+  )
+    return undefined
+  return extractArtifacts(task, detail, discussing, latest).find((x) => x.kind === 'package')
 }
 
 export function triageState(
@@ -111,7 +111,7 @@ export function triageState(
   const unmergedIso = latest.find((r) => r.isolated && r.files?.length)
   const err = lastError(task)
   const r = err || task.runs.at(-1)
-  const artifacts = extractArtifacts(task, detail, opts.discussing)
+  const artifacts = extractArtifacts(task, detail, opts.discussing, latest)
   const actions: TriageAction[] = []
 
   let tone: 'red' | 'gold' = 'gold'
@@ -238,5 +238,13 @@ export function triageState(
                 ? '未核对改动'
                 : '无本地改动'
 
-  return { tone, badge, summary, evidence, actions, artifacts }
+  const pending = artifacts.length && latest.some((r) => r.state !== '已完成')
+  return {
+    tone,
+    badge,
+    summary,
+    evidence: pending ? evidence + ' · 文件待核对' : evidence,
+    actions,
+    artifacts,
+  }
 }

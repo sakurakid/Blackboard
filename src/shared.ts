@@ -330,6 +330,7 @@ export type Detail = {
   diffNote?: string
   diffSummary?: string
   committed?: Change[]
+  localCommit?: string
   integrated?: Change[]
   changes: Change[]
   log: string
@@ -438,13 +439,16 @@ declare global {
   }
 }
 export const date = () => new Date().toLocaleString('zh-CN', { hour12: false })
-export function lastError(t: Task) {
+export function latestTurnRuns(t: Task) {
   const end = t.runs.at(-1)
-  const latest = end?.dispatch
+  return end?.dispatch
     ? t.runs.filter((r) => r.dispatch?.id === end.dispatch!.id)
     : end
       ? [end]
       : []
+}
+export function lastError(t: Task) {
+  const latest = latestTurnRuns(t)
   return latest.find((r) => r.state === '失败') || latest.find((r) => r.state === '已中断')
 }
 export function taskFlags(state: string) {

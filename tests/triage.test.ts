@@ -3,8 +3,15 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { blockedDetail, type Detail, type Run, type Task } from '../src/shared'
-import { extractLocalOutputs } from '../src/renderer/output-links'
-import { extractArtifacts, latestPackage, triageState } from '../src/renderer/triage'
+import {
+  artifactValue,
+  extractArtifacts,
+  latestPackage,
+  triageState,
+} from '../src/renderer/triage'
+import { resolveOutput } from '../src/main/outputs'
+import { scenario } from './team-fixture'
+import { git } from '../src/main/workspace'
 import { History } from '../src/main/history'
 
 function makeRun(overrides: Partial<Run> = {}): Run {
@@ -57,25 +64,6 @@ function makeDetail(overrides: Partial<Detail> = {}): Detail {
     ...overrides,
   }
 }
-
-test('extractLocalOutputs extracts unique local files and skips remote/fenced content', () => {
-  const md = [
-    '已生成到 dist/app-0.11.3.zip 和 `dist/app-0.11.3.zip.sha256`。',
-    '更新了 [升级说明](docs/upgrade.md#L12) 以及 docs/upgrade.md:20。',
-    '参考 src/main/engine.ts:45 和 https://example.com/guide.md 与 http://localhost:3000/index.html。',
-    '还有 file:///C:/secret.txt。',
-    '```',
-    'dist/ignored-in-fence.zip',
-    'docs/ignored.md',
-    '```',
-  ].join('\n')
-  assert.deepEqual(extractLocalOutputs(md), [
-    'dist/app-0.11.3.zip',
-    'dist/app-0.11.3.zip.sha256',
-    'docs/upgrade.md',
-    'src/main/engine.ts',
-  ])
-})
 
 test('blockedDetail produces short secret-free reasons for all blocked classes', () => {
   assert.equal(blockedDetail(makeTask()), undefined)
@@ -264,45 +252,142 @@ test('blockedDetail produces short secret-free reasons for all blocked classes',
   )
 })
 
-test('extractArtifacts and latestPackage pick latest non-isolated turn only', () => {
-  const older = makeRun({
-    id: 'r0',
-    answer: '旧版 dist/old.zip 与 docs/old.md',
-    state: '已完成',
-  })
-  const iso = makeRun({
-    id: 'r1',
-    isolated: true,
-    answer: '隔离 dist/iso.zip 与 docs/iso.md',
-    files: ['a.ts'],
-    state: '已完成',
-    dispatch: { id: 'd2', index: 0, steps: [], message: 'm' },
-  })
-  const main = makeRun({
-    id: 'r2',
-    answer: '已打包 dist/app.zip 和 dist/app.zip.sha256，说明见 升级说明.md。',
-    state: '已中断',
-    dispatch: { id: 'd2', index: 1, steps: [], message: 'm' },
-  })
-  const task = makeTask({ runs: [older, iso, main] })
-  assert.deepEqual(extractArtifacts(task, undefined, false), [
-    { kind: 'package', runId: 'r2', target: 'dist/app.zip', label: 'app.zip' },
-    { kind: 'file', runId: 'r2', target: '升级说明.md', label: '升级说明.md' },
-  ])
-  assert.equal(extractArtifacts(task, undefined, true).length, 0)
-  assert.equal(extractArtifacts(makeTask({ ...task, closed: true }), undefined, false).length, 0)
-  // Interrupted latest turn must not advertise latestPackage for completed footer shortcut.
-  assert.equal(latestPackage(task, undefined, false), undefined)
-  const completedTask = makeTask({ runs: [older, { ...main, state: '已完成' }] })
-  assert.deepEqual(latestPackage(completedTask, undefined, false), {
-    kind: 'package',
-    runId: 'r2',
-    target: 'dist/app.zip',
-    label: 'app.zip',
-  })
+const changedFile = (path: string, kind: 'A' | 'M' | 'D' | '?' = 'A') => ({
+  path,
+  kind,
+  diff: '',
+  plus: 0,
+  minus: 0,
+  key: path,
 })
 
-test('extractArtifacts falls back to detail.changes when interrupted run cleared answer', () => {
+test('文件入口只归属本轮真实写入，排除正文举例、上轮遗留和未合入文件', () => {
+  const paths = ['a.zip', 'old.md', 'dist/new.zip', 'docs/new.md', 'iso.zip']
+  const detail = makeDetail({ changes: paths.map((p) => changedFile(p)) })
+  const older = makeRun({ id: 'old', files: paths.slice(0, 2) })
+  const read = makeRun({ id: 'read', mode: '审阅', answer: '参考 old.md 和 a.zip', files: [] })
+  const only = (run: Run) => makeTask({ runs: [older, run] })
+  for (const r of [
+    read,
+    makeRun({ answer: '看 a.zip' }),
+    makeRun({ state: '已中断' }),
+    makeRun({ isolated: true, files: ['iso.zip'] }),
+  ]) {
+    assert.deepEqual(extractArtifacts(only(r), detail, false), [])
+    assert.equal(latestPackage(only(r), detail, false), undefined)
+  }
+  const dispatch = { id: 'current', index: 0, steps: [], message: 'm' }
+  const writer = makeRun({
+    id: 'writer',
+    dispatch,
+    files: ['dist/new.zip', 'docs/new.md'],
+    answer: '不要用 a.zip 或 old.md。',
+  })
+  const lastWriter = makeRun({
+    id: 'last',
+    dispatch: { ...dispatch, index: 1 },
+    files: ['dist/new.zip'],
+  })
+  const review = { ...read, dispatch: { ...dispatch, index: 2 } }
+  const task = makeTask({ runs: [older, writer, lastWriter, review] })
+  assert.deepEqual(extractArtifacts(task, detail, false), [
+    { kind: 'package', runId: 'last', target: 'dist/new.zip', label: 'new.zip' },
+    { kind: 'file', runId: 'writer', target: 'docs/new.md', label: 'new.md' },
+  ])
+  assert.equal(latestPackage(task, detail, false)?.runId, 'last')
+  assert.deepEqual(extractArtifacts(task, { ...detail, warning: '工作区已改变' }, false), [])
+  assert.deepEqual(extractArtifacts(task, makeDetail(), false), [])
+  assert.deepEqual(extractArtifacts(task, detail, true), [])
+  assert.deepEqual(extractArtifacts({ ...task, closed: true }, detail, false), [])
+  assert.deepEqual(extractArtifacts(task, undefined, false), [])
+  const pending = makeRun({
+    isolated: true,
+    files: ['iso.zip'],
+    dispatch: { ...dispatch, index: 3 },
+  })
+  assert.equal(
+    latestPackage({ ...task, runs: [...task.runs, pending] }, detail, false),
+    undefined,
+  )
+})
+
+test('中断只给本轮能安全预览的残留文件，完整性待核对', () => {
+  const files = [
+    'dist/remove.zip',
+    'doc/removed.md',
+    'dist/new.zip',
+    'dist/new.zip.sha256',
+    'dist/test.html',
+    'doc/说明.md',
+  ]
+  const detail = makeDetail({
+    changes: [
+      changedFile('old.zip'),
+      changedFile('old.md'),
+      ...files.map((f, i) => changedFile(f, i < 2 ? 'D' : '?')),
+    ],
+  })
+  for (const state of ['失败', '已中断'] as const) {
+    const task = makeTask({ runs: [makeRun({ id: 'current', state, files })] })
+    const info = triageState(task, detail, {
+      discussing: false,
+      running: false,
+      paused: false,
+      statusText: state,
+    })!
+    assert.deepEqual(
+      info.artifacts.map((x) => x.target),
+      ['dist/new.zip', 'doc/说明.md'],
+    )
+    assert.match(info.evidence, /待核对/)
+    assert.equal(latestPackage(task, detail, false), undefined)
+  }
+})
+
+test('已提交包只在任务分支、版本、工作区和写入来源仍一致时提供入口', (ctx) => {
+  const { t, e } = scenario(ctx, {})
+  const target = 'docs/版本#50%.zip'
+  fs.mkdirSync(path.dirname(path.join(t.dir, target)), { recursive: true })
+  fs.writeFileSync(path.join(t.dir, target), 'fixture-not-an-archive')
+  t.runs.push(makeRun({ id: 'writer', files: [target] }))
+  const save = () =>
+    git(
+      t.dir,
+      '-c',
+      'user.name=Tester',
+      '-c',
+      'user.email=tester@localhost',
+      'commit',
+      '--allow-empty',
+      '--no-gpg-sign',
+      '-m',
+      'test',
+    )
+  git(t.dir, 'add', '--', target, 'rotation.ts')
+  save()
+  t.commit = git(t.dir, 'rev-parse', 'HEAD').trim()
+  t.commitRunId = 'writer'
+  const shortcut = () => latestPackage(t, e.detail(t), false)
+  assert.equal(shortcut()?.target, target)
+  const info = resolveOutput(e.root, e.db, {
+    id: 'writer',
+    value: artifactValue(target),
+    intent: 'info',
+  })
+  assert.equal(info.kind, 'package')
+  if (info.kind === 'package') assert.equal(info.info.name, '版本#50%.zip')
+  fs.writeFileSync(path.join(t.dir, target), 'changed')
+  assert.equal(shortcut(), undefined)
+  fs.writeFileSync(path.join(t.dir, target), 'fixture-not-an-archive')
+  assert.equal(shortcut()?.runId, 'writer')
+  git(t.dir, 'checkout', '-b', 'elsewhere')
+  assert.equal(shortcut(), undefined)
+  git(t.dir, 'checkout', t.branch)
+  save()
+  assert.equal(shortcut(), undefined)
+})
+
+test('中断时正文清空，快捷入口仍根据本轮文件清单找回包和说明', () => {
   const interrupted = makeTask({
     runs: [
       makeRun({
@@ -313,6 +398,12 @@ test('extractArtifacts falls back to detail.changes when interrupted run cleared
       }),
       makeRun({
         id: 'main-x',
+        files: [
+          'dist/deleted.zip',
+          'docs/deleted.md',
+          'dist/release-0.11.3.zip',
+          '升级说明.md',
+        ],
         isolated: false,
         state: '已中断',
         answer: '',
@@ -461,21 +552,22 @@ test('triageState covers all 6 blocker classes and returns undefined for running
         }),
         makeRun({
           id: 'run2',
+          files: ['dist/out.zip'],
           state: '已中断',
           answer: '已打包 dist/out.zip',
           dispatch: { id: 'di', index: 1, steps: [], message: 'm' },
         }),
       ],
     }),
-    makeDetail(),
+    makeDetail({ changes: [changedFile('dist/out.zip')] }),
     { discussing: false, running: false, paused: false, statusText: '已中断' },
   )!
   assert.equal(interrupted.badge, '已中断')
   assert.equal(interrupted.tone, 'gold')
-  assert.equal(interrupted.evidence, '含未合入改动')
+  assert.equal(interrupted.evidence, '含未合入改动 · 文件待核对')
   assert.deepEqual(
     interrupted.actions.map((a) => a.kind),
-    ['step', 'unmerged'],
+    ['step', 'unmerged', 'diff'],
   )
   assert.equal(interrupted.artifacts[0].target, 'dist/out.zip')
 })
