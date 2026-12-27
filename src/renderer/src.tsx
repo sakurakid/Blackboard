@@ -41,6 +41,7 @@ import {
   Diff,
   FileLabel,
   ChangeList,
+  changeNames,
   ChangeKind,
   FileNote,
   OlderNotes,
@@ -957,11 +958,11 @@ function App() {
     ),
   )
   const testNotice = testChanges.length ? (
-    <p className="gold">
-      请核对测试或配置变更 ·{' '}
+    <p className={modal === 'test' ? 'test-updates' : 'gold'}>
+      {modal === 'test' ? '测试与配置' : '请核对测试或配置变更'} ·{' '}
       {testChanges
         .slice(0, 3)
-        .map((f) => f.kind + ' ' + f.path)
+        .map((f) => (modal === 'test' ? changeNames[f.kind] : f.kind) + ' ' + f.path)
         .join('、')}
       {testChanges.length > 3 ? ' 等 ' + testChanges.length + ' 项' : ''}
     </p>
@@ -1439,7 +1440,10 @@ function App() {
   }, [])
   const warning = error && (
     <div className="error row" role="alert">
-      <span className="grow">{error}</span>
+      <div className="grow">
+        <span>{error}</span>
+        {modal === 'test' && testNotice}
+      </div>
       <button aria-label="关闭提示" onClick={() => setError('')}>
         <X />
       </button>
@@ -3687,7 +3691,7 @@ function App() {
                     busy={busy}
                     unmerged={unmerged}
                     label={testLabel}
-                    notice={testNotice}
+                    notice={!warning && testNotice}
                     fix={fixTests}
                     act={act}
                     clearError={() => setError('')}

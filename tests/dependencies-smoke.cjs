@@ -135,7 +135,10 @@ async function whileLocked(file, check) {
     const again = dialog.getByRole('button', { name: '重新检测' })
     const oldTarget = await again.boundingBox()
     await again.click()
-    await dialog.getByRole('status').filter({ hasText: '仍无法运行' }).waitFor()
+    await dialog
+      .getByRole('status')
+      .filter({ hasText: /已检测 .{2}:.{2}:.{2}/ })
+      .waitFor()
     assert.equal(await dialog.locator('.primary').count(), 0)
     fs.unlinkSync(extra)
     // A broken manifest must not make an unrelated .test.js selectable.
@@ -145,6 +148,8 @@ async function whileLocked(file, check) {
     await again.click()
     await dialog.getByText(/无法读取或解析.*package.json/).waitFor()
     assert(!(await dialog.innerText()).includes('fixture-private-value'))
+    assert.equal(await dialog.getByText('项目测试', { exact: true }).count(), 1)
+    assert.equal(await dialog.locator('.test-command').count(), 0)
     assert.equal(await dialog.locator('.borrow-test, .primary').count(), 0)
     assert.equal((await state()).tasks[0].test, undefined)
     await page.screenshot({
@@ -219,7 +224,21 @@ async function whileLocked(file, check) {
     )
     await page.reload()
     await page.locator('.test-link').first().click()
-    await dialog.getByText('pnpm test', { exact: true }).waitFor()
+    const pending = dialog.locator('.test-command')
+    await pending.getByText('pnpm test', { exact: true }).waitFor()
+    assert.doesNotMatch(await pending.innerText(), /npm test 通过|需重测|\d+ s/)
+    const history = dialog.locator('.previous-test')
+    assert.match(await dialog.innerText(), /删除 package-lock.json/)
+    assert.match(await history.locator('summary').innerText(), /npm test/)
+    assert.equal(await history.locator('pre').isVisible(), false)
+    await history.locator('summary').click()
+    await history.locator('pre').waitFor()
+    assert.match(await history.innerText(), /上次.*依赖/)
+    await history.locator('summary').click()
+    await page.screenshot({
+      path: path.join(evidence, 'dependency-switched.png'),
+      scale: 'css',
+    })
     assert.equal(await dialog.locator('.borrow-test').count(), 0)
     await dialog.getByRole('button', { name: '重新测试' }).click()
     await page.locator('.triage-action[data-action="test"]').click()

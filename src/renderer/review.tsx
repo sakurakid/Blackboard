@@ -34,10 +34,12 @@ export function FileNote() {
   )
 }
 
+export const changeNames = { A: '新增', M: '修改', D: '删除', '?': '待核对' }
+
 export function ChangeKind({ file }: { file: Change }) {
   return (
     <small className={file.kind === 'A' ? 'green' : 'gold'}>
-      {{ A: '新增', M: '修改', D: '删除', '?': '待核对' }[file.kind]}
+      {changeNames[file.kind]}
     </small>
   )
 }

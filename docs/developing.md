@@ -98,6 +98,14 @@ npm run bench:review -- --smoke --files --125
 
 [执行测试](../tests/maven.test.ts)用本机临时命令核对参数、项目内同名程序、测试目录和退出状态。另在 Windows 用 Maven 3.9.14、JDK 21、Surefire 3.2.5 和 JUnit 4.13.2 验证真实工程。测试工具先给样例准备独立缓存，随后仅用离线模式。忽略断言失败和全部跳过都返回 0，工作台均阻止提交。缺少依赖时返回 1。一个通过加一个跳过时，本地提交前和干净的合并目录都统计为 1/2。
 
+### 区分待执行的命令与上次报告
+
+[测试详情](../src/renderer/test-detail.tsx)在上方显示待执行的命令。文件或配置变化时，[上次的报告](previews/windows/test-switched.png)默认折叠。上次命令与当前不同就直接列出，同一条命令在展开后再列。耗时、旧日志、依赖副本说明随旧报告展示。只知道结果过期时，不根据退出码补写成败。当前失败的日志仍直接展开。
+
+打开窗口后改过文件，原请求被拒绝时显示[一次变更提醒](previews/windows/test-changed.png)，核对后单击「确认并重测」。缺少运行条件时「重新检测」只读当前状态，显示本次检测时间，按钮与开始操作错开。恢复条件后由用户发起测试。参考 [W3C 的展开与收起操作](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/)和 [HTML details](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details)。
+
+[Windows 回归](../tests/delivery-layout.cjs)在小窗用回车展开长日志、空格收起，核对滚动前后主要操作仍可见。[切换测试工具](../tests/dependencies-smoke.cjs)用 npm 的临时依赖副本通过后改成 pnpm，核对旧依赖说明与耗时只出现在历史报告里。
+
 ### Windows 的 pytest 环境
 
 仅在原有的 pytest 入口检查环境。项目根目录需有 `tests`，同时存在 `pytest.ini` 或 `pyproject.toml`。[选择器](../src/main/pytest-windows.ts)按本机搜索目录顺序，在同一目录先看 `python3.exe`，再看 `python.exe`。跳过工作树内的路径和指入工作树的链接、空程序及 WindowsApps 别名。只通过商店别名或 `py` 可用的环境需要另外提供可直接执行的解释器。参考 [Microsoft 对执行别名的说明](https://learn.microsoft.com/en-us/windows/dev-environment/python)和 [Python 安装管理器的自动安装选项](https://docs.python.org/3/using/windows.html#configuration)。

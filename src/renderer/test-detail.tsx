@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowRight, FlaskConical } from 'lucide-react'
+import { ArrowRight, ChevronRight, FlaskConical } from 'lucide-react'
 import type { Command, Detail, Task } from '../shared'
 import type { Act } from './pickers'
 
@@ -46,12 +46,17 @@ export function TestDetail({
   close,
 }: Props) {
   const [checking, setChecking] = useState(false)
-  const [checked, setChecked] = useState(false)
-  const test = task.test
+  const [checked, setChecked] = useState('')
+  const [attempt, setAttempt] = useState<{ version: string; testKey?: string }>()
   const { testPlan: plan, testKey, version } = detail
-  const command = plan?.command || test?.command
+  const test = task.test
+  const stale = test?.state === '已过期'
+  const current = stale ? undefined : test
+  const command = plan?.command || current?.command
   const junit = command?.startsWith('JUnit 4 ')
+  const previousCommand = stale && test.command !== command && test.command !== '项目测试'
   const blocked = plan?.blocked
+  const changed = attempt && (attempt.version !== version || attempt.testKey !== testKey)
   const canStart =
     !!plan &&
     !!testKey &&
@@ -62,46 +67,59 @@ export function TestDetail({
     !detail.changes.some((file) => file.kind === '?') &&
     !running
   const borrow = canStart && detail.canBorrow
-  const needsDeps = test?.state === '失败' && !!test.missingDependency
+  const needsDeps = current?.state === '失败' && !!current.missingDependency
+  const elapsed =
+    test?.duration != null && !test.unavailable && !test.missingDependency
+      ? (test.duration / 1000).toFixed(1) + ' s'
+      : ''
+  const log = test && (
+    <pre className="document">
+      {test.output || (test.state === '测试中' ? '测试中…' : '无输出')}
+      {test.exitCode != null ? '\n退出码 ' + test.exitCode : ''}
+    </pre>
+  )
   const recheck = async () => {
     setChecking(true)
     clearError()
     const next = await act({ action: 'get' })
-    setChecked(!!next && next.current === task.id)
+    setChecked(next?.current === task.id ? new Date().toTimeString().slice(0, 8) : '')
     setChecking(false)
   }
   const start = async (value: '' | 'dependencies') => {
     if (await act({ action: 'test', id: task.id, value, version, testKey })) close()
+    else setAttempt({ version, testKey })
   }
   return (
     <div className="test-detail">
-      <div className="row">
-        <FlaskConical />
-        <code className="grow">{junit ? 'JUnit 4 · 相关测试类' : command}</code>
-        {test && (
-          <small
-            className={test.state === '通过' ? 'green' : test.state === '失败' ? 'red' : ''}
-          >
-            {label}
-            {test.duration != null && ' · ' + (test.duration / 1000).toFixed(1) + ' s'}
-          </small>
-        )}
-      </div>
+      {command && command !== '项目测试' && (
+        <div className="row test-command">
+          <FlaskConical />
+          <code className="grow">{junit ? 'JUnit 4 · 相关测试类' : command}</code>
+          {current && (
+            <small
+              className={
+                current.state === '通过' ? 'green' : current.state === '失败' ? 'red' : ''
+              }
+            >
+              {label}
+              {elapsed && ' · ' + elapsed}
+            </small>
+          )}
+        </div>
+      )}
       <div className="test-scroll" key={testKey + ':' + version}>
+        {blocked && <p className="gold">{blocked}</p>}
         {unmerged && <p className="gold">测试只覆盖当前工作树，未包含尚未汇入的改动。</p>}
         {notice}
-        {test?.state === '仅命令成功' && (
+        {current?.state === '仅命令成功' && (
           <p className="gold">
             未确认有用例通过。核对脚本与输出后，可人工确认本次本地提交。自动合并仍需可识别的测试结果。
           </p>
         )}
-        {blocked && (test?.state !== '失败' || test.output !== blocked) && (
-          <p className="gold">{blocked}</p>
-        )}
         {plan?.manager && <p>{plan.manager.source}</p>}
         {plan?.script && <pre>{plan.script}</pre>}
         {junit && !plan && <pre>{command?.slice(8).split(' ').join('\n')}</pre>}
-        {test?.localDependencies && <p>本次测试使用项目依赖的临时副本。</p>}
+        {current?.localDependencies && <p>本次测试使用项目依赖的临时副本。</p>}
         {borrow && (
           <div className="borrow-test">
             <span>包清单与锁文件一致，可临时复制原项目的依赖。测试后自动清理副本。</span>
@@ -118,16 +136,37 @@ export function TestDetail({
             <p className="gold">当前工作树未识别到可运行的项目测试。</p>
           ) : !blocked && !canStart ? (
             <p className="gold">请先核对未能读取的文件或待确认的改动。</p>
-          ) : test?.state === '已过期' && !blocked ? (
-            <p className="gold">上次结果已过期，请重新测试。</p>
           ) : (
             !test && !blocked && <p>将执行工作树中的项目代码，请先核对命令和改动。</p>
           ))}
-        {test && (
-          <pre className="document">
-            {test.output || (test.state === '测试中' ? '测试中…' : '无输出')}
-            {test.exitCode != null ? '\n退出码 ' + test.exitCode : ''}
-          </pre>
+        {stale ? (
+          <details className="previous-test">
+            <summary className="row">
+              <ChevronRight aria-hidden="true" />
+              <span className={previousCommand ? undefined : 'grow'}>上次结果已过期</span>
+              {previousCommand && (
+                <code className="grow ellipsis">
+                  {test.command.startsWith('JUnit 4 ') ? 'JUnit 4' : test.command}
+                </code>
+              )}
+              {elapsed && <small>{elapsed}</small>}
+            </summary>
+            {test.command === command && !junit && (
+              <p>
+                上次命令 · <code>{test.command}</code>
+              </p>
+            )}
+            {test.command.startsWith('JUnit 4 ') && (
+              <pre>{test.command.slice(8).split(' ').join('\n')}</pre>
+            )}
+            {test.localDependencies && <p>上次测试使用了依赖的临时副本。</p>}
+            {log}
+          </details>
+        ) : current?.unavailable || needsDeps ? (
+          current?.output &&
+          current.output !== blocked && <p className="gold">{current.output}</p>
+        ) : (
+          log
         )}
       </div>
       <div className="end">
@@ -137,7 +176,7 @@ export function TestDetail({
             <button className="outline" disabled={busy || checking} onClick={recheck}>
               {checking ? '检测中…' : '重新检测'}
             </button>
-            {checked && !checking && <small role="status">仍无法运行</small>}
+            {checked && !checking && <small role="status">已检测 {checked}</small>}
           </div>
         )}
         <button onClick={close}>关闭</button>
@@ -154,7 +193,7 @@ export function TestDetail({
         )}
         {canStart && !checking && !(needsDeps && borrow) && (
           <button className="primary" disabled={busy} onClick={() => start('')}>
-            {test ? '重新测试' : '开始测试'}
+            {stale && changed ? '确认并重测' : test ? '重新测试' : '开始测试'}
           </button>
         )}
       </div>

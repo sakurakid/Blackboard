@@ -132,8 +132,25 @@ module.exports = async function checkDelivery({ app, p, dir, box, shot, draft, r
     .getByText(/未启动测试/)
     .waitFor()
   await batch.locator('.stats.green').filter({ hasText: /^\+2$/ }).waitFor()
-  await dialog.getByText(/上次结果已过期/).waitFor()
-  assert(await retry.isEnabled())
+  const history = dialog.locator('.previous-test')
+  const toggle = history.locator('summary')
+  await toggle.getByText('上次结果已过期', { exact: true }).waitFor()
+  assert.doesNotMatch(await toggle.innerText(), /node --test/)
+  assert.match(
+    await dialog.getByRole('alert').innerText(),
+    /新增 batch.test.cjs、修改 sum.test.mjs/,
+  )
+  assert.equal(await dialog.getByText(/batch\.test\.cjs/).count(), 1)
+  assert.equal(await history.locator('pre').isVisible(), false)
+  assert.doesNotMatch(await dialog.locator('.test-command').innerText(), /需重测|\d+ s/)
+  const confirm = dialog.getByRole('button', { name: '确认并重测' })
+  assert(await confirm.isEnabled())
+  await shot('delivery-stale')
+  await toggle.focus()
+  await p.keyboard.press('Enter')
+  await history.locator('pre').waitFor()
+  assert.match(await history.innerText(), /上次命令 · node --test/)
+  assert(await toggle.evaluate((el) => el === document.activeElement))
   assert(
     await dialog.evaluate((modal) => {
       const action = modal.querySelector('.end .primary')
@@ -152,8 +169,11 @@ module.exports = async function checkDelivery({ app, p, dir, box, shot, draft, r
     }),
     'Both the alert and the retry action must fit around the scrollable report',
   )
-  await shot('delivery-stale')
-  await retry.click()
+  await shot('delivery-stale-open')
+  await toggle.focus()
+  await p.keyboard.press('Space')
+  await history.locator('pre').waitFor({ state: 'hidden' })
+  await confirm.click()
   await dialog.waitFor({ state: 'detached' })
   await p.locator('.triage-badge').filter({ hasText: '无有效用例' }).waitFor()
   assert.match(await row.locator('.fix-tests').innerText(), /排查/)

@@ -80,6 +80,7 @@
 - **暂停跟随**　阅读历史时，[宽窗的回底箭头](previews/windows/reading-board.png)靠输入框右上方的空白，[窄窗](previews/windows/reading-compact.png)放在标题右侧，特别窄时保留箭头和新结果提示点。参考 [MDN 的滚动锚定说明](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Scroll_anchoring/Overview)，回到任务或改宽时尽量保留顶部文字的位置。手动收起的侧栏保持收起，因窗口变窄让位的侧栏在拉宽后恢复。
 - **未运行 · 缺少依赖**　发现可能误用上级目录同名包时，测试详情提示具体原因。符合条件的 npm 项目可点击「用本地依赖测试」。该操作仅对本次测试有效。
 - **项目状态**　文件、网页、测试和提交保留在输入框外的同一行。改动展开时，统计留在右栏。缩小窗口时优先保留操作和测试状态，过长的数字可悬停或打开详情查看。需要[换人审查](previews/windows/quick-author.png)时使用中性色，已能[发送审查](previews/windows/quick-review-draft.png)时显示淡蓝底，与发送箭头相隔 16 个 CSS 像素。
+- **[上次结果已过期](previews/windows/test-changed.png)**　当前命令与历史报告分开。执行前若有变动，提示里直接列出新增、修改和删除的文件。旧命令有变化时可以[对照两次使用的工具](previews/windows/test-switched.png)，展开才显示旧日志。
 - **[无有效用例](previews/windows/delivery-skipped.png)**　全跳过或没有发现用例时，点「带日志排查」可核对测试范围和跳过条件。有一批空跑而另一批通过时显示「部分未实测」。数字不完整或互相矛盾时不显示合计。无法从旧记录核实成功时标「需重测」。
 - **失败的提问**　有下一条草稿时，在最近一条普通提问的[错误行下](previews/windows/recall-small.png)放「取回提问」。点一次回到同一个输入框，原草稿缩成[一行预览](previews/windows/recall-ready.png)。可换接收人，选择返回或手动发送。改过文字、引用、图片或文件选择才确认放弃，默认焦点是「继续编辑」。[发送后](previews/windows/recall-sent.png)恢复暂存的文字和材料，保留刚选的模型。
 - **测试失败**　「带日志修复」在已有草稿后追加修复要求、当前版本的命令与最近 4000 字日志，保留用户发送前的编辑机会。
