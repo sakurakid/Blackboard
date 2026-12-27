@@ -201,6 +201,34 @@ async function run() {
       })
     const initialPosition = await inView('A1')
     assert(!initialPosition.fits || initialPosition.gap >= -1, JSON.stringify(initialPosition))
+    // Short parent hints share the project row; longer ones wrap as a whole
+    // without pushing the task title, icons or actions sideways.
+    const identity = await p
+      .locator('.project-identity')
+      .first()
+      .evaluate((el) => {
+        const name = el.querySelector('b')
+        const hint = el.querySelector('small')
+        const short = hint.getBoundingClientRect()
+        const title = name.getBoundingClientRect()
+        const row = el.closest('section').querySelector('.task-title').getBoundingClientRect()
+        const value = hint.firstChild.nodeValue
+        try {
+          hint.firstChild.nodeValue = '开发环境和生产环境的另一个很长的父目录'.repeat(4)
+          const long = hint.getBoundingClientRect()
+          return {
+            aligned: Math.abs(title.x - row.x) < 1,
+            inline: Math.abs(short.top - title.top) < 2 && short.left > title.right,
+            wraps: long.top >= title.bottom - 1 && Math.abs(long.left - title.left) < 1,
+            fits:
+              el.scrollWidth <= el.clientWidth + 1 &&
+              el.closest('.tree').scrollWidth <= el.closest('.tree').clientWidth + 1,
+          }
+        } finally {
+          hint.firstChild.nodeValue = value
+        }
+      })
+    assert(Object.values(identity).every(Boolean), JSON.stringify(identity))
     await shot('initial')
     const opening = app.waitForEvent('window', { timeout: 8000 })
     const firstRun = (await state()).tasks.find((t) => t.id === ids.A1).runs.at(-1)

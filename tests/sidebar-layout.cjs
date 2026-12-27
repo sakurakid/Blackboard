@@ -7,7 +7,56 @@ const titleBox = (row) =>
     return { x, width, height: task.getBoundingClientRect().height }
   })
 
+// Keep the same real header while probing both sides of the panel breakpoint.
+// Long project and branch names must give way before they hide the task.
+async function checkTrail(p) {
+  const results = await p.locator('main').evaluate((main) => {
+    const header = main.querySelector('header')
+    const project = header.querySelector('.project-path button span')
+    const title = header.querySelector('.tab-title .ellipsis')
+    const branch = header.querySelector('.branch-name .ellipsis')
+    const nodes = [project, title, branch]
+    const saved = nodes.map((el) => el.firstChild.nodeValue)
+    const original = main.style.cssText
+    const values = []
+    try {
+      for (const el of nodes) el.firstChild.nodeValue = el.textContent.repeat(15)
+      for (const w of [391, 534, 535, 600, 676, 810]) {
+        main.style.flex = '0 0 ' + w + 'px'
+        const regions = nodes.map((el) => el.getBoundingClientRect())
+        const [folder, task, git] = regions
+        const combined =
+          Math.abs(folder.top + folder.height / 2 - task.top - task.height / 2) < 2
+        const fits =
+          header.scrollWidth <= header.clientWidth + 1 &&
+          regions.every(
+            (r) => r.width >= 24 && r.bottom <= header.getBoundingClientRect().bottom + 1,
+          )
+        values.push({
+          w,
+          fits,
+          combined,
+          ordered: combined
+            ? folder.right <= task.left && task.right <= git.left
+            : task.bottom <= folder.top + 1 && folder.right <= git.left,
+          widths: regions.map((r) => Math.round(r.width)),
+        })
+      }
+      return values
+    } finally {
+      nodes.forEach((el, i) => (el.firstChild.nodeValue = saved[i]))
+      main.style.cssText = original
+    }
+  })
+  console.log('Project, task, branch widths', JSON.stringify(results))
+  for (const row of results) {
+    assert.equal(row.combined, row.w >= 535, JSON.stringify(row))
+    assert(row.fits && row.ordered && row.widths[1] >= 80, JSON.stringify(row))
+  }
+}
+
 async function projectActions(p, expectedProject) {
+  await checkTrail(p)
   const open = p.locator('aside header [aria-label="打开项目"]')
   const collapse = p.getByTitle('收起任务栏')
   const area = await open.boundingBox()

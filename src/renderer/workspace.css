@@ -48,28 +48,28 @@ aside header .open-project {
   margin: 0 10px;
 }
 .sidebar-actions button {
-  min-height: 36px;
-  font-size: 14px;
+  min-height: 34px;
+  font-size: 13px;
   padding: 5px 9px;
-  gap: 9px;
+  gap: 8px;
   justify-content: flex-start;
-  color: #dedee5;
+  color: #d6d6df;
 }
 .sidebar-actions svg.lucide {
-  color: #b9b9c5;
+  color: #aaa9b5;
 }
 .find {
   flex: none;
-  margin: 6px 11px 1px;
-  min-height: 34px;
-  padding: 0 5px 0 8px;
-  border-radius: 8px;
-  background: #1b1b1f;
+  margin: 6px 12px 1px;
+  min-height: 32px;
+  padding: 0 6px 0 9px;
+  border-radius: 9px;
+  background: #19191d;
   color: var(--dim);
   gap: 4px;
 }
 .find:focus-within {
-  outline: 1px solid #818eac;
+  outline: 1px solid #8c81ba;
   outline-offset: -1px;
 }
 .find label {
@@ -84,7 +84,7 @@ aside header .open-project {
 }
 .find kbd {
   padding: 0 3px;
-  font-size: 12px;
+  font-size: 11px;
   border-radius: 4px;
 }
 .find .reselect {
@@ -104,36 +104,35 @@ aside header .open-project {
   height: 14px;
 }
 .filters {
-  margin: 11px 13px 3px;
+  margin: 10px 14px 3px;
 }
 .filters .seg {
   display: grid;
   grid-template-columns: 0.68fr 1.12fr 1.12fr;
   gap: 2px;
   padding-bottom: 1px;
-  border-bottom: 1px solid var(--line);
 }
 .filters .seg button {
   position: relative;
-  font-size: 13px;
-  height: 32px;
+  font-size: 12.5px;
+  height: 30px;
   padding: 0 2px;
   color: var(--dim);
-  gap: 4px;
+  gap: 5px;
   border-radius: 6px;
 }
 .filters .seg button.active {
   background: transparent;
-  color: #c8c0ff;
+  color: #d6d0ff;
   font-weight: 500;
 }
 .filters .seg button.active::after {
   content: '';
   position: absolute;
-  left: 10px;
-  right: 10px;
+  left: 23%;
+  right: 23%;
   height: 2px;
-  bottom: -2px;
+  bottom: -1px;
   border-radius: 2px;
   background: var(--accent);
 }
@@ -145,8 +144,9 @@ aside header .open-project {
 }
 .next-task {
   flex: none;
-  margin: 4px 12px 0;
-  padding-left: 7px;
+  margin: 2px 12px 0;
+  padding: 1px 3px 3px 8px;
+  border-bottom: 1px solid var(--line);
   gap: 4px;
   min-height: 27px;
 }
@@ -165,7 +165,7 @@ aside header .open-project {
   white-space: nowrap;
 }
 .next-task small {
-  font-size: 12px;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   color: var(--dim);
 }
@@ -176,14 +176,14 @@ aside header .open-project {
   padding: 4px 5px;
 }
 .next-task kbd {
-  color: var(--soft);
+  color: var(--dim);
   font-size: 11px;
-  background: #252735;
-  padding: 1px 5px;
+  padding: 1px 2px;
   border-radius: 4px;
 }
 .tree {
-  padding: 5px 2px 15px 10px;
+  margin-top: 5px;
+  padding: 0 2px 15px 10px;
   scrollbar-gutter: stable;
   scroll-padding-block: 6px 15px;
 }
@@ -207,16 +207,16 @@ aside header .open-project {
   }
 }
 .tree section + section {
-  margin-top: 12px;
+  margin-top: 18px;
 }
 .project {
   margin: 0 0 2px;
   gap: 2px;
 }
 .project button {
-  min-height: 30px;
+  min-height: 28px;
   color: var(--dim);
-  font-size: 13px;
+  font-size: 12px;
   padding: 4px 6px;
   gap: 5px;
 }
@@ -240,8 +240,8 @@ aside header .open-project {
 }
 .project-symbol svg.lucide {
   grid-area: 1 / 1;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 .project-symbol svg + svg,
 .project .grow:is(:hover, :focus-visible):enabled .project-symbol svg:first-child,
@@ -270,11 +270,11 @@ aside header .open-project {
   display: block;
   width: 100%;
   margin: 1px 0;
-  padding: 7px 10px 7px 34px;
-  font-size: 14px;
+  padding: 6px 10px 6px 34px;
+  font-size: 13.5px;
   line-height: 22px;
   border-radius: 8px;
-  color: #d0d0d6;
+  color: #cccad4;
 }
 .task-entry {
   position: relative;
@@ -300,7 +300,7 @@ aside header .open-project {
   pointer-events: none;
 }
 .task-entry:has(.task.active) {
-  --row-hover: #2f2e3b;
+  --row-hover: #2c2b39;
 }
 .task-entry:has(.task.highlight) {
   --row-hover: #253143;
@@ -376,6 +376,9 @@ aside header .open-project {
 .task .unread-dot {
   flex: none;
   margin: 0;
+  width: 6px;
+  height: 6px;
+  background: #94bfff;
 }
 .task-symbol > * {
   grid-area: 1 / 1;
@@ -388,8 +391,8 @@ aside header .open-project {
 }
 .task-symbol svg.lucide,
 .task-line > .compared {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 .task-title:has(.task-tail) {
   display: flex;
@@ -403,7 +406,7 @@ aside header .open-project {
 }
 .task-line.keep-end,
 .task-hint {
-  padding-right: 25px;
+  padding-right: 24px;
 }
 .task-hint {
   display: block;
@@ -415,8 +418,8 @@ aside header .open-project {
 }
 .task.active,
 .task.active:hover:not(:disabled) {
-  color: #ebe8ff;
-  background: #272633;
+  color: #f0edff;
+  background: #242431;
 }
 /* Keep the active background with the visible editor until IPC confirms. */
 .task[aria-busy='true'] {
@@ -478,7 +481,7 @@ aside header .open-project {
 }
 .task-indicator {
   flex: none;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 400;
   display: inline-flex;
   align-items: center;
@@ -491,7 +494,7 @@ aside header .open-project {
   clip-path: inset(50%);
 }
 .recent-tasks .task {
-  padding: 7px 12px;
+  padding: 6px 10px;
 }
 @media (max-height: 610px) {
   .sidebar-actions button {
@@ -508,14 +511,11 @@ aside header .open-project {
     height: 28px;
   }
   .tree section + section {
-    margin-top: 10px;
-  }
-  .project button {
-    min-height: 28px;
+    margin-top: 14px;
   }
   .task-entry .task {
     padding-block: 5px;
-    line-height: 21px;
+    line-height: 22px;
   }
 }
 .side header button.active {
@@ -534,7 +534,8 @@ main header .tab {
 }
 .tab-title {
   font-size: 15px;
-  font-weight: 550;
+  font-weight: 500;
+  flex-shrink: 0.6;
   letter-spacing: normal;
   gap: 6px;
 }
@@ -546,6 +547,7 @@ main header .tab {
 }
 .project-path {
   gap: 4px;
+  min-width: min(84px, 25%);
   max-width: min(23cqi, 240px);
 }
 .project-path button {
@@ -563,10 +565,12 @@ main header .tab {
   color: #83838b;
 }
 .branch-name {
+  /* Keep a readable branch prefix when very long task names compete for space. */
+  min-width: min(88px, 24%);
   margin-left: 5px;
   padding-left: 4px;
   max-width: min(22cqi, 230px);
-  flex: none;
+  flex: 0 1 auto;
 }
 .branch-name svg.lucide {
   width: 14px;
@@ -591,6 +595,23 @@ main header .branch-link {
   main > header {
     padding-inline: 14px 9px;
   }
+  main header .tab {
+    gap: 7px;
+  }
+  .tab-title {
+    font-size: 14px;
+  }
+  .project-path button,
+  .branch-name {
+    font-size: 12.5px;
+  }
+  .branch-name {
+    margin: 0;
+    padding: 0;
+    max-width: min(18cqi, 168px);
+  }
+}
+@container (width < 535px) {
   main header .tab:has(.project-path) {
     display: grid;
     grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
@@ -600,6 +621,7 @@ main header .branch-link {
   .project-path {
     grid-column: 1;
     grid-row: 2;
+    min-width: 0;
     max-width: min(29cqi, 180px);
     height: 20px;
   }
@@ -616,14 +638,12 @@ main header .branch-link {
     grid-row: 1;
     grid-column: 1/-1;
     max-width: 100%;
-    font-size: 14px;
   }
   .branch-name {
     grid-row: 2;
     grid-column: 2;
+    min-width: 0;
     max-width: 100%;
-    margin: 0;
-    padding: 0;
     font-size: 12px;
   }
 }
@@ -834,10 +854,30 @@ main header .branch-link {
 .working-label {
   color: var(--blue);
 }
+/* Wrap at the parent name. The separator sits in the column gap and is
+   clipped automatically when the parent starts a new line. */
 .project-identity {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   min-width: 0;
-  gap: 1px;
+  column-gap: 11px;
+  overflow: hidden;
+}
+.project-location {
+  position: relative;
+  min-width: 0;
+}
+.project-location::before {
+  content: '·';
+  position: absolute;
+  left: -7px;
+}
+.project-location small {
+  display: block;
+}
+.project-identity.stacked .project-location {
+  flex-basis: 100%;
 }
 .project-check {
   overflow-wrap: anywhere;

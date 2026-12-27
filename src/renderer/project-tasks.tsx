@@ -283,13 +283,21 @@ export const ProjectTasks = memo(function ProjectTasks({
                   {!fixedGroups && (hidden ? <ChevronRight /> : <ChevronDown />)}
                 </span>
                 {hints.has(project.id) || project.hiddenFromSidebar ? (
-                  <span className="project-identity">
+                  <span
+                    className={
+                      project.hiddenFromSidebar || (hidden && (issues || active || unread))
+                        ? 'project-identity stacked'
+                        : 'project-identity'
+                    }
+                  >
                     <b className="ellipsis">{project.name}</b>
-                    <small className="ellipsis">
-                      {[project.hiddenFromSidebar && '已隐藏', hints.get(project.id)]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </small>
+                    <span className="project-location">
+                      <small className="ellipsis">
+                        {[project.hiddenFromSidebar && '已隐藏', hints.get(project.id)]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </small>
+                    </span>
                   </span>
                 ) : (
                   <b className="ellipsis">{project.name}</b>
