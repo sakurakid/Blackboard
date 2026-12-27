@@ -103,6 +103,10 @@
 
 ## 怎么看清实际改动
 
+[整页审阅](previews/windows/review-wide.png)从输入框上方的文件数直接打开，右侧留完整清单，左侧显示当前文件。点标题里的文件名查看路径和文件操作。Esc 返回对话。要同时看聊天，用右上角「改动与黑板」打开侧栏。两处共用当前文件、已看进度和[行批注](previews/windows/review-line-note.png)。入口参考 [Zed 的审阅流程](https://zed.dev/docs/ai/agent-panel)，批注交互参考 [Orca 的差异批注](https://github.com/stablyai/orca/blob/v1.4.316/docs/site/content/docs/review/annotate-ai-diff.mdx)。
+
+整页显示新旧两列行号。代码横向滚动时固定行号，短行内修改会突出变更的字词。Markdown 和纯文本差异按宽度折行，保留原始缩进、行号和批注指向。超过 5 个文件可以按 / 查找文件名或相对路径，回车定位，Esc 取消。查找不改变实际提交范围。
+
 - **浏览多个文件**　文件清单与代码分别滚动。选中文件后，↑ 和 ↓ 切换文件，Home 和 End 跳到首尾。刷新会按路径保留选中项，原路径不在清单时回到第一项。淡紫色圆点标记暂存的批注，切回任务时优先定位最近写过批注的文件。
 - **记住评审进度**　参考 [GitHub 的文件查看标记](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/reviewing-proposed-changes-in-a-pull-request)，在有多份改动的工作树里手动勾选「已看」。开关按[无障碍按钮规范](https://www.w3.org/WAI/ARIA/apg/patterns/button/)保留固定名称和按下状态，宽度不随状态改变。清单保留文件类型和当前顺序，标题显示已看数量。标记只对应当前任务中的这版文件。切换、重启保留，外部修改后刷新自动取消相应标记。执行中、只读历史、只列路径和省略差异的文件没有开关。提交无须逐个勾选。
 - **找回批注**　借鉴 [GitHub 暂存评审意见](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/reviewing-proposed-changes-in-a-pull-request)的方式，保留当前窗口内还没加入草稿的文字。切换文件、宽屏、黑板或任务后，代码版本一致才恢复到最近编辑过的行，保留当前焦点。外部编辑、移动文件或删除原行后，可查看只读的旧批注并复制。关窗或重载前如需保留，先加入草稿。

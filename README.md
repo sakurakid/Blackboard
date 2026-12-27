@@ -6,7 +6,7 @@ Blackboard 把不同项目的任务和模型放在一个本地工作区。你可
 
 ![在同一任务中换模型审查升级说明，示例使用本地模拟 CLI](docs/previews/windows/quick-answer.png)
 
-[开发计划与竞品对照](docs/roadmap.md) · [开发指南](docs/developing.md) · [架构说明](docs/architecture-design.md) · [验收标准](docs/task-lifecycle-spec.md) · [早期交互原型](docs/ui-prototype.html)
+[开发交接](HANDOFF.md) · [Windows 同机对照](docs/windows-comparison-2026-12-27.md) · [开发计划与竞品对照](docs/roadmap.md) · [开发指南](docs/developing.md) · [架构说明](docs/architecture-design.md) · [验收标准](docs/task-lifecycle-spec.md) · [早期交互原型](docs/ui-prototype.html)
 
 ## 快速开始
 
@@ -208,11 +208,13 @@ Windows 版需保留整个 `dist/windows` 目录。关闭应用后再重新打�
 
 ## 看改动、提意见、撤回
 
+![整页审阅示例，左边核对行内差异，右边保留文件清单和已看进度](docs/previews/windows/review-wide.png)
+
 - 点输入框上方的文件数，直接进入审阅页。左边读差异，右边选文件。按 Esc 回到对话，草稿保留。想边聊边看，点右上角「改动与黑板」，侧栏也能切到宽屏。两种视图共用当前文件和批注。
 - 文件超过 5 个时，可用放大镜按文件名或路径定位，审阅页也可以按 /。回车打开，Esc 取消查找。点选文件清单后用 ↑ ↓ 切换，Home 和 End 跳到首尾。查找不会缩小提交范围，刷新时保留仍然存在的选中路径。
 - Markdown、纯文本和常见的无扩展名说明文件会根据可用宽度折行。折行只影响显示，行号和批注仍按原文件计算。代码保留原始缩进，横向滚动时行号固定在左边。
 - 多文件工作树里可以勾「已看」记住进度，点第二次取消。刷新发现文件有变化时，该文件的标记会清除。没勾完也可以提交。
-- 点差异的**行号**写批注。按住 Shift 点另一行可选连续多行，向上向下都可以。删除行与新版内容请分别标注。选「加入草稿」或按 ⌘/Ctrl + Enter。小黑板核对文件版本后，把路径、行号和意见追加到原草稿，删除行会注明旧版行号。有两条以上可用的批注时，点审阅页底部或[侧栏文件列表上方的批量按钮](docs/previews/windows/review-collect.png)，就能[一起放进原草稿](docs/previews/windows/review-collected.png)。本次要加入的文件若有一个发生变化，整批都先保留，等你核对。不会自动发送。
+- 点差异的**行号**[写批注](docs/previews/windows/review-line-note.png)。按住 Shift 点另一行可选连续多行，向上向下都可以。删除行与新版内容请分别标注。选「加入草稿」或按 ⌘/Ctrl + Enter。小黑板核对文件版本后，把路径、行号和意见追加到原草稿，删除行会注明旧版行号。有两条以上可用的批注时，点审阅页底部或[侧栏文件列表上方的批量按钮](docs/previews/windows/review-collect.png)，就能[一起放进原草稿](docs/previews/windows/review-collected.png)。本次要加入的文件若有一个发生变化，整批都先保留，等你核对。不会自动发送。
 - **未加入草稿的批注**只在当前窗口暂存。Esc 收起，点「继续批注」恢复，切换文件、任务和宽屏时保留。同一文件可写多条，点别的行号就能接着记。淡紫圆点标出已有意见的行，点编辑框里的序号可跳到下一条。文件变化后仍可在新版写批注。旧批注单独保留，可复制或放弃。关闭或重新加载前，请把要保留的意见加入草稿。
 - 在「改动」点「撤回本轮」。如果中间有只读对话，会写「撤回上次写入」。也可点文件标题旁的图标[只撤一个文件](docs/previews/windows/quick-undo.png)。确认前核对[项目和每个文件将发生什么](docs/previews/windows/undo-mixed.png)。红字标出会移除的新文件。对话、草稿和更早的修改保留。原先有测试的项目可点[需重测](docs/previews/windows/undo-retest.png)重新验证。
 - 只支持升级后最近一次有撤回记录的未提交写入。后续只读提问不会占用这个位置。工作树或暂存区后来有变化时会停止撤回。模型直接写文件期间，请避免同时手改同一工作树，期间的改动可能一起计入本轮。
@@ -307,6 +309,8 @@ npm test
 CLI_LOOPBACK=1 npm test
 npm run smoke
 ```
+
+Windows 在安装依赖后，可直接运行 `npm run smoke:dev`。它会重新编译，在隔离桌面验证启动、换人审查和多文件审阅，无需打包或登录模型账号。见[单独复测某个场景](docs/developing.md#只验证源码)。
 
 `npm run dev` 用于交互开发。回环测试使用本机 CLI 和模拟响应，不消耗真实模型额度。
 
