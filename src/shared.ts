@@ -261,13 +261,20 @@ export function testBreakdown(test?: TestResult) {
     test.missingDependency ||
     test.unavailable ||
     evidence?.version !== 1 ||
-    evidence.empty ||
-    !evidence.breakdown ||
-    typeof evidence.counts !== 'string'
+    evidence.empty
   )
     return ''
-  const counts = /^([1-9]\d*)\/([1-9]\d*)$/.exec(evidence.counts)
-  const { skipped, todo } = evidence.breakdown
+  return formatTestBreakdown(test.command, evidence.counts, evidence.breakdown)
+}
+export function formatTestBreakdown(command: string, total?: string, details?: TestBreakdown) {
+  if (
+    !details ||
+    typeof total !== 'string' ||
+    !['node --test', 'npm test', 'pnpm test'].includes(command)
+  )
+    return ''
+  const counts = /^([1-9]\d*)\/([1-9]\d*)$/.exec(total)
+  const { skipped, todo } = details
   if (
     !counts ||
     ![Number(counts[2]), skipped, todo].every(Number.isSafeInteger) ||
@@ -294,6 +301,7 @@ export type Integration = {
   message?: string
   provider?: Provider
   test?: string
+  testBreakdown?: TestBreakdown
 }
 export function merging(t: Task) {
   return !!t.integration && ['准备中', '处理冲突', '测试中'].includes(t.integration.state)

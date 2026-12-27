@@ -110,6 +110,47 @@ test('Maven 交付摘要分别显示两次实测，附加参数和矛盾计数�
   )
 })
 
+test('提交前与合并实测的跳过、待办分别核对，不补猜旧报告或复制原文', () => {
+  const source = {
+    ...verified,
+    evidence: { version: 1 as const, counts: '4/6', breakdown: { skipped: 2, todo: 0 } },
+  }
+  const job = {
+    ...integration,
+    test: 'npm test · 通过 2/4',
+    testBreakdown: { skipped: 1, todo: 1 },
+  }
+  assert.equal(
+    summary(source, job),
+    '本地提交 aaaaaaaa · 3 个文件\n提交前 · node --test 通过 4/6 · 跳过 2\n本地合并 cccccccc · npm test 通过 2/4 · 跳过 1 · 待办 1',
+  )
+  assert.match(summary(verified, job), /4\/6\n本地合并 .*2\/4 · 跳过 1 · 待办 1$/)
+  assert.match(summary(source, integration), /4\/6 · 跳过 2\n本地合并 .*17\/17$/)
+  assert.match(summary(source, { ...job, testBreakdown: undefined }), /通过 2\/4$/)
+  assert.match(
+    summary({ ...source, command: 'pnpm test' }, { ...job, test: 'npm test · 通过' }),
+    /pnpm test 通过 4\/6 · 跳过 2\n本地合并 .*npm test 通过$/,
+  )
+  assert.match(
+    summary(source, { ...job, test: 'npm test · 通过 2/4 · 跳过 2 exclude' }),
+    /合并 cccccccc · 项目测试未核实$/,
+  )
+  for (const invalid of [
+    { skipped: 1, todo: 0 },
+    { skipped: -1, todo: 3 },
+    { skipped: 0.5, todo: 1.5 },
+    { skipped: 'exclude', todo: 2 } as unknown as { skipped: number; todo: number },
+  ]) {
+    const other = { ...source, evidence: { ...source.evidence, breakdown: invalid } }
+    assert.doesNotMatch(summary(other, { ...job, testBreakdown: invalid }), /跳过|待办/)
+  }
+  for (const command of ['npm test --exclude', 'mvn -o -B test'])
+    assert.doesNotMatch(
+      summary({ ...source, command }, { ...job, test: command + ' · 通过 2/4' }),
+      /跳过|待办/,
+    )
+})
+
 test('过期、人工确认与未知记录不能被摘要升级成测试通过', () => {
   assert.match(summary({ ...verified, state: '人工确认' }), /人工确认，未核实用例通过$/)
   assert.match(summary({ ...verified, state: '仅命令成功' }), /仅命令成功，未核实用例通过$/)

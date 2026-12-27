@@ -367,11 +367,23 @@ async function whileLocked(file, check) {
     })
     await confirmation.getByText('确认合并', { exact: true }).click()
     await page.locator('.merge-status .green').first().waitFor()
-    const job = (await state()).tasks[0].integration
+    const merged = (await state()).tasks[0]
+    const job = merged.integration
     assert.equal(job.state, '已合并')
     assert.match(job.test, /npm test · 通过 1\/3/)
     assert(!fs.readdirSync(path.dirname(stateFile)).some((x) => x.startsWith('test-deps-')))
     assert.equal(git('status', '--porcelain').length, 0)
+    assert.deepEqual(job.testBreakdown, { skipped: 1, todo: 1 })
+    await require('./delivery-summary-win.cjs').summary({
+      p: page,
+      expected: [
+        '本地提交 ' + merged.commit.slice(0, 8) + ' · 1 个文件',
+        '提交前 · npm test 通过 1/3 · 跳过 1 · 待办 1',
+        '本地合并 ' + job.commit.slice(0, 8) + ' · npm test 通过 1/3 · 跳过 1 · 待办 1',
+      ].join('\n'),
+      shot: (name) => page.screenshot({ path: path.join(evidence, name + '.png'), scale: 'css' }),
+      name: 'dependency-summary',
+    })
     console.log('Merge after an explicit copy announced, verified and cleaned up')
     await page.locator('.compose textarea').fill('退出时仍然保留这份草稿')
   } catch (e) {

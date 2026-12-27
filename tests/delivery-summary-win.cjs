@@ -71,7 +71,7 @@ async function summary({ p, expected, shot, name, checkFailure = false }) {
 
 async function merged({ p, project, git, pid, shot }) {
   // Use another task in the disposable project after the original workflow.
-  // Advance the base with another test. The merge must report 2/2 independently.
+  // Advance the base with extra cases. Skips and todos belong only to the merge.
   const invoke = (c) => p.evaluate((x) => window.desk.invoke(x), c)
   const target = process.argv.includes('--150')
     ? 'release/desktop/long-term-maintenance-for-the-windows-offline-editor/中文分支'
@@ -85,7 +85,7 @@ async function merged({ p, project, git, pid, shot }) {
     id: pid,
     base: 'refs/heads/' + target,
     branch: 'feature/summary',
-    value: '不应复制的提问',
+    value: '核对打包清单',
   })
   const id = created.current
   const task = created.tasks.find((t) => t.id === id)
@@ -106,7 +106,7 @@ async function merged({ p, project, git, pid, shot }) {
   assert.equal(git('rev-parse', 'feature/summary'), source)
   fs.writeFileSync(
     path.join(project, 'merge.test.mjs'),
-    "import test from 'node:test';test('added on main',()=>{})\n",
+    "import test from 'node:test';test('added on main',()=>{});test.skip('external');test.todo('later')\n",
     { flag: 'wx' },
   )
   git('add', 'merge.test.mjs')
@@ -131,7 +131,7 @@ async function merged({ p, project, git, pid, shot }) {
   const expected = [
     '本地提交 ' + source.slice(0, 8) + ' · 1 个文件',
     '提交前 · node --test 通过 1/1',
-    '本地合并 ' + commit.slice(0, 8) + ' · node --test 通过 2/2',
+    '本地合并 ' + commit.slice(0, 8) + ' · node --test 通过 2/4 · 跳过 1 · 待办 1',
   ].join('\n')
   await summary({ p, expected, shot, name: 'delivery-summary-merged' })
   const notes = path.join(task.dir, 'notes.md')
@@ -223,7 +223,7 @@ async function merged({ p, project, git, pid, shot }) {
   )
   assert.equal(git('status', '--porcelain'), '')
   console.log(
-    'Local summary kept original tests 1/1 separate from merge tests 2/2 and closed the stale preview',
+    'Local summary kept original tests 1/1 separate from merge tests 2/4 (one skipped, one todo) and closed the stale preview',
   )
 }
 module.exports = { summary, merged }

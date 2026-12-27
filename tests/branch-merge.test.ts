@@ -300,6 +300,24 @@ test('合并遇到损坏的测试声明时不改跑已有 Node 单测或移动�
   assert.equal(target(), base)
 })
 
+test('合并后追加的跳过与待办独立保存，重启不改写提交前成绩', async (ctx) => {
+  const { root, advance, t, merge, done } = await setup(ctx)
+  advance(
+    'extra.test.mjs',
+    "import test from 'node:test';test.skip('external');test.todo('offline')\n",
+  )
+  merge()
+  const job = await done()
+  assert.equal(job.state, '已合并', job.message)
+  assert.equal(job.test, 'node --test · 通过 2/4')
+  assert.deepEqual(job.testBreakdown, { skipped: 1, todo: 1 })
+  assert.equal(t.test?.evidence?.counts, '2/2')
+  assert.equal(t.test?.evidence?.breakdown, undefined)
+  const saved = new Engine(root).db.tasks[0]
+  assert.deepEqual(saved.integration?.testBreakdown, job.testBreakdown)
+  assert.equal(saved.test?.evidence?.breakdown, undefined)
+})
+
 test('合并后 npm test 仅打印通过字样，保留原提交且基准分支不前进', async (ctx) => {
   const { target, advance, merge, done, t } = await setup(ctx)
   const base = advance(

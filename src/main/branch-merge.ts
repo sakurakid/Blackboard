@@ -305,6 +305,7 @@ async function validate(
   if (result.state !== '通过')
     throw Error(label + '未通过，未更新基准分支。' + result.output.trim().slice(-220))
   verify()
+  if (result.evidence?.breakdown) job.testBreakdown = result.evidence.breakdown
 }
 
 async function integrate(
