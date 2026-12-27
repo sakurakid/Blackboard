@@ -288,6 +288,18 @@ test('合并后包管理器冲突不回退已有 Node 单测，不移动基准�
   assert.equal(target(), base)
 })
 
+test('合并遇到损坏的测试声明时不改跑已有 Node 单测或移动基准分支', async (ctx) => {
+  const { target, advance, merge, done, t } = await setup(ctx)
+  const base = advance('package.json', JSON.stringify({ scripts: { test: [] } }))
+  merge()
+  const job = await done()
+  assert.equal(job.state, '失败')
+  assert.match(job.test!, /测试未运行/)
+  assert.match(job.message!, /package\.json/)
+  assert.equal(t.test?.state, '通过')
+  assert.equal(target(), base)
+})
+
 test('合并后 npm test 仅打印通过字样，保留原提交且基准分支不前进', async (ctx) => {
   const { target, advance, merge, done, t } = await setup(ctx)
   const base = advance(

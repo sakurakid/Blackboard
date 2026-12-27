@@ -33,8 +33,7 @@ function fixture(ctx: TestContext) {
     )
     return testPlan(dir)!
   }
-  function run() {
-    const plan = testPlan(dir)!
+  function run(plan = testPlan(dir)!) {
     const result: TestResult = {
       command: plan.command,
       state: '测试中',
@@ -276,4 +275,102 @@ test('版本检查时脚本发生变化，不执行更新后的项目命令', as
     calls().map((x) => x.args.at(-1)),
     ['--version'],
   )
+})
+
+test('清单缺失或合法但没声明测试时，保留原有的混合项目入口', (ctx) => {
+  const { dir, write } = fixture(ctx)
+  write('demo.test.js')
+  assert.equal(testPlan(dir)?.command, 'node --test')
+  write('go.mod', 'module fixture\n')
+  for (const text of ['{}', '{"scripts":{"lint":"check"}}', '\ufeff{"private":true}']) {
+    write('package.json', text)
+    assert.equal(testPlan(dir)?.command, 'go test ./...')
+  }
+})
+
+test('损坏的根清单或测试声明不能改跑其他测试，错误不包含原文', async (ctx) => {
+  const { dir, write, run, stub } = fixture(ctx)
+  const calls = stub()
+  write('demo.test.js')
+  for (const text of [
+    '{"scripts":{"test":"secret-value"',
+    'null',
+    '[]',
+    'false',
+    '{"scripts":null}',
+    '{"scripts":[]}',
+    ...[null, 1, [], {}, ' ', ''].map((test) => JSON.stringify({ scripts: { test } })),
+  ]) {
+    write('package.json', text)
+    const plan = testPlan(dir)
+    assert.match(plan?.blocked ?? '', /package\.json/, text)
+    assert(!JSON.stringify(plan).includes('secret-value'))
+    const result = await run().done
+    assert(result.unavailable)
+    assert.equal(result.exitCode, undefined)
+    assert(!result.output.includes('secret-value'))
+  }
+  const file = write('package.json', '{}')
+  fs.truncateSync(file, 5_000_001)
+  assert.match(testPlan(dir)?.blocked ?? '', /5 MB/)
+  fs.unlinkSync(file)
+  fs.mkdirSync(file)
+  assert.match(testPlan(dir)?.blocked ?? '', /package\.json/)
+  assert.deepEqual(calls(), [])
+})
+
+test('清单断链和硬链接都不能当作没有测试入口', (ctx) => {
+  const { dir, write } = fixture(ctx)
+  const file = path.join(dir, 'package.json')
+  fs.linkSync(write('source.json', '{}'), file)
+  assert.match(testPlan(dir)?.blocked ?? '', /package\.json/)
+  fs.unlinkSync(file)
+  fs.symlinkSync(
+    path.join(dir, 'missing'),
+    file,
+    process.platform === 'win32' ? 'junction' : 'dir',
+  )
+  assert(!fs.existsSync(file))
+  assert.match(testPlan(dir)?.blocked ?? '', /package\.json/)
+})
+
+test('带 BOM 的清单保留脚本、依赖检查和原字节核对', async (ctx) => {
+  const { dir, write, run, stub } = fixture(ctx)
+  const calls = stub()
+  const raw = JSON.stringify({
+    scripts: { test: 'node --test' },
+    devDependencies: { local: '1' },
+  })
+  write('pnpm-lock.yaml')
+  write('package.json', raw)
+  const key = testPlanKey(testPlan(dir)!)
+  write('package.json', '\ufeff' + raw)
+  const plan = testPlan(dir)!
+  assert.equal(plan?.command, 'pnpm test')
+  assert.notEqual(testPlanKey(plan), key)
+  const result = await run().done
+  assert(result.missingDependency)
+  assert.deepEqual(calls(), [])
+})
+
+test('无固定版本的测试计划在真正启动前再次核对，脚本或锁文件变化时不执行', async (ctx) => {
+  const { dir, manifest, write, run, stub } = fixture(ctx)
+  const calls = stub()
+  write('demo.test.js')
+  const builtin = testPlan(dir)!
+  const plan = manifest()
+  const disappeared = await run(builtin).done
+  assert(disappeared.unavailable)
+  assert.match(disappeared.output, /变化/)
+  write('package.json', JSON.stringify({ scripts: { test: 'different' } }))
+  const changed = await run(plan).done
+  assert(changed.unavailable)
+  assert.match(changed.output, /变化/)
+  write('pnpm-lock.yaml', 'a')
+  const lock = manifest()
+  write('pnpm-lock.yaml', 'b')
+  const stale = await run(lock).done
+  assert(stale.unavailable)
+  assert.match(stale.output, /变化/)
+  assert.deepEqual(calls(), [])
 })

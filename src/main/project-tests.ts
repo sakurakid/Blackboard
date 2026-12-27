@@ -18,10 +18,8 @@ export const testPlanKey = (plan: Plan) =>
   hash(JSON.stringify(plan.blocked ? plan : [plan.command, plan.script]))
 export function testPlan(dir: string, changed: string[] = []): Plan | undefined {
   const exists = (file: string) => fs.existsSync(path.join(dir, file))
-  if (exists('package.json')) {
-    const plan = nodeTestPlan(dir)
-    if (plan) return plan
-  }
+  const node = nodeTestPlan(dir)
+  if (node) return node
   if (exists('go.mod')) return { command: 'go test ./...' }
   if (exists('Cargo.toml')) return { command: 'cargo test' }
   const files = fs.readdirSync(dir)
@@ -77,7 +75,15 @@ export function runTests(
     const issue = mavenIssue(dir)
     if (issue) return unavailable(issue)
   }
-  const missing = (plan.manager || exe === 'node') && missingDependency(dir, exe === 'pnpm')
+  // Test selection and launch can be separated by copying dependencies or a
+  // version probe. Recheck even if the project did not pin a manager version.
+  function sameNodePlan() {
+    const next = testPlan(dir)
+    return next?.command === plan.command && testPlanKey(next) === testPlanKey(plan)
+  }
+  const node = plan.manager || exe === 'node'
+  if (node && !sameNodePlan()) return unavailable('测试配置已变化，请重新核对。')
+  const missing = node && missingDependency(dir, exe === 'pnpm')
   if (missing)
     return unavailable(
       exe === 'pnpm'
@@ -201,12 +207,7 @@ export function runTests(
       const version = code === 0 && /^\d+\.\d+\.\d+$/.test(actual.trim()) ? actual.trim() : ''
       if (version === expected) {
         try {
-          const next = nodeTestPlan(dir)
-          if (
-            next &&
-            testPlanKey(next) === testPlanKey(plan) &&
-            !missingDependency(dir, exe === 'pnpm')
-          ) {
+          if (sameNodePlan() && !missingDependency(dir, exe === 'pnpm')) {
             child = launch(false)
             checkScript()
             return

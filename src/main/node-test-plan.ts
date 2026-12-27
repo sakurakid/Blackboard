@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Detail } from '../shared'
+import { parsePackageJson } from './local-dependencies'
 import { redact } from './providers'
 import { hash, projectFileKey, readProjectText } from './workspace'
 
@@ -17,15 +18,36 @@ const locks = [
 // A recognized test that we cannot run must still gate commit and merge.
 // Never splice repository-provided executable names or arguments into a command.
 export function nodeTestPlan(dir: string): Plan | undefined {
+  // Only a missing manifest or an absent test script permits another runner.
+  // existsSync follows dangling links and would hide a broken root manifest.
   let manifest, raw
   try {
+    if (!fs.lstatSync(path.join(dir, 'package.json'), { throwIfNoEntry: false })) return
     raw = readProjectText(dir, 'package.json')
-    manifest = JSON.parse(raw)
+    manifest = parsePackageJson(raw)
   } catch {
-    return
+    return {
+      command: '项目测试',
+      blocked:
+        '无法读取或解析根目录的 package.json。请检查它是否为 5 MB 以内的普通 UTF-8 JSON 文件。',
+    }
   }
-  const scripts = manifest?.scripts
-  if (typeof scripts?.test !== 'string' || !scripts.test.trim()) return
+  const object = (v: unknown) => v !== null && typeof v === 'object' && !Array.isArray(v)
+  if (!object(manifest))
+    return {
+      command: '项目测试',
+      blocked: '请检查根目录的 package.json，文件内容应为 JSON 对象。',
+    }
+  const scripts = manifest.scripts
+  if (scripts === undefined) return
+  if (!object(scripts))
+    return { command: '项目测试', blocked: '请将 package.json 的 scripts 配置为对象。' }
+  if (scripts.test === undefined) return
+  if (typeof scripts.test !== 'string' || !scripts.test.trim())
+    return {
+      command: '项目测试',
+      blocked: '请将 package.json 的 scripts.test 配置为非空命令。',
+    }
   const script = redact(
     ['pretest', 'test', 'posttest']
       .filter((k) => typeof scripts[k] === 'string' && scripts[k])

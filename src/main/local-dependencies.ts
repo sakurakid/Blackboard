@@ -2,6 +2,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isPlainPath, readProjectText } from './workspace'
 
+// Parse UTF-8 manifests with or without a BOM. Identity checks still use the original bytes.
+export function parsePackageJson(raw: string) {
+  return JSON.parse(raw.replace(/^\uFEFF/, ''))
+}
+
 // Never share the developer's writable node_modules or copy environment files.
 // Reuse is opt-in for one explicit test, only with a matching npm lock and manifest.
 export function canBorrow(source: string, dir: string) {
@@ -23,7 +28,7 @@ export function canBorrow(source: string, dir: string) {
     for (const name of ['package.json', 'package-lock.json']) {
       const origin = readProjectText(source, name)
       if (origin !== readProjectText(dir, name)) return false
-      const manifest = JSON.parse(origin)
+      const manifest = parsePackageJson(origin)
       if (
         !manifest ||
         manifest.workspaces ||
@@ -120,7 +125,7 @@ export async function withLocalDependencies(
 export function missingDependency(dir: string, pnpm = false) {
   let manifest
   try {
-    manifest = JSON.parse(readProjectText(dir, 'package.json'))
+    manifest = parsePackageJson(readProjectText(dir, 'package.json'))
   } catch {
     return
   }

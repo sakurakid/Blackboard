@@ -138,6 +138,20 @@ async function whileLocked(file, check) {
     await dialog.getByRole('status').filter({ hasText: '仍无法运行' }).waitFor()
     assert.equal(await dialog.locator('.primary').count(), 0)
     fs.unlinkSync(extra)
+    // A broken manifest must not make an unrelated .test.js selectable.
+    const manifest = path.join(task.dir, 'package.json')
+    const original = fs.readFileSync(manifest)
+    fs.writeFileSync(manifest, '{"scripts":{"test":"fixture-private-value"')
+    await again.click()
+    await dialog.getByText(/无法读取或解析.*package.json/).waitFor()
+    assert(!(await dialog.innerText()).includes('fixture-private-value'))
+    assert.equal(await dialog.locator('.borrow-test, .primary').count(), 0)
+    assert.equal((await state()).tasks[0].test, undefined)
+    await page.screenshot({
+      path: path.join(evidence, 'dependency-manifest.png'),
+      scale: 'css',
+    })
+    fs.writeFileSync(manifest, original)
     await again.click()
     await start.waitFor()
     const newTarget = await start.boundingBox()

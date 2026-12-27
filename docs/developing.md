@@ -100,7 +100,11 @@ npm run bench:review -- --smoke --files --125
 
 ### Node 项目的测试工具
 
-[选择逻辑](../src/main/node-test-plan.ts)只在根目录有有效的 `scripts.test` 时介入。优先读取 `packageManager` 中的精确版本，否则核对根锁文件。`package-lock.json` 与 `npm-shrinkwrap.json` 同属 npm。未声明且没有工具线索的旧项目沿用 npm。冲突、未知声明或未支持的工具保留测试门槛，防止改跑内置测试后被误判通过。声明中的完整性后缀只用于识别，应用自行比较版本号，不验证包管理器分发文件的哈希。
+[选择逻辑](../src/main/node-test-plan.ts)先核对根目录的 `package.json`。文件不存在，或清单有效且没有声明 `scripts.test` 时，才继续查找其他入口。断链、超过 5 MB、JSON 损坏、`scripts` 格式错误，以及已声明但空白或非字符串的测试命令都会阻止执行。提示只说明如何修复。带 UTF-8 BOM 的清单可以识别，版本和本地依赖复用仍比较原文。
+
+有测试脚本时优先读取 `packageManager` 中的精确版本，否则核对根锁文件。`package-lock.json` 与 `npm-shrinkwrap.json` 同属 npm。未声明且没有工具线索的旧项目沿用 npm。冲突、未知声明或未支持的工具保留测试门槛，防止改跑内置测试后被误判通过。声明中的完整性后缀只用于识别，应用自行比较版本号，不验证包管理器分发文件的哈希。
+
+启动前再核对 Node 测试入口。即使只用根锁文件或之前选中了 Node 内置测试，入口有变化也会停止。[Windows 用例](../tests/dependencies-smoke.cjs)在打开测试窗口后破坏清单，核对没有运行入口，恢复后重新检测并执行。[合并用例](../tests/branch-merge.test.ts)在基准分支里把测试命令误写成数组，确认合并不会改跑另一套能通过的测试。
 
 [执行器](../src/main/project-tests.ts)只选择本机 PATH 上的工具。指定版本时，探测和脚本使用同一个程序。pnpm 10.33 的 `--version` 会忽略其他命令行配置，在工具目录探测以避免读取当前项目的自动切换配置。正式运行前复查清单、锁文件与依赖。固定 [Corepack 环境选项](https://github.com/nodejs/corepack#environment-variables)，并按 [pnpm 10 设置](https://pnpm.io/10.x/settings#managepackagemanagerversions)、[新版 pnpm 版本策略](https://pnpm.io/settings/cli#pmonfail)与[执行前依赖检查](https://pnpm.io/settings/build#verifydepsbeforerun)关闭自动换版和装包。第三方按目录切换工具的启动器不在验证范围内。项目脚本可自行联网、读写或启动其他工具。
 
