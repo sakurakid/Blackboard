@@ -8,11 +8,14 @@ import { jvmPlan, runJvmTests } from './jvm-tests'
 import { redact } from './providers'
 import { hash } from './workspace'
 import { managerArgs, nodeTestPlan } from './node-test-plan'
+import { mavenCommand, mavenIssue, mavenPlan, outsideCheckout } from './maven-tests'
 import { TestReport } from './test-evidence'
 
 type Plan = NonNullable<Detail['testPlan']>
 export const testPlanKey = (plan: Plan) =>
-  plan.manager?.key ?? hash(JSON.stringify(plan.blocked ? plan : [plan.command, plan.script]))
+  plan.manager?.key ??
+  plan.mavenKey ??
+  hash(JSON.stringify(plan.blocked ? plan : [plan.command, plan.script]))
 export function testPlan(dir: string, changed: string[] = []): Plan | undefined {
   const exists = (file: string) => fs.existsSync(path.join(dir, file))
   if (exists('package.json')) {
@@ -35,7 +38,7 @@ export function testPlan(dir: string, changed: string[] = []): Plan | undefined 
   }
   if (exists('tests') && (exists('pyproject.toml') || exists('pytest.ini')))
     return { command: 'python3 -m pytest' }
-  return jvmPlan(dir, changed)
+  return jvmPlan(dir, changed) ?? (files.includes('pom.xml') ? mavenPlan(dir) : undefined)
 }
 
 export function runTests(
@@ -63,6 +66,17 @@ export function runTests(
     }
   }
   if (plan.blocked) return unavailable(plan.blocked)
+  const maven = exe === 'mvn'
+  if (maven) {
+    if (
+      plan.command !== mavenCommand ||
+      !plan.mavenKey ||
+      testPlan(dir)?.mavenKey !== plan.mavenKey
+    )
+      return unavailable('Maven 测试配置已变化，请重新核对。')
+    const issue = mavenIssue(dir)
+    if (issue) return unavailable(issue)
+  }
   const missing = (plan.manager || exe === 'node') && missingDependency(dir, exe === 'pnpm')
   if (missing)
     return unavailable(
@@ -93,7 +107,11 @@ export function runTests(
   ]) {
     if (process.env[key]) env[key] = process.env[key]
   }
-  const dirs = runtimeDirs()
+  if (maven) {
+    env.MAVEN_SKIP_RC = '1'
+    env.MAVEN_BASEDIR = dir
+  }
+  const dirs = maven ? runtimeDirs().filter((d) => outsideCheckout(dir, d)) : runtimeDirs()
   if (tools) {
     const bin = exe === 'python3' ? 'py' : exe === 'go' ? 'go' : exe === 'cargo' ? 'cargo' : ''
     if (bin && fs.existsSync(path.join(tools, bin, 'bin', exe))) {
@@ -120,8 +138,14 @@ export function runTests(
   env.PATH = dirs.join(path.delimiter)
   if (env.TMPDIR) env.npm_config_cache = path.join(env.TMPDIR, 'npm-tests')
   // Use a trusted PATH, never a same-named script in the project root.
-  const program = win || plan.manager ? executables(exe, dirs).find(installed) : exe
-  if (!program && plan.manager)
+  const program =
+    win || plan.manager || maven
+      ? executables(exe, dirs).find(
+          (file) =>
+            installed(file) && (!maven || outsideCheckout(dir, fs.realpathSync.native(file))),
+        )
+      : exe
+  if (!program && (plan.manager || maven))
     return unavailable('本机未找到 ' + exe + '，请检查安装和 PATH。')
   if (!program) throw Error('未在本机 PATH 找到 ' + exe)
   const flags = plan.manager ? managerArgs(exe, env) : []
@@ -137,7 +161,7 @@ export function runTests(
     })
   let stopped = '',
     output = ''
-  const report = new TestReport()
+  const report = new TestReport(maven ? 'maven' : undefined)
   function append(chunk: string) {
     report.append(chunk)
     output += chunk
@@ -212,11 +236,13 @@ export function runTests(
     if (!stopped && (code === 0 || evidence === 'failed' || empty))
       result.evidence = { version: 1, counts, empty }
     const note =
-      empty === 'partial'
-        ? '有一批未执行有效用例，请检查测试范围和跳过条件。'
-        : empty
-          ? '未执行有效用例，请检查测试范围和跳过条件。'
-          : ''
+      maven && code !== 0 && /in offline mode/i.test(plain)
+        ? 'Maven 离线模式缺少依赖或插件。请先在本机准备项目依赖，再重新测试。'
+        : empty === 'partial'
+          ? '有一批未执行有效用例，请检查测试范围和跳过条件。'
+          : empty
+            ? '未执行有效用例，请检查测试范围和跳过条件。'
+            : ''
     if (!result.unavailable) result.exitCode = code
     result.duration = Date.now() - start
     result.output = redact([plain, stopped || note].filter(Boolean).join('\n'))

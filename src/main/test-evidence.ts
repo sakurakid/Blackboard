@@ -31,6 +31,11 @@ export class TestReport {
   private uncounted = false
   private pass = 0
   private total = 0
+  private maven?: 'start' | 'running' | 'summary' | 'counted' | 'complete'
+
+  constructor(format?: 'maven') {
+    if (format === 'maven') this.maven = 'start'
+  }
 
   // Keep only the current line and counters. A failure must survive trimming
   // the user-visible log. Never parse the suffix of a discarded long line.
@@ -53,9 +58,12 @@ export class TestReport {
   private flush() {
     const text = stripVTControlCharacters(this.tail).trim()
     if (this.overlong && failedLine(text)) this.failed = true
+    if (this.maven && this.overlong && /(?:Tests run:|:test |BUILD |Results\s*:)/.test(text))
+      this.invalid = true
     const line = this.overlong ? '' : text
     this.tail = ''
     this.overlong = false
+    if (this.maven) return this.surefire(line)
     const metric = /^([ℹ#]) (tests|suites|pass|fail|cancelled|skipped|todo) (\d+)$/.exec(line)
     if (metric) {
       const [, prefix, name, raw] = metric
@@ -90,6 +98,56 @@ export class TestReport {
     this.pass += passed
     this.total += total
     if (passed > total || !Number.isSafeInteger(this.total)) this.invalid = true
+  }
+
+  // Maven prints a timed line per class and then repeats their totals under
+  // Results. Count only the final line once per Surefire execution. Never
+  // substitute test-produced TAP, JUnit or other output for a missing batch.
+  private surefire(line: string) {
+    if (/^\[INFO\] --- (?:maven-surefire-plugin|surefire):[^:\s]+:test\b.* ---$/.test(line)) {
+      if (this.maven !== 'start' && this.maven !== 'counted') this.invalid = true
+      this.maven = 'running'
+      return
+    }
+    if (/^\[INFO\] BUILD (?:SUCCESS|FAILURE)$/.test(line)) {
+      if (line.endsWith('FAILURE')) this.failed = true
+      if (this.maven !== 'counted') this.invalid = true
+      this.maven = 'complete'
+      return
+    }
+    const text = line.replace(/^\[(?:INFO|WARN(?:ING)?|ERROR)\]\s+/, '')
+    if (/^(?:Tests are skipped|No tests to run|No tests were executed)\b/.test(text)) {
+      this.empty = true
+      this.maven = 'counted'
+      return
+    }
+    if (/^Results\s*:$/.test(text)) {
+      if (this.maven !== 'running') this.invalid = true
+      this.maven = 'summary'
+      return
+    }
+    if (/^There are test failures\b/.test(text)) this.failed = true
+    if (!text.startsWith('Tests run:')) return
+    const stats = /^Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)(.*)$/.exec(
+      text,
+    )
+    if (!stats) {
+      this.invalid = true
+      return
+    }
+    const [, ran, fail, error, skip, suffix] = stats
+    const total = Number(ran)
+    const failures = Number(fail) + Number(error)
+    const pass = total - failures - Number(skip)
+    if (failures) this.failed = true
+    if (pass < 0 || !Number.isSafeInteger(total)) this.invalid = true
+    if (suffix.startsWith(', Time elapsed:')) return
+    if (suffix || this.maven !== 'summary' || this.invalid) {
+      this.invalid = true
+      return
+    }
+    this.count(pass, total)
+    this.maven = 'counted'
   }
 
   private summary(line: string) {
@@ -170,6 +228,7 @@ export class TestReport {
   finish() {
     this.flush()
     this.closeBlock()
+    if (this.maven && this.maven !== 'complete') this.invalid = true
     const state = this.verdict()
     const counts =
       this.total &&

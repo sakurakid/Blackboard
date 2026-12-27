@@ -356,19 +356,26 @@ export function assertNewPath(dir: string, rel: string) {
     git(dir, 'ls-tree', '--name-only', 'HEAD', '--', rel)
   )
     throw Error('不能重建已删除的文件')
-  // check-ignore does not support GIT_LITERAL_PATHSPECS. Query excludes via a separate process.
-  const { GIT_LITERAL_PATHSPECS, ...env } = process.env
+  if (gitIgnores(dir, rel)) throw Error('路径被 Git 忽略')
+  return file
+}
+
+export function gitIgnores(dir: string, rel: string) {
+  // check-ignore rejects GIT_LITERAL_PATHSPECS. Retain the isolated Git
+  // environment and hidden console used for the other managed operations.
+  const { GIT_LITERAL_PATHSPECS, ...env } = gitOptions({}).env
   try {
     execFileSync('git', gitArgs(dir, ['check-ignore', '-q', '--', rel]), {
       env,
       stdio: 'ignore',
       timeout: 3000,
+      windowsHide: true,
     })
+    return true
   } catch (e) {
-    if ((e as any).status === 1) return file
+    if ((e as any).status === 1) return false
     throw Error('无法确认忽略规则')
   }
-  throw Error('路径被 Git 忽略')
 }
 const referenceLimit = 100_000
 const changeLimit = 5_000_000

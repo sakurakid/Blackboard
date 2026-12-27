@@ -83,6 +83,16 @@ npm run bench:review -- --smoke --files --125
 
 遇到中断，重启只核对目录是否已移除、Git 登记是否已消失和本地分支位置。核对通过才补记完成，不能确认则保留记录并提示。补存和重启都不会重新下发删除命令。继续任务时仍须验证原分支在原提交且可检出。
 
+### 单模块 Maven 项目
+
+[测试入口](../src/main/maven-tests.ts)只在已有测试识别都未命中时检查 Git 根目录，读取不超过 100 KB 的常规 UTF-8 `pom.xml` 和 `src/test` 目录。跳过带 `.mvn`、模块声明或聚合打包的布局。这里只识别常见声明，不解析继承、激活的 profile 和完整的 Maven 模型。每次启动前复核清单指纹和输出目录。只有 Git 已忽略且无跟踪文件的 `target/` 才可使用。已有产物不自动删除。
+
+从系统 PATH 选择项目外的程序，执行 [Maven 离线批处理](https://maven.apache.org/ref/current/maven-embedder/cli.html) `mvn -o -B test`。忽略启动环境里的 [MAVEN_ARGS 和 MAVEN_OPTS](https://maven.apache.org/configure.html)。离线限制依赖解析，项目构建和测试仍会执行本机代码。只适用于可信项目。
+
+[证据解析](../tests/maven-evidence.test.ts)要求每个 Surefire 任务都有最终汇总，按通过数 / 总数显示。类级统计不重复累加。命令退出 0 和构建成功仍可能遇到 [忽略测试失败](https://maven.apache.org/surefire/maven-surefire-plugin/test-mojo.html#testFailureIgnore)，失败、错误、空跑与整批跳过均拦截。无法确认的成功命令沿用人工核对，不能据此合并。只覆盖 `test` 阶段。
+
+[执行测试](../tests/maven.test.ts)用本机临时命令核对参数、项目内同名程序、测试目录和退出状态。另在 Windows 用 Maven 3.9.14、JDK 21、Surefire 3.2.5 和 JUnit 4.13.2 验证真实工程。测试工具先给样例准备独立缓存，随后仅用离线模式。忽略断言失败和全部跳过都返回 0，工作台均阻止提交。缺少依赖时返回 1。一个通过加一个跳过时，本地提交前和干净的合并目录都统计为 1/2。
+
 ### Node 项目的测试工具
 
 [选择逻辑](../src/main/node-test-plan.ts)只在根目录有有效的 `scripts.test` 时介入。优先读取 `packageManager` 中的精确版本，否则核对根锁文件。`package-lock.json` 与 `npm-shrinkwrap.json` 同属 npm。未声明且没有工具线索的旧项目沿用 npm。冲突、未知声明或未支持的工具保留测试门槛，防止改跑内置测试后被误判通过。声明中的完整性后缀只用于识别，应用自行比较版本号，不验证包管理器分发文件的哈希。
