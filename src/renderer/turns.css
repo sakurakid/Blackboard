@@ -127,6 +127,9 @@ article.turn:first-of-type {
   white-space: pre-line;
   color: #e9ba82;
 }
+.answer .issue.failed {
+  color: var(--red);
+}
 .answer .issue svg {
   align-self: flex-start;
   margin-top: 4px;

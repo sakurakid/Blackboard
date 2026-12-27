@@ -229,6 +229,14 @@ async function run() {
         }
       })
     assert(Object.values(identity).every(Boolean), JSON.stringify(identity))
+    const error = 'CLI 未发出完成事件，回答可能不完整，请重试。'
+    const bar = p.locator('.triage-bar')
+    assert.equal(await bar.locator('.triage-summary').innerText(), '未确认完成')
+    assert.equal(await bar.locator('.triage-evidence').innerText(), '无本地改动')
+    assert.equal(await p.getByText(error, { exact: true }).count(), 1)
+    const failed = p.locator('.message').filter({ hasText: error })
+    assert.equal(await failed.locator('.issue').innerText(), error)
+    await failed.getByRole('button', { name: '取回提问' }).waitFor()
     await shot('initial')
     const opening = app.waitForEvent('window', { timeout: 8000 })
     const firstRun = (await state()).tasks.find((t) => t.id === ids.A1).runs.at(-1)

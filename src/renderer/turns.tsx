@@ -301,7 +301,7 @@ function Answer({
           <PreviewImage key={i} {...img} />
         ))}
         {error && (
-          <div className="issue">
+          <div className={run.state === '失败' ? 'issue failed' : 'issue'}>
             <CircleAlert />
             {error}
           </div>

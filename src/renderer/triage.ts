@@ -13,6 +13,7 @@ import {
   type Profile,
   type Task,
 } from '../shared'
+import { cliIssueLabel } from '../cli-issues'
 
 export type ArtifactLink = {
   kind: 'package' | 'file'
@@ -223,16 +224,21 @@ export function triageState(
         title: '查看型号和剩余额度，选择后由你发送。同账号的多个型号可能共用额度',
       })
     } else if (limit) badge = '上次 ' + limit
-    // Only collapse an empty latest reply if the pinned row fully covers it.
-    if (
-      r.state === '已中断' &&
+    const plain =
       r === task.runs.at(-1) &&
       !r.dispatch &&
       !r.isolated &&
       !r.reviewGap &&
       !r.answer &&
       !r.preview &&
-      !r.images?.length &&
+      !r.images?.length
+    // The full diagnosis stays next to the reply. Never change the strip
+    // on scroll or shorten another step's evidence.
+    if (plain && r.state === '失败' && summary && summary === r.error)
+      summary = cliIssueLabel(summary) ?? summary
+    if (
+      plain &&
+      r.state === '已中断' &&
       (stopped ||
         (summary === r.error &&
           /^(本步骤已达 |连续 [0-9]+ 分钟没有|工具运行超过 )/.test(summary)))

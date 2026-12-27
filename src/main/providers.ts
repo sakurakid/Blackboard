@@ -2,6 +2,7 @@ import { redact } from '../redact'
 import { partnerId } from '../shared'
 import { capture } from './images'
 import { cliLimit, watchCli } from './cli-timeout'
+import { cliIssues, unsupportedOption } from '../cli-issues'
 import { requestLimit } from './cli-error'
 import { replyPreview, usedTool, type PreviewSink } from './reply-preview'
 import { inputPictures, googleVision, claudeInput } from './vision'
@@ -612,19 +613,18 @@ export function run(
       )
         diagnostic =
           r.provider === 'google' && workspace
-            ? 'Google 请求的操作需要授权。可在消息中写明项目内的文件路径，或换模型重试。'
-            : 'CLI 未获准执行本轮操作，请指定项目内测试文件或使用项目测试命令'
+            ? cliIssues.googlePermission.text
+            : cliIssues.permission.text
       const flag = diagnostic.match(
         /(?:unexpected argument|unknown (?:argument|option)|unrecognized (?:argument|option))[:\s]+['"]?(--[a-z][a-z0-9-]*)/i,
       )?.[1]
-      if (flag)
-        diagnostic = '本机 CLI 不支持参数 ' + flag + '，请更新 CLI 或在设置里切换程序后重试。'
+      if (flag) diagnostic = unsupportedOption(flag)
       else if (
         /not (?:logged|signed) in|login required|please (?:log|sign) in|authentication required|\b401 unauthorized\b/i.test(
           diagnostic,
         )
       )
-        diagnostic = '登录已失效，请先在本机 CLI 登录，再回到这里重试。'
+        diagnostic = cliIssues.login.text
       if (rejection && !complete && rejection.message === diagnostic)
         r.limitReason = rejection.reason
       r.error =
@@ -633,9 +633,9 @@ export function run(
           : redact(diagnostic.slice(-500))) ||
         (!complete
           ? workspace
-            ? 'CLI 未发出完成事件，请先核对工作目录，再重试。'
-            : 'CLI 未发出完成事件，回答可能不完整，请重试。'
-          : '未收到有效回答，请检查本地登录、版本和模型权限')
+            ? cliIssues.workspace.text
+            : cliIssues.incomplete.text
+          : cliIssues.empty.text)
     } else r.state = '已完成'
     done()
   })

@@ -699,6 +699,57 @@ test('顶栏和文件计数共用一个差异入口，测试失败保留实测�
   )
 })
 
+test('最近的普通失败只归纳内置提示，保留正文与不明确的诊断', () => {
+  const read = 'CLI 未发出完成事件，回答可能不完整，请重试。'
+  const show = (error: string, fields: Partial<Run> = {}, paused = false) => {
+    const run = makeRun({ mode: '讨论', state: '失败', error, ...fields })
+    const task = makeTask({ runs: [run] })
+    const result = triageState(task, undefined, {
+      discussing: true,
+      running: false,
+      paused,
+      statusText: '失败',
+    })!
+    assert.equal(run.error, error)
+    assert.equal(result.compactRun, undefined)
+    assert(result.actions.some((a) => a.kind === 'step'))
+    return result.summary
+  }
+  for (const [error, label] of [
+    [read, '未确认完成'],
+    ['CLI 未发出完成事件，请先核对工作目录，再重试。', '未确认完成'],
+    ['登录已失效，请先在本机 CLI 登录，再回到这里重试。', '登录失效'],
+    ['未收到有效回答，请检查本地登录、版本和模型权限', '未收到有效回复'],
+    ['CLI 未获准执行本轮操作，请指定项目内测试文件或使用项目测试命令', '需要授权'],
+    ['Google 请求的操作需要授权。可在消息中写明项目内的文件路径，或换模型重试。', '需要授权'],
+    [
+      '本机 CLI 不支持参数 --output-format，请更新 CLI 或在设置里切换程序后重试。',
+      '不支持该参数',
+    ],
+  ]) {
+    assert.equal(show(error), label)
+    assert.equal(show(error, {}, true), label)
+  }
+  for (const fields of [
+    { state: '已中断' as const },
+    { answer: '已返回一部分' },
+    { preview: '未结束' },
+    { isolated: true },
+    { images: [{ name: 'sample', src: 'test' }] },
+    { dispatch: { id: 'group', index: 0, steps: [], message: '讨论' } },
+  ])
+    assert.equal(show(read, fields), read)
+  for (const other of [
+    read + ' 另有提示',
+    '请先登录',
+    '工作区保存失败',
+    'CLI 未发出完成事件',
+  ]) {
+    assert.equal(show(other), other)
+  }
+  assert.equal(show('HTTP 429', { limitReason: 'request' }), '')
+})
+
 test('只压缩顶栏已经说明的最近单次空回复，历史和实质错误仍显示在对话中', () => {
   const opts = { discussing: true, running: false, paused: false, statusText: '已中断' }
   const stop = makeRun({ mode: '讨论', state: '已中断', error: '本轮已停止' })
