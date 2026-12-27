@@ -61,6 +61,8 @@ npm run bench:review -- --smoke --files --125
 
 ### 三个项目连续工作
 
+用编译后的应用可以单独检查[万文件工作树](../tests/project-git-load.cjs)。例如 `npm run bench:projects -- --source --git-load`。使用 10,000 个跟踪文件和 1,000 个忽略文件，分别测 80 个修改、40 改 20 增 20 删、80 个删除。每组首轮单列，再往返 20 次。测到任务切换完成、草稿匹配且可输入的首帧，另计 IPC、前后私有内存和 [Git Trace2](https://git-scm.com/docs/api-trace2) 命令次数。Git 内部计时不含进程启动成本。还检查同尺寸同时间改写、索引锁、快速连切和原仓不变。
+
 [项目负载测试](../tests/project-load-win.cjs)可用编译后的应用在 Windows 隔离桌面运行。先执行 `npm run build`，再用 `npm run bench:projects -- --source --soak-smoke` 快速检查流程。换成 `--source --soak` 时，两个阶段各持续 450 秒，最后停止任务再观察 30 秒。没有 `--source` 时仍读取已有的 Windows 分发版。对比性能时请核对日志中的构建类型。
 
 [离线模拟](../tests/project-soak.cjs)只在临时目录工作。两个同名项目分别处理 Git 改动和普通文档，另一个项目进行自由讨论，每组十个任务。每阶段三路 CLI 同时输出，在第一个阶段末尾停止文档任务，再用恢复的原问题手动发送。每组采样切换 60 次任务，中文输入通过 CDP 模拟 10 次组词。核对草稿、回复、改动、进程退出、模型请求次数和首次长回复。并发期间不重新加载页面。帧计时不含物理键盘和候选窗。

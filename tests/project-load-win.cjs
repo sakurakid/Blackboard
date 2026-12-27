@@ -19,6 +19,9 @@ const long = Array.from(
 ).join('\n')
 const keys = ['code', 'docs', 'chat']
 const repeats = 20
+const gitLoad = process.argv.includes('--git-load')
+  ? require('./project-git-load.cjs')
+  : undefined
 const fromSource = process.argv.includes('--source')
 const soak =
   process.argv.includes('--soak') || process.argv.includes('--soak-smoke')
@@ -291,6 +294,8 @@ async function run(base, launch) {
   delete env.ELECTRON_RENDERER_URL
   for (const k of Object.keys(env))
     if (/^(?:DESK_LIVE|OPENAI_|ANTHROPIC_|GEMINI_|GOOGLE_)/i.test(k)) delete env[k]
+  if (gitLoad && soak) throw Error('请分别运行 Git 切换和混合长跑测试')
+  const repo = gitLoad?.prepare(dir, env)
   const source = soak
     ? soak.setup(dir, env, long)
     : ';(' + fixture.toString() + ')(' + JSON.stringify(long) + ')'
@@ -317,6 +322,20 @@ async function run(base, launch) {
       p.evaluate((c) => window.desk.invoke(c), { action, ...extra })
     const { tools } = await act('get')
     assert.deepEqual([tools.codex.path, tools.google.path, tools.claude.path], bins)
+    if (gitLoad) {
+      await gitLoad.run({
+        repo,
+        trace: env.GIT_TRACE2_EVENT,
+        app,
+        p,
+        act,
+        meter: await counters(app),
+        switchTasks,
+        stats,
+      })
+      assert.deepEqual(errors, [])
+      return
+    }
     if (soak)
       await until(async () => {
         const db = await act('get')
