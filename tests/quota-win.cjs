@@ -161,6 +161,20 @@ async function run() {
     }
     await refreshAs('three')
     await value('google').filter({ hasText: '0%' }).waitFor()
+    await p.keyboard.press('Escape')
+    await p.getByTitle('切换模型').click()
+    await p.locator('.provider-row[data-provider=google] .provider-quota[data-tone=exhausted]').waitFor()
+    assert.match(
+      await p.locator('.provider-row[data-provider=google] .provider-quota').textContent(),
+      /用尽/,
+    )
+    assert.match(
+      await p.locator('.provider-row[data-provider=claude] .provider-quota').textContent(),
+      /未知/,
+    )
+    await p.keyboard.press('Escape')
+    await footer.click()
+    await panel.waitFor()
     await footer
       .locator('[data-provider=claude] .quota-source')
       .filter({ hasText: '未知' })
@@ -240,6 +254,23 @@ async function run() {
       window.desk.invoke({ action: 'profile', provider: 'codex', value: '个人' }),
     )
     await value('codex').filter({ hasText: '100%' }).waitFor()
+    await p.getByTitle('切换模型').click()
+    await p.locator('.provider-row[data-provider=codex][data-reason=account-changed]').waitFor()
+    assert.match(
+      await p.locator('.provider-row[data-provider=codex]').textContent(),
+      /账号已切换，请重选/,
+    )
+    // Verify Esc layering: Home -> provider -> accounts -> Esc -> provider -> Esc -> home -> Esc -> closed
+    await p.locator('.provider-row[data-provider=codex] .provider-expand').click()
+    await p.locator('.provider-back').waitFor()
+    await p.locator('.model-footer button').first().click()
+    await p.locator('.usage-panel').getByText('Codex 账号').waitFor()
+    await p.keyboard.press('Escape')
+    await p.locator('.provider-back').waitFor()
+    await p.keyboard.press('Escape')
+    await p.locator('.provider-list').waitFor()
+    await p.keyboard.press('Escape')
+    await p.locator('.float').waitFor({ state: 'detached' })
     assert.equal(await value('google').innerText(), '76%')
     assert.equal(await box.inputValue(), '对比两个方案的实施成本，先列出需要验证的假设。')
     assert.equal((await state()).tasks[0].runs.length, 0)

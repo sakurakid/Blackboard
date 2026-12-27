@@ -153,3 +153,26 @@ test('快捷新建比较每个提供方的选择，原型号相同也不串用�
   assert.equal(current(e).fast, true)
   assert.equal(current(e).access, undefined)
 })
+
+test('切换型号记录账号并严格校验 ID，换账号后不沿用旧档位或速度', (ctx) => {
+  const { e, t } = scenario(ctx, {})
+  const model = { id: 'coder', label: 'Coder', efforts: ['low', 'high'], fast: true }
+  const twin = { id: 'coder-v2', label: 'Coder' }
+  e.db.tools.codex.catalog = [model, twin]
+  assert.throws(() =>
+    e.handle({ id: t.id, action: 'model', provider: 'codex', model: 'Coder', modelId: 'wrong' }),
+  )
+  e.handle({ id: t.id, action: 'model', provider: 'codex', model: 'Coder', modelId: 'coder' })
+  e.handle({ id: t.id, action: 'effort', provider: 'codex', model: 'coder', value: 'high' })
+  e.handle({ id: t.id, action: 'speed', provider: 'codex', model: 'coder', value: 'fast' })
+  assert.equal(t.preferences?.codex?.account, e.db.tools.codex.account)
+  assert.equal(t.preferences?.codex?.effort, 'high')
+  assert.equal(t.preferences?.codex?.fast, true)
+  e.handle({ id: t.id, action: 'model', provider: 'claude', model: 'Sonnet' })
+  e.db.tools.codex.profiles.push({ name: '工作', windows: [] })
+  e.db.tools.codex.account = '工作'
+  e.handle({ id: t.id, action: 'model', provider: 'codex', model: 'Coder', modelId: 'coder' })
+  assert.equal(t.effort, undefined)
+  assert.equal(t.fast, false)
+  assert.equal(t.preferences?.codex?.account, '工作')
+})

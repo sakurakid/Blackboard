@@ -3223,9 +3223,14 @@ function App() {
               }
               reviewers={pop.kind === 'reviewer' ? options?.reviewers : undefined}
               canChoose={!!t && !direct && !running && !busy}
-              close={() => {
+              close={(selected) => {
                 hide()
                 if (pop.kind === 'context') pop.el.focus({ preventScroll: true })
+                else if (selected)
+                  requestAnimationFrame(() => {
+                    if (!document.querySelector('dialog[open],.float'))
+                      input.current?.focus({ preventScroll: true })
+                  })
               }}
               settings={(provider) => {
                 hide()

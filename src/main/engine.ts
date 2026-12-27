@@ -677,6 +677,15 @@ export class Engine {
     }
     return d
   }
+  private accountIdentity(p: Provider) {
+    const tool = this.db.tools[p]
+    const profile = tool.profiles.find((a) => a.name === tool.account)
+    return profile?.native
+      ? this.accounts?.info[p]?.identity
+      : p === 'codex'
+        ? this.accounts?.isolatedCodex?.identity
+        : undefined
+  }
   catalog(p: Provider): Model[] {
     const items = this.accounts?.catalog[p] ?? this.db.tools[p].catalog
     if (p === 'google') return items || []
@@ -1848,28 +1857,49 @@ export class Engine {
           case 'convert':
             this.attachBranch(p, t, base || '', branch || '', checkout)
             break
-          case 'model':
+          case 'model': {
             if (t.direct) throw Error('请先取消指定接收者')
             if (!provider || !model) throw Error('请选择型号')
-            const option = this.catalog(provider).find((m) => m.label === model)
-            if (!option || (modelId !== undefined && modelId !== option.id))
-              throw Error('型号不可用，请刷新后重试')
+            const option = this.catalog(provider).find((m) =>
+              modelId !== undefined ? m.id === modelId && m.label === model : m.label === model,
+            )
+            if (!option) throw Error('型号不可用，请刷新后重试')
             const prefs = (t.preferences ??= {})
+            const prevIdentity = this.accountIdentity(t.provider)
             prefs[t.provider] = {
               model: t.model,
               modelId: t.modelId,
               effort: t.effort,
               fast: t.fast,
+              account: db.tools[t.provider].account,
+              ...(prevIdentity ? { identity: prevIdentity } : {}),
             }
+            const nextAccount = db.tools[provider].account
+            const nextIdentity = this.accountIdentity(provider)
             if (t.provider !== provider || t.modelId !== option.id) {
               const saved = prefs[provider]
-              t.effort = saved?.modelId === option.id ? saved.effort : undefined
-              t.fast = saved?.modelId === option.id && !!saved.fast
+              const sameAccount =
+                (saved?.account === undefined || saved.account === nextAccount) &&
+                (saved?.identity === undefined ||
+                  !nextIdentity ||
+                  saved.identity === nextIdentity)
+              t.effort = sameAccount && saved?.modelId === option.id ? saved.effort : undefined
+              t.fast = sameAccount && saved?.modelId === option.id && !!saved.fast
             }
             t.provider = provider
             t.model = option.label
             t.modelId = option.id
+            if (prefs[provider])
+              prefs[provider] = {
+                model: t.model,
+                modelId: t.modelId,
+                effort: t.effort,
+                fast: t.fast,
+                account: nextAccount,
+                ...(nextIdentity ? { identity: nextIdentity } : {}),
+              }
             break
+          }
           case 'effort':
           case 'speed': {
             if (model !== t.modelId || provider !== t.provider)
@@ -1885,6 +1915,17 @@ export class Engine {
                 t.model = m.label
                 t.modelId = m.id
               } else t.effort = v
+            }
+            if (t.preferences?.[t.provider]) {
+              const id = this.accountIdentity(t.provider)
+              t.preferences[t.provider] = {
+                model: t.model,
+                modelId: t.modelId,
+                effort: t.effort,
+                fast: t.fast,
+                account: db.tools[t.provider].account,
+                ...(id ? { identity: id } : {}),
+              }
             }
             break
           }

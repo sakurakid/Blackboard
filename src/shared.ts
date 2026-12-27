@@ -270,7 +270,15 @@ export type Task = Draft & {
   branch: string
   head: string
   direct?: Direct
-  preferences?: Partial<Record<Provider, Pick<Task, 'modelId' | 'model' | 'effort' | 'fast'>>>
+  preferences?: Partial<
+    Record<
+      Provider,
+      Pick<Task, 'modelId' | 'model' | 'effort' | 'fast'> & {
+        account?: string
+        identity?: string
+      }
+    >
+  >
   provider: Provider
   model: string
   modelId?: string

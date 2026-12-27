@@ -174,18 +174,14 @@ if(input==='实现账单导出'){
     await hint.waitFor({ state: 'hidden', timeout: 2200 })
     await capture('author')
     await change.click()
-    await page
-      .locator('.model-picker .rail-list')
-      .getByText('Claude', { exact: true })
-      .waitFor()
-    assert.equal(
-      await page
-        .locator('.model-picker .rail-list')
-        .getByText('Codex', { exact: true })
-        .count(),
-      0,
-    )
-    await page.locator('.model-picker .model-row:enabled').first().click()
+    const picker = page.locator('.model-picker')
+    await picker.waitFor()
+    // Only Claude is eligible and has no saved preference yet, so the picker
+    // opens straight into Claude's model list without an extra click.
+    assert.equal(await picker.getAttribute('data-view'), 'provider')
+    await picker.locator('#model-options[aria-label="Claude 可选型号"]').waitFor()
+    assert.equal(await picker.locator('.provider-row[data-provider=codex]').count(), 0)
+    await picker.locator('.model-row:enabled').first().click()
     const review = page.getByRole('button', { name: '发送审查', exact: true })
     await review.waitFor()
     assert.match(await hint.textContent(), /仅发给 Claude/)

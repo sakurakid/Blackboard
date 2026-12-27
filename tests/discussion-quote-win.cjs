@@ -39,10 +39,20 @@ async function check({ p, box, shot, snapshot, root, context, panel }) {
     await floating.waitFor()
   }
   const choose = async (name) => {
+    const key = { Codex: 'codex', Google: 'google', Claude: 'claude' }[name]
     await p.locator('.tools .model').click()
     const picker = p.locator('.model-picker')
-    await picker.locator('.rail-list button').filter({ hasText: name }).click()
-    await picker.locator('.model-row:enabled').first().click()
+    const direct = picker.locator(
+      '.provider-row[data-provider=' + key + '] .provider-direct:not(.provider-expand)',
+    )
+    if (await direct.count()) await direct.click()
+    else {
+      await picker
+        .locator('.provider-row[data-provider=' + key + '] :is(.provider-expand, .provider-more)')
+        .first()
+        .click()
+      await picker.locator('.model-row:enabled').first().click()
+    }
     await picker.waitFor({ state: 'hidden' })
   }
   assert.equal(await p.locator('.stream .quote-opinion').count(), 0)

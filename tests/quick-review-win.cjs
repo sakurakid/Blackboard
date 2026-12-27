@@ -84,11 +84,68 @@ async function run() {
   const send = p.locator('.tools .send-review')
   const hint = p.locator('.tools .review-help')
   const picker = p.locator('.model-picker')
-  const choose = async (name) => {
+  const choose = async (name, providerKey) => {
+    const key = providerKey || { Codex: 'codex', Google: 'google', Claude: 'claude' }[name]
+    let clicks = 0
     await p.locator('.tools .model').click()
-    await picker.locator('.rail-list button').filter({ hasText: name }).click()
-    await picker.locator('.model-row:enabled').first().click()
+    clicks++
+    await picker.waitFor()
+    const direct = picker.locator(
+      '.provider-row[data-provider=' + key + '] .provider-direct:not(.provider-expand)',
+    )
+    if (await direct.count()) {
+      await direct.click()
+      clicks++
+    } else {
+      const expand = picker.locator(
+        '.provider-row[data-provider=' + key + '] :is(.provider-expand, .provider-more)',
+      )
+      await expand.first().click()
+      clicks++
+      await picker.locator('.model-row:enabled').first().click()
+      clicks++
+    }
     await picker.waitFor({ state: 'hidden' })
+    return clicks
+  }
+  const verifyPickerPlacement = async (label, expectNoScroll = true) => {
+    await p
+      .locator('.float')
+      .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.then(() => true))))
+    const metrics = await p.evaluate(() => {
+      const float = document.querySelector('.float')
+      const box = document.querySelector('.box')
+      const footer = document.querySelector('footer')
+      const options = document.querySelector('.model-options')
+      const fr = float.getBoundingClientRect()
+      const br = box.getBoundingClientRect()
+      const ftr = footer.getBoundingClientRect()
+      const rows = [...document.querySelectorAll('.provider-row')].map((el) =>
+        el.getAttribute('data-provider'),
+      )
+      return {
+        viewport: [innerWidth, innerHeight],
+        dpi: devicePixelRatio,
+        floatTop: fr.top,
+        floatBottom: fr.bottom,
+        boxTop: br.top,
+        footerTop: ftr.top,
+        floatLeft: fr.left,
+        floatRight: fr.right,
+        overflowY: options.scrollHeight > options.clientHeight + 1,
+        optionsH: options.clientHeight,
+        scrollH: options.scrollHeight,
+        rows,
+      }
+    })
+    console.log('Picker placement', label, JSON.stringify(metrics))
+    assert.deepEqual(metrics.rows, ['codex', 'google', 'claude'])
+    assert(metrics.floatTop >= 6, 'Picker clipped at top: ' + JSON.stringify(metrics))
+    assert(metrics.floatBottom <= metrics.boxTop - 6, 'Picker overlaps draft box: ' + JSON.stringify(metrics))
+    assert(metrics.floatBottom <= metrics.footerTop, 'Picker overlaps quota footer: ' + JSON.stringify(metrics))
+    assert(metrics.floatLeft >= 6 && metrics.floatRight <= metrics.viewport[0] - 6)
+    if (expectNoScroll)
+      assert(!metrics.overflowY, 'Providers hidden in scroll area: ' + JSON.stringify(metrics))
   }
   const fit = async () => {
     const metrics = await p.evaluate(() =>
@@ -222,6 +279,7 @@ async function run() {
     await p.locator('#task-' + task.id + '.active').waitFor()
     assert.equal(await send.count(), 0)
     await choose('Claude')
+    assert.equal(await p.locator('.tools .model').evaluate((el) => !!el), true)
     await box.fill('编写升级说明，升级时必须保留用户配置。')
     await p.evaluate(() => {
       const main = document.querySelector('main')
@@ -245,11 +303,32 @@ async function run() {
     assert.equal(await p.locator('.side').count(), 0)
     await resize(860, 600)
     await shot('author')
-    await choose('Google')
+    // Verify 3-click Claude -> Gemini review path and zero overlap with a long draft
+    const longReviewNote =
+      '请重点检查：\n1. 覆盖安装会不会清空用户配置？\n2. 是否有回退与备份步骤？\n3. Windows 中文路径权限说明是否准确？\n4. 未验证项是否如实标注。'
+    await box.fill(longReviewNote)
+    await p.locator('.tools .model').click()
+    await picker.waitFor()
+    await verifyPickerPlacement('834x503-long-draft', true)
+    await shot('picker-narrow-long')
+    await picker.locator('.provider-row[data-provider=google] .provider-direct').click()
+    await picker.waitFor({ state: 'hidden' })
     await p.getByRole('button', { name: '发送审查' }).waitFor()
+    assert.equal(await box.inputValue(), longReviewNote)
+    assert(await box.evaluate((el) => el === document.activeElement))
+    await box.fill('')
     assert.equal(await box.inputValue(), '')
     assert.equal(await p.locator('.direct-recipients,.pair-recipients').count(), 0)
     assert.equal(read('calls'), 'claude\n')
+    // Measure exact clicks from Claude -> Gemini -> 发送审查
+    const claudeBackClicks = await choose('Claude')
+    assert.equal(claudeBackClicks, 2)
+    await p.getByRole('button', { name: '换人审查' }).waitFor()
+    const switchClicks = await choose('Google')
+    assert.equal(switchClicks, 2, 'Expected 2 clicks to switch from Claude to Gemini')
+    await p.getByRole('button', { name: '发送审查' }).waitFor()
+    assert.equal(read('calls'), 'claude\n')
+    console.log('Measured Claude -> Gemini review clicks (switch + send):', switchClicks + 1)
     assert.match(await hint.textContent(), /Google.*Gemini/)
     await workspace()
     await shot('small')
@@ -358,6 +437,12 @@ async function run() {
     assert.equal(await box.inputValue(), '')
     await p.getByTitle('收起右栏').click()
     await resize(1280, 860)
+    await p.locator('.tools .model').click()
+    await picker.waitFor()
+    await verifyPickerPlacement('1280x860-short', true)
+    await shot('picker-wide')
+    await p.keyboard.press('Escape')
+    await picker.waitFor({ state: 'hidden' })
     await workspace()
     await shot('ready')
     await send.click()
@@ -388,10 +473,8 @@ async function run() {
     await box.fill('再核对一下恢复步骤')
     // IME, a fast model selection and a premature Enter must not submit.
     await p.locator('.tools .model').click()
-    await picker.locator('.rail-list button').filter({ hasText: 'Claude' }).click()
     await picker
-      .locator('.model-row:enabled')
-      .first()
+      .locator('.provider-row[data-provider=claude] .provider-direct')
       .evaluate((el) => {
         el.click()
         const editor = document.querySelector('.compose textarea')

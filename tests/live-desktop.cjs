@@ -72,7 +72,12 @@ async function main() {
       const draft = relay.prompt(i)
       await box.fill(draft)
       await p.getByTitle('切换模型').click()
-      await p.locator('.rail-list').getByText(label, { exact: true }).click()
+      const key = { Codex: 'codex', Google: 'google', Claude: 'claude' }[label]
+      const expand = p.locator(
+        '.provider-row[data-provider=' + key + '] :is(.provider-expand, .provider-more)',
+      )
+      if (await expand.count()) await expand.first().click()
+      else await p.locator('.provider-row[data-provider=' + key + '] .provider-direct').click()
       const row = p.locator('.model-row').first()
       await row.waitFor()
       let modelId = await row.getAttribute('title')

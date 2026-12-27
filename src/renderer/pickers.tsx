@@ -3,14 +3,13 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
+  ChevronRight,
   Plus,
   Search,
   X,
   RefreshCw,
   ChartNoAxesColumnIncreasing,
   Gauge,
-  UserRound,
-  UsersRound,
 } from 'lucide-react'
 import {
   levels,
@@ -45,9 +44,11 @@ export { Logo, accountName, quota, Usage } from './quota'
 import { active, current, providerStatus } from './provider-settings'
 import {
   activeChoice,
+  browseCatalog,
   modelChoices,
   moveChoice,
   namedProvider,
+  providerQuickChoice,
   type Choice,
 } from './model-choices'
 import { NextContext } from './context'
@@ -83,15 +84,43 @@ export function Floating({
         close()
         return
       }
+      const composerBox = panel.querySelector('.model-picker:not(.quota-preview)')
+        ? anchor.closest('.box')
+        : null
+      const boxRect = composerBox?.getBoundingClientRect()
+      const footerTop = document.querySelector('footer')?.getBoundingClientRect().top ?? innerHeight
       const up = r.top >= innerHeight - r.bottom
-      const space = (up ? r.top : innerHeight - r.bottom) - 18
+      let space = (up ? r.top : innerHeight - r.bottom) - 18
+      let placeBelow = !up
+      if (boxRect) {
+        const spaceAbove = boxRect.top - 16
+        const spaceBelow = footerTop - boxRect.bottom - 16
+        if (spaceAbove >= 190) {
+          space = spaceAbove
+          placeBelow = false
+        } else if (spaceBelow >= 190) {
+          space = spaceBelow
+          placeBelow = true
+        } else {
+          space = Math.max(100, r.top - 18)
+          placeBelow = false
+        }
+      }
       // A fresh task puts the input in the middle. Give a context preview the
       // full window height there, keeping the trigger reachable when possible.
       panel.style.maxHeight = (context || side ? innerHeight - 20 : space) + 'px'
       const width = panel.offsetWidth
       const height = panel.offsetHeight
-      let left = anchor.matches('main header button, .quota-entry') ? r.right - width : r.left
-      let top = up ? r.top - height - 8 : r.bottom + 8
+      let left = anchor.matches('main header button, .quota-entry, .pick-reviewer')
+        ? r.right - width
+        : r.left
+      let top = boxRect
+        ? placeBelow
+          ? boxRect.bottom + 8
+          : boxRect.top - height - 8
+        : up
+          ? r.top - height - 8
+          : r.bottom + 8
       if (side) {
         // Keep the diff in view while confirming the files and the scope.
         left = side.getBoundingClientRect().left - width - 12
@@ -102,7 +131,7 @@ export function Floating({
         else if (r.left >= width + 18) left = r.left - width - 8
       }
       panel.style.left = Math.max(10, Math.min(innerWidth - width - 10, left)) + 'px'
-      panel.style.top = top + 'px'
+      panel.style.top = Math.max(8, Math.min(innerHeight - height - 8, top)) + 'px'
     }
     const observer = new ResizeObserver(update)
     observer.observe(panel)
@@ -209,7 +238,7 @@ export function Picker({
   db: Snapshot
   act: Act
   kind: string
-  close: () => void
+  close: (selected?: boolean) => void
   draft: string
   pending: boolean
   settings: (provider?: Provider) => void
@@ -218,8 +247,18 @@ export function Picker({
   reviewers?: Provider[]
 }) {
   const t = selectedTask(db)
+  const visibleProviders = reviewers
+    ? providers.filter((k) => reviewers.includes(k))
+    : providers
+  const singleExpandReviewer =
+    reviewers?.length === 1 &&
+    !!t &&
+    providerQuickChoice(db, t, reviewers[0], { reviewers }).kind === 'expand'
   const [p, setP] = useState<Provider>(reviewers?.[0] || t?.provider || 'codex')
   const [page, setPage] = useState(kind)
+  const [view, setView] = useState<'home' | 'provider' | 'effort' | 'speed'>(
+    singleExpandReviewer ? 'provider' : 'home',
+  )
   const [filter, search] = useState('')
   const [alias, name] = useState('')
   const [cursor, point] = useState<string>()
@@ -228,6 +267,7 @@ export function Picker({
   const locate = (target: QuotaTarget) => {
     setP(target.provider)
     setPage('model')
+    setView('provider')
     setPreview(target)
     search(displayModel(target.model))
     // The quota link opens a scoped list. It never assigns an Enter target.
@@ -235,19 +275,15 @@ export function Picker({
   }
   const backToUsage = () => {
     setPage('usage')
+    setView('home')
     search('')
     point(undefined)
   }
   const list = useRef<HTMLDivElement>(null)
   const returnTo = useRef<string>('')
-  const catalog = (k: Provider) => {
-    const items = db.tools[k].catalog || []
-    if (k !== 'google' || q) return items
-    const groups = new Map<string, (typeof items)[number]>()
-    for (const m of items)
-      if (!groups.has(family(m)) || t?.modelId === m.id) groups.set(family(m), m)
-    return [...groups.values()]
-  }
+  const returnView = useRef<'home' | 'provider'>('home')
+  const focusProvider = useRef<Provider | undefined>(undefined)
+  const focusDetail = useRef(false)
 
   const partner = partnerProfile(db)
   const partnerUsage =
@@ -263,8 +299,8 @@ export function Picker({
   const previewExpired =
     preview && page === 'model' && (!canChoose || !currentTarget(db, preview))
   const rows =
-    page === 'model' && !previewExpired
-      ? modelChoices(db, p, q, catalog(p))
+    page === 'model' && !previewExpired && (q || view === 'provider' || preview)
+      ? modelChoices(db, p, q, browseCatalog(db, p, t?.modelId))
           .filter(
             (row) => !reviewers || (!row.model.partner && reviewers.includes(row.provider)),
           )
@@ -291,25 +327,42 @@ export function Picker({
   }, [page, activeId, q, target?.key])
   useLayoutEffect(() => {
     if (q || page !== 'model' || cursor) return
+    if (view === 'home' && focusProvider.current) {
+      const targetRow = list.current?.querySelector<HTMLElement>(
+        '.provider-row[data-provider="' + focusProvider.current + '"]',
+      )
+      targetRow?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+      focusProvider.current = undefined
+      return
+    }
+    if (view === 'provider' && focusDetail.current) {
+      const panel = list.current?.closest('.model-picker')
+      const targetBtn =
+        panel?.querySelector<HTMLElement>('.provider-back') ||
+        panel?.querySelector<HTMLElement>('.search input')
+      targetBtn?.focus()
+      focusDetail.current = false
+      return
+    }
     const row = list.current?.querySelector<HTMLElement>('.selected-model')
-    if (row && t?.modelId) row.scrollIntoView({ block: 'nearest' })
+    if (row && t?.modelId && view === 'provider') row.scrollIntoView({ block: 'nearest' })
     if (returnTo.current) {
       row?.querySelector<HTMLButtonElement>('[data-setting="' + returnTo.current + '"]')?.focus()
       returnTo.current = ''
     }
-  }, [p, page, q, t?.modelId, db.tools[p].catalog?.length])
+  }, [p, page, view, q, t?.modelId, db.tools[p].catalog?.length])
   const a = current(db, p)
   useEffect(() => {
     if (kind === 'usage' || kind === 'model') void act({ action: 'syncAccounts' })
   }, [kind])
-  function title(text: string, back?: string) {
+  function title(text: string, onBack?: () => void) {
     return (
       <div className="row">
-        <button hidden={!back} onClick={() => setPage(back!)}>
+        <button hidden={!onBack} onClick={onBack}>
           <ArrowLeft />
         </button>
         <b className="grow">{text}</b>
-        <button onClick={close}>
+        <button onClick={() => close()}>
           <X />
         </button>
       </div>
@@ -329,7 +382,7 @@ export function Picker({
           : { action: 'model', provider, id: t!.id, model: model.label, modelId: model.id },
       )
     )
-      close()
+      close(true)
   }
   if (page === 'usage')
     return (
@@ -343,17 +396,43 @@ export function Picker({
         locate={canChoose ? locate : undefined}
       />
     )
-  if (page === 'accounts')
+  if (page === 'accounts') {
+    const backFromAccounts =
+      kind === 'accounts'
+        ? undefined
+        : () => {
+            setPage(kind)
+            if (kind === 'model') {
+              focusDetail.current = true
+              setView('provider')
+            }
+          }
     return (
-      <div className="usage-panel">
-        {title(names[p] + ' 账号', kind === 'accounts' ? undefined : kind)}
+      <div
+        className="usage-panel"
+        onKeyDown={(e) => {
+          if (
+            backFromAccounts &&
+            e.key === 'Escape' &&
+            !e.nativeEvent.isComposing &&
+            e.keyCode !== 229
+          ) {
+            e.preventDefault()
+            e.stopPropagation()
+            e.nativeEvent.stopPropagation()
+            backFromAccounts()
+          }
+        }}
+      >
+        {title(names[p] + ' 账号', backFromAccounts)}
         {db.tools[p].profiles.map((item) => (
           <button
             key={item.name}
+            autoFocus={item === a}
             className={'profile ' + (item === a ? 'active' : '')}
             onClick={async () => {
               if (await act({ action: 'account', provider: p, value: item.name }))
-                kind === 'accounts' ? close() : setPage(kind)
+                kind === 'accounts' ? close() : backFromAccounts!()
             }}
           >
             <div className="row">
@@ -372,7 +451,7 @@ export function Picker({
             e.preventDefault()
             if (await act({ action: 'profile', provider: p, value: alias })) {
               name('')
-              kind === 'accounts' ? close() : setPage(kind)
+              kind === 'accounts' ? close() : backFromAccounts!()
             }
           }}
         >
@@ -390,6 +469,7 @@ export function Picker({
         <p className="muted">所有任务下次使用该厂商时生效。新账号需在设置中查看登录方式。</p>
       </div>
     )
+  }
   if (!t) return null
   const config = tuning(t, db.tools[t.provider].catalog || [])
   const inspected = !q
@@ -402,28 +482,60 @@ export function Picker({
     inspected && (!db.tools[inspected].version || current(db, inspected).info?.signedOut)
       ? inspected
       : undefined
-  const choosing = page === 'effort' || page === 'speed'
-  const speed = page === 'speed'
+  const choosing = view === 'effort' || view === 'speed'
+  const speed = view === 'speed'
   const selected = speed ? (t.fast ? 'fast' : 'standard') : config.effort
-  const back = () => {
-    returnTo.current = page
-    setPage('model')
+  const backFromTuning = () => {
+    returnTo.current = view
+    setView(returnView.current)
   }
-  if (page === 'model' || choosing)
+  const openProvider = (k: Provider) => {
+    focusDetail.current = true
+    point(undefined)
+    setP(k)
+    setView('provider')
+  }
+  const backToHome = () => {
+    focusProvider.current = p
+    point(undefined)
+    setView('home')
+  }
+  const openTuning = (mode: 'effort' | 'speed', from: 'home' | 'provider') => {
+    returnView.current = from
+    point(undefined)
+    setView(mode)
+  }
+  const canGoHome = visibleProviders.length > 1 || !singleExpandReviewer
+  const isHome = !q && !preview && view === 'home'
+  const isProvider = !q && !preview && view === 'provider'
+  if (page === 'model')
     return (
       <div
         className={'models model-picker' + (preview ? ' quota-preview' : '')}
+        data-view={q ? 'search' : preview ? 'preview' : view}
         onKeyDown={(e) => {
-          if (
-            (choosing || preview) &&
-            e.key === 'Escape' &&
-            !e.nativeEvent.isComposing &&
-            e.keyCode !== 229
-          ) {
+          if (e.key !== 'Escape' || e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (preview) {
             e.preventDefault()
             e.stopPropagation()
-            if (preview) backToUsage()
-            else back()
+            e.nativeEvent.stopPropagation()
+            backToUsage()
+          } else if (choosing) {
+            e.preventDefault()
+            e.stopPropagation()
+            e.nativeEvent.stopPropagation()
+            backFromTuning()
+          } else if (view === 'provider' && q) {
+            e.preventDefault()
+            e.stopPropagation()
+            e.nativeEvent.stopPropagation()
+            search('')
+            point(undefined)
+          } else if (view === 'provider' && !q && canGoHome) {
+            e.preventDefault()
+            e.stopPropagation()
+            e.nativeEvent.stopPropagation()
+            backToHome()
           }
         }}
       >
@@ -464,13 +576,25 @@ export function Picker({
               )
                 return
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                if (!q && !preview) {
+                  const items = [
+                    ...(list.current?.querySelectorAll<HTMLElement>(
+                      'button:not(:disabled)',
+                    ) || []),
+                  ].filter((x) => x.offsetWidth)
+                  if (items.length) {
+                    e.preventDefault()
+                    items.at(e.key === 'ArrowDown' ? 0 : -1)?.focus()
+                  }
+                  return
+                }
                 e.preventDefault()
                 const next = moveChoice(rows, target, e.key === 'ArrowDown' ? 1 : -1)
                 if (next) point(next.key)
               }
               if (e.key === 'Enter') {
                 e.preventDefault()
-                if (target && !e.repeat) void select(target)
+                if ((q || preview) && target && !e.repeat) void select(target)
               }
             }}
           />
@@ -483,58 +607,204 @@ export function Picker({
           </button>
         </div>
         <div className="row columns">
-          {!q && (
-            <div className="rail-list">
-              {(reviewers ?? providers).map((k) => (
-                <button
-                  className={p === k ? 'active' : ''}
-                  key={k}
-                  onClick={() => {
-                    setPage('model')
-                    point(undefined)
-                    setP(k)
-                  }}
-                >
-                  <Logo p={k} />
-                  <span className="grow">{names[k]}</span>
-                  <small>
-                    {(partner
-                      ? modelChoices(db, k, '', catalog(k)).filter((x) => x.model.id).length
-                      : catalog(k).filter((m) => m.id).length) || ''}
-                  </small>
-                </button>
-              ))}
-              {!reviewers && !t.heldDraft && !t.quote && (
-                <div className="collaboration-choice" role="group" aria-label="本轮协作">
-                  {[false, true].map((single) => (
-                    <button
-                      key={String(single)}
-                      aria-pressed={!!t.single === single}
-                      title={single ? '此任务仅使用当前模型' : '当前模型按需调度其他模型'}
-                      onClick={() =>
-                        act({ action: 'single', id: t.id, value: single ? 'yes' : 'no' })
-                      }
-                    >
-                      {single ? <UserRound /> : <UsersRound />}
-                      <span className="grow">{single ? '仅当前模型' : '自动协作'}</span>
-                      {!!t.single === single && <Check />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
           <div
             className="model-options grow"
             ref={list}
-            key={q ? 'search' : choosing ? page : p}
+            key={q ? 'search' : choosing ? view : isHome ? 'home' : 'provider-' + p}
             id="model-options"
             role={q ? 'listbox' : 'group'}
-            aria-label={q ? '搜索结果' : '可选型号'}
+            aria-label={
+              q
+                ? '搜索结果'
+                : isHome
+                  ? '选择厂商与型号'
+                  : choosing
+                    ? speed
+                      ? '速度'
+                      : '思考强度'
+                    : names[p] + ' 可选型号'
+            }
           >
-            {choosing ? (
+            {isHome ? (
+              <div className="provider-list">
+                {visibleProviders.map((k) => {
+                  const state = providerQuickChoice(db, t, k, { reviewers })
+                  const isActive = state.kind === 'direct' && state.active
+                  const tuningControls = isActive &&
+                    (!!config.efforts.length || config.fast) && (
+                      <div className="model-tuning row">
+                        {!!config.efforts.length && (
+                          <button
+                            data-setting="effort"
+                            title="思考强度"
+                            onClick={() => openTuning('effort', 'home')}
+                          >
+                            <ChartNoAxesColumnIncreasing />
+                            强度 <b>{levels[config.effort || ''] || '自动'}</b>
+                            <ChevronDown />
+                          </button>
+                        )}
+                        {config.fast && (
+                          <button
+                            data-setting="speed"
+                            title="速度"
+                            onClick={() => openTuning('speed', 'home')}
+                          >
+                            <Gauge />
+                            速度 <b>{t.fast ? '快速' : '标准'}</b>
+                            <ChevronDown />
+                          </button>
+                        )}
+                      </div>
+                    )
+                  const topLine = (extra?: React.ReactNode) => (
+                    <span className="provider-top">
+                      <b className="provider-name">{names[k]}</b>
+                      {state.accountBadge && (
+                        <span className="provider-badge ellipsis">{state.accountBadge}</span>
+                      )}
+                      <span
+                        className="provider-quota"
+                        data-tone={state.quotaTone}
+                        title={state.quotaTitle}
+                      >
+                        {state.quotaText}
+                      </span>
+                      {extra}
+                    </span>
+                  )
+                  if (state.kind === 'blocked')
+                    return (
+                      <div
+                        key={k}
+                        className="provider-row blocked"
+                        data-provider={k}
+                        data-reason={state.reason}
+                      >
+                        <div className="provider-blocked grow">
+                          <Logo p={k} />
+                          <span className="provider-body">
+                            {topLine()}
+                            <span className="provider-sub muted">{state.status}</span>
+                          </span>
+                        </div>
+                        {state.action && (
+                          <button
+                            className="provider-action"
+                            onClick={() => settings(k)}
+                          >
+                            {state.action === 'login' ? '登录说明' : '检查设置'}
+                          </button>
+                        )}
+                        {state.partnerCount > 0 && (
+                          <button
+                            className="provider-more provider-partner-entry"
+                            aria-label={'查看 ' + names[k] + ' 反重力只读型号'}
+                            title={'查看经反重力提供的 ' + state.partnerCount + ' 个只读型号'}
+                            onClick={() => openProvider(k)}
+                          >
+                            <span>反重力 {state.partnerCount}</span>
+                            <ChevronRight />
+                          </button>
+                        )}
+                      </div>
+                    )
+                  if (state.kind === 'expand')
+                    return (
+                      <div
+                        key={k}
+                        className="provider-row"
+                        data-provider={k}
+                        data-reason={state.reason}
+                      >
+                        <button
+                          className="provider-direct provider-expand"
+                          title={
+                            state.detail
+                              ? `${names[k]} · ${state.label}（${state.detail}）· 点击展开全部型号`
+                              : `${names[k]} · ${state.label} · 点击展开全部型号`
+                          }
+                          onClick={() => openProvider(k)}
+                        >
+                          <Logo p={k} />
+                          <span className="provider-body">
+                            {topLine()}
+                            <span
+                              className={
+                                'provider-sub' +
+                                (state.reason === 'choose' ? '' : ' warn')
+                              }
+                            >
+                              <span className="ellipsis">{state.label}</span>
+                              {state.detail && <small>{state.detail}</small>}
+                            </span>
+                          </span>
+                          <ChevronRight className="provider-chevron" />
+                        </button>
+                      </div>
+                    )
+                  const directTitle = [
+                    names[k],
+                    displayModel(state.choice.model),
+                    state.choice.model.id || '沿用 CLI 配置',
+                    state.accountBadge,
+                    state.quotaTitle,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                  const directBtn = (
+                    <button
+                      className={'provider-direct model-row' + (isActive ? ' active' : '')}
+                      aria-current={isActive || undefined}
+                      data-origin={state.origin}
+                      title={directTitle}
+                      onClick={() => {
+                        if (isActive) close(true)
+                        else void select(state.choice)
+                      }}
+                    >
+                      <Logo p={k} />
+                      <span className="provider-body">
+                        {topLine()}
+                        <span className="provider-sub">
+                          <span className="provider-model">
+                            {displayModel(state.choice.model)}
+                          </span>
+                          {state.subtitle && <small>{state.subtitle}</small>}
+                        </span>
+                      </span>
+                      {isActive && <Check className="provider-check" />}
+                    </button>
+                  )
+                  return (
+                    <div
+                      key={k}
+                      className={'provider-row' + (isActive ? ' selected-model' : '')}
+                      data-provider={k}
+                    >
+                      <div className="provider-main">
+                        {directBtn}
+                        {tuningControls}
+                      </div>
+                      <button
+                        className="provider-more"
+                        aria-label={'查看 ' + names[k] + ' 全部型号与账号'}
+                        title="全部型号与账号"
+                        onClick={() => openProvider(k)}
+                      >
+                        <ChevronRight />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : choosing ? (
               <div className="tuning-page">
-                <button className="tuning-back" onClick={back} aria-label="返回型号列表">
+                <button
+                  className="tuning-back"
+                  onClick={backFromTuning}
+                  aria-label="返回型号列表"
+                >
                   <ArrowLeft />
                   <span className="ellipsis">
                     {displayModel({ label: t.model, id: t.modelId || '' })}
@@ -551,14 +821,14 @@ export function Picker({
                     onClick={async () => {
                       if (
                         await act({
-                          action: page,
+                          action: view,
                           id: t.id,
                           provider: t.provider,
                           model: t.modelId,
                           value,
                         })
                       )
-                        back()
+                        backFromTuning()
                     }}
                   >
                     <span className="grow">
@@ -571,6 +841,28 @@ export function Picker({
               </div>
             ) : (
               <>
+                {isProvider && (
+                  <div className="provider-header row">
+                    {canGoHome && (
+                      <button
+                        className="provider-back"
+                        aria-label="返回厂商列表"
+                        title="返回厂商列表 (Esc)"
+                        onClick={backToHome}
+                      >
+                        <ArrowLeft />
+                        <span>返回</span>
+                      </button>
+                    )}
+                    <Logo p={p} />
+                    <b className="grow ellipsis">{names[p]}</b>
+                    {rows.filter((x) => !x.model.partner && x.model.id).length > 0 && (
+                      <small>
+                        {rows.filter((x) => !x.model.partner && x.model.id).length} 个型号
+                      </small>
+                    )}
+                  </div>
+                )}
                 {rows.map((choice, index) => {
                   const {
                     model: { label: m, id },
@@ -687,10 +979,7 @@ export function Picker({
                             <button
                               data-setting="effort"
                               title="思考强度"
-                              onClick={() => {
-                                point(undefined)
-                                setPage('effort')
-                              }}
+                              onClick={() => openTuning('effort', 'provider')}
                             >
                               <ChartNoAxesColumnIncreasing />
                               强度 <b>{levels[config.effort || ''] || '自动'}</b>
@@ -701,10 +990,7 @@ export function Picker({
                             <button
                               data-setting="speed"
                               title="速度"
-                              onClick={() => {
-                                point(undefined)
-                                setPage('speed')
-                              }}
+                              onClick={() => openTuning('speed', 'provider')}
                             >
                               <Gauge />
                               速度 <b>{t.fast ? '快速' : '标准'}</b>
@@ -762,6 +1048,13 @@ export function Picker({
                 {target && <small>↑ ↓ 选择　Enter 确认</small>}
               </>
             )}
+          </div>
+        ) : isHome ? (
+          <div className="row model-footer home-footer">
+            <small className="grow">
+              {reviewers ? '仅列未参与写入的审查候选' : '切换只改变接收者，不发送请求'}
+            </small>
+            <small>› 展开全部</small>
           </div>
         ) : (
           <div className="row model-footer">

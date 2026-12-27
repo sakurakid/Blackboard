@@ -72,21 +72,28 @@ const path = require('node:path')
     await p.keyboard.press('Escape')
     await p.getByText('体验本地示例').click()
     await p.getByTitle('切换模型').click()
-    assert((await p.locator('.model-footer').innerText()).includes('剩余'))
-    const choose = async (label) =>
-      p.locator('.rail-list').getByText(label, { exact: true }).click()
+    const choose = async (label) => {
+      const key = { Codex: 'codex', Google: 'google', Claude: 'claude' }[label]
+      if (await p.locator('.provider-back').count()) await p.locator('.provider-back').click()
+      await p
+        .locator('.provider-row[data-provider=' + key + '] :is(.provider-expand, .provider-more)')
+        .first()
+        .click()
+    }
     const rows = p.locator('.model-row')
     const shot = async (name) => {
       await p.waitForTimeout(200)
       const box = await p.locator('.float').boundingBox()
-      const trigger = await p.locator('.tools .model').boundingBox()
-      assert(box.y > 0 && Math.abs(box.y + box.height + 8 - trigger.y) < 2)
+      const composeBox = await p.locator('.box').boundingBox()
+      assert(box.y > 0 && Math.abs(box.y + box.height + 8 - composeBox.y) < 2)
       await p.screenshot({
         path: path.resolve('.local-data/screens/' + name + '.png'),
         scale: 'css',
         clip: { x: box.x - 12, y: box.y - 12, width: box.width + 24, height: box.height + 70 },
       })
     }
+    await choose('Codex')
+    assert((await p.locator('.model-footer').innerText()).includes('剩余'))
     assert((await rows.count()) > 1)
     console.log('Codex', (await rows.count()) - 1, await rows.first().innerText())
     await shot('live-codex')
@@ -107,14 +114,7 @@ const path = require('node:path')
     const settings = p.locator('.selected-model .model-tuning')
     const initial = await state()
     assert.equal(await p.locator('.tools [title="思考强度"],.tools [title="速度"]').count(), 0)
-    const choice = p.locator('.collaboration-choice')
-    assert.equal(await choice.locator('[aria-pressed=true]').innerText(), '自动协作')
-    await choice.getByText('仅当前模型', { exact: true }).click()
-    await choice.locator('[aria-pressed=true]').filter({ hasText: '仅本轮当前模型' }).waitFor()
-    assert((await state()).single)
-    await choice.getByText('自动协作', { exact: true }).click()
-    await choice.locator('[aria-pressed=true]').filter({ hasText: '自动协作' }).waitFor()
-    assert(!(await state()).single)
+    assert.equal(await p.locator('.collaboration-choice').count(), 0)
     const chooseSetting = async (title, value, screen) => {
       await settings.getByTitle(title).click()
       const option = p.locator('.tuning-choice[data-value="' + value + '"]')

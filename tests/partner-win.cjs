@@ -180,7 +180,10 @@ async function run() {
     const model = p.getByTitle('切换模型'),
       picker = p.locator('.model-picker')
     await model.click()
-    await picker.locator('.rail-list button').filter({ hasText: 'Claude' }).click()
+    const claudeRow = picker.locator('.provider-row[data-provider=claude].blocked')
+    await claudeRow.waitFor()
+    assert.match(await claudeRow.innerText(), /未登录/)
+    await claudeRow.locator('.provider-partner-entry').click()
     const rows = picker.locator('.model-row[data-route=partner]')
     assert.equal(await rows.count(), 2)
     await capture('partner-menu')
@@ -229,7 +232,34 @@ async function run() {
     await bar.getByRole('button', { name: '取消本轮指定' }).click()
     await model.click()
     const search = picker.getByPlaceholder('搜索模型…')
+    // Live search-refresh target disappearance: target a Claude model in a mixed
+    // query, remove it via refresh while Gemini stays, and verify Enter is a no-op.
+    await search.fill('high')
+    const targeted = picker.locator('.model-row[data-target]')
+    await targeted.waitFor()
+    while (!/Claude/.test(await targeted.innerText())) await search.press('ArrowDown')
+    const beforeDisappear = (await state()).tasks[0]
+    mode('gone')
+    await p.getByTitle('刷新型号和额度').click()
+    await p.waitForFunction(
+      async () => !(await window.desk.invoke({ action: 'get' })).refreshing,
+    )
+    await picker.locator('.model-row').filter({ hasText: 'Claude Opus' }).waitFor({ state: 'detached' })
+    assert.equal(await search.getAttribute('aria-activedescendant'), null)
+    assert.equal(await picker.locator('.model-row[data-target]').count(), 0)
+    await search.press('Enter')
+    assert.equal((await state()).tasks[0].provider, beforeDisappear.provider)
+    assert.equal((await state()).tasks[0].modelId, beforeDisappear.modelId)
+    assert.equal((await state()).tasks[0].direct, undefined)
+    await p.locator('.model-picker').waitFor()
+    mode('start')
+    await p.getByTitle('刷新型号和额度').click()
+    await p.waitForFunction(
+      async () => !(await window.desk.invoke({ action: 'get' })).refreshing,
+    )
+    await p.locator('button[title="刷新型号和额度"]:enabled').waitFor()
     await search.fill('claude-sonnet-high')
+    await picker.locator('.model-row').filter({ hasText: 'Claude Sonnet' }).waitFor()
     await search.press('Enter')
     await select.waitFor()
     assert.equal(await select.inputValue(), 'claude-sonnet-high')

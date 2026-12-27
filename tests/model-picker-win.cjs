@@ -94,13 +94,22 @@ async function verifySearch(p, shot, state) {
   assert.equal(await box.inputValue(), draft)
   assert.equal((await current()).runs.length, 0)
   await trigger.click()
-  await p.locator('.rail-list').getByText('Codex').click()
-  await p.locator('.model-row').getByText('默认模型').click()
+  await p.locator('.provider-row[data-provider=codex] .provider-direct').click()
   await p.locator('.float').waitFor({ state: 'detached' })
   assert.equal((await current()).provider, before.provider)
+  // Verify Esc layering: Home -> expand provider -> Esc returns to Home -> Esc closes.
+  await trigger.click()
+  await p.locator('.provider-row[data-provider=codex] .provider-more').click()
+  await p.locator('.provider-back').waitFor()
+  await p.keyboard.press('Escape')
+  await p.locator('.provider-list').waitFor()
+  assert.equal(await p.locator('.float').count(), 1)
+  await p.keyboard.press('Escape')
+  await p.locator('.float').waitFor({ state: 'detached' })
+  assert(await trigger.evaluate((el) => el === document.activeElement))
   await box.fill('')
   console.log(
-    'Model search: y offsets, focus, IME, wrap, Enter selection and draft',
+    'Model search: y offsets, focus, IME, wrap, Esc layering, Enter selection and draft',
     JSON.stringify(offsets),
   )
 }
@@ -112,13 +121,17 @@ async function verifyUnavailable(p, shot) {
   const input = p.getByPlaceholder('搜索模型…')
   await p.keyboard.press('Escape')
   await trigger.click()
-  await p.locator('.rail-list').getByText('Codex').click()
-  await p.locator('.model-row').getByText('默认模型').click()
+  await p.locator('.provider-row[data-provider=codex] .provider-direct').click()
   await p.locator('.float').waitFor({ state: 'detached' })
   const box = p.locator('.compose textarea')
   const prior = await box.inputValue()
   await box.fill('保留设置前的草稿')
   await trigger.click()
+  await p.locator('.provider-row[data-provider=claude].blocked').waitFor()
+  assert.match(
+    await p.locator('.provider-row[data-provider=claude] .provider-action').textContent(),
+    /检查设置/,
+  )
   await input.fill('claude')
   assert.equal(await p.locator('.model-row:disabled').count(), 4)
   await input.press('ArrowDown')

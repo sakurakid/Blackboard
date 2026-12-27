@@ -119,12 +119,13 @@ const { _electron } = require('playwright-core'),
       await title('切换模型')
       await shot('model')
       const trigger = await p.locator('.tools .model').boundingBox()
+      const composeBox = await p.locator('.box').boundingBox()
       const menu = await p.locator('.float').boundingBox()
       assert(
         Math.abs(trigger.x - menu.x) < 2 &&
           menu.x + menu.width <= (await p.evaluate(() => window.innerWidth)) - 9 &&
-          Math.abs(trigger.y - 8 - menu.y - menu.height) < 2,
-        'model menu not anchored',
+          Math.abs(composeBox.y - 8 - menu.y - menu.height) < 2,
+        'model menu not anchored above composer box',
       )
       await p.screenshot({
         path: path.join(output, 'model-detail.png'),
@@ -142,8 +143,7 @@ const { _electron } = require('playwright-core'),
       await shot('preflight')
       await p.keyboard.press('Escape')
       await p.locator('.tools .model').click()
-      await p.locator('.rail-list').getByText('Codex').click()
-      await p.locator('.model-row').getByText('默认模型').click()
+      await p.locator('.provider-row[data-provider=codex] .provider-direct').click()
       await p.locator('.compose textarea').fill('保留草稿并检查 429 分支。')
       await p.reload()
       await p.locator('.compose textarea').waitFor()

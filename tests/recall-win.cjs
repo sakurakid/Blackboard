@@ -204,8 +204,17 @@ console.log(JSON.stringify({type:'result',result:'周六八点四十分出发，
     await ready()
     await p.locator('.tools .model').click()
     const picker = p.locator('.model-picker')
-    await picker.locator('.rail-list button').filter({ hasText: 'Claude' }).click()
-    await picker.locator('.model-row:enabled').first().click()
+    const claudeDirect = picker.locator(
+      '.provider-row[data-provider=claude] .provider-direct:not(.provider-expand)',
+    )
+    if (await claudeDirect.count()) await claudeDirect.click()
+    else {
+      await picker
+        .locator('.provider-row[data-provider=claude] :is(.provider-expand, .provider-more)')
+        .first()
+        .click()
+      await picker.locator('.model-row:enabled').first().click()
+    }
     await picker.waitFor({ state: 'hidden' })
     await p.waitForFunction(
       async () => (await window.desk.invoke({ action: 'get' })).tasks[0].provider === 'claude',
