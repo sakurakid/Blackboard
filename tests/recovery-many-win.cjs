@@ -138,7 +138,9 @@ async function verifyConcurrentRecovery({
     const b = await make('运行测试', 'local-check')
     const before = await state()
     assert.equal(before.detail.testPlan.command, 'node --test')
-    await invoke('test', { id: b.id, version: before.detail.version })
+    const { version, testKey } = before.detail
+    assert(testKey)
+    await invoke('test', { id: b.id, version, testKey })
     await draft(b.id, '乙的下一条草稿')
     const c = await make('讨论安排', '')
     await send(c.id, '只读，请讨论读书计划')

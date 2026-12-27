@@ -216,6 +216,13 @@ async function run() {
   const invoke = (action, options = {}) =>
     p.evaluate((c) => window.desk.invoke(c), { action, ...options })
   const state = () => invoke('get')
+  const startTest = async (id) => {
+    const current = await state()
+    assert.equal(current.current, id)
+    const { version, testKey } = current.detail
+    assert(testKey)
+    return invoke('test', { id, version, testKey })
+  }
   const taskState = (db, id) => {
     const row = db.tasks.find((x) => x.id === id)
     if (!row) return ''
@@ -264,7 +271,7 @@ async function run() {
     await invoke('send', { id: t1, value: '修改 index.js，标识 T1_SEED', version: (await state()).detail.contextKey })
     await waitFor(async () => ['有改动', '测试失败'].includes(taskState(await state(), t1)), 'T1 finished')
     if (taskState(await state(), t1) === '有改动') {
-      await invoke('test', { id: t1, version: (await state()).detail.version })
+      await startTest(t1)
       await waitFor(async () => taskState(await state(), t1) === '测试失败', 'T1 test failed')
     }
 
@@ -274,7 +281,7 @@ async function run() {
     await invoke('draft', { id: t2, value: '只读核对脚本，标识 T2_FAIL' })
     await invoke('send', { id: t2, value: '只读核对脚本，标识 T2_FAIL', version: (await state()).detail.contextKey })
     await waitFor(async () => taskState(await state(), t2) === '失败', 'T2 run failed')
-    await invoke('test', { id: t2, version: (await state()).detail.version })
+    await startTest(t2)
     await waitFor(async () => taskState(await state(), t2) === '待核对', 'T2 cmd-only')
 
     // T3: interrupted packaging task with 升级说明.md + real zip + matching sha256
