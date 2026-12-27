@@ -43,17 +43,21 @@ function plan(args) {
 
 async function run(args) {
   const test = plan(args)
-  await withSuite((dir) => {
-    fs.mkdirSync(path.join(dir, '.local-data', 'checks'), { recursive: true })
-    const result = spawnSync(process.execPath, test.args, {
-      cwd: dir,
-      windowsHide: true,
-      stdio: 'inherit',
-      env: { ...process.env, TSX_TSCONFIG_PATH: test.config },
-    })
-    if (result.error) throw result.error
-    if (result.status !== 0) throw Error('测试未完成 ' + (result.signal || result.status))
-  })
+  await withSuite(
+    (dir) => {
+      fs.mkdirSync(path.join(dir, '.local-data', 'checks'), { recursive: true })
+      const result = spawnSync(process.execPath, test.args, {
+        cwd: dir,
+        windowsHide: true,
+        stdio: 'inherit',
+        env: { ...process.env, TSX_TSCONFIG_PATH: test.config },
+      })
+      if (result.error) throw result.error
+      if (result.status !== 0) throw Error('测试未完成 ' + (result.signal || result.status))
+    },
+    console,
+    { sourceTests: true },
+  )
 }
 
 if (require.main === module)

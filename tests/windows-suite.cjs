@@ -12,14 +12,39 @@ function local(parent) {
     throw Error('测试目录不能使用链接或重定向')
 }
 
-async function withSuite(run, log = console) {
+// Running our source tests inside Blackboard nests two sets of Git worktrees.
+// Keep room for the fixture and its Git metadata without changing other suites
+// or the TEMP inherited by any of the projects under test.
+function sourceBase(base) {
+  const app = process.env.LOCALAPPDATA
+  if (
+    process.platform !== 'win32' ||
+    process.env.BLACKBOARD_TEST_TMP ||
+    Buffer.byteLength(base) <= 64 ||
+    !/\\\.local-data\\(?:desktop|smoke-\d+-[a-f0-9]{8})\\temp$/i.test(base) ||
+    !app ||
+    !/^[a-z]:\\/i.test(app)
+  )
+    return base
+  const temp = path.join(app, 'Temp')
+  if (Buffer.byteLength(temp) >= Buffer.byteLength(base)) return base
+  try {
+    local(temp)
+    return fs.realpathSync.native(temp)
+  } catch {
+    return base
+  }
+}
+
+async function withSuite(run, log = console, { sourceTests = false } = {}) {
   // Keep the application copy and throwaway repositories off the project
   // volume. Expand Windows short paths before Electron and Git see them.
   const target = process.env.BLACKBOARD_TEST_TMP || os.tmpdir()
   if (!path.isAbsolute(target)) throw Error('测试临时目录必须是绝对路径')
   const root = path.resolve(target)
   if (process.env.BLACKBOARD_TEST_TMP || process.platform === 'win32') local(root)
-  const base = fs.realpathSync.native(root)
+  const resolved = fs.realpathSync.native(root)
+  const base = sourceTests ? sourceBase(resolved) : resolved
   local(base)
   const dir = fs.mkdtempSync(path.join(base, prefix))
   const id = randomUUID()

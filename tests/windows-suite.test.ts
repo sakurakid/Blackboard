@@ -8,6 +8,7 @@ const { withSuite } = require('./windows-suite.cjs') as {
   withSuite: (
     run: (dir: string) => unknown,
     log: Pick<Console, 'log' | 'error'>,
+    options?: { sourceTests: boolean },
   ) => Promise<void>
 }
 const quiet = { log: () => {}, error: () => {} }
@@ -55,6 +56,64 @@ test('Windows 套件只在指定绝对目录创建自己的副本，拒绝相对
     }
   }, quiet)
 })
+
+test(
+  'Windows 自测只缩短工作台嵌套目录，尊重显式路径且不借用链接',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    await withSuite(async (outer) => {
+      const user = path.join(outer, '用户')
+      const shorter = path.join(user, 'Temp')
+      const nested = path.join(
+        outer,
+        '工作台'.repeat(5),
+        '.local-data',
+        'smoke-123-abcdef01',
+        'temp',
+      )
+      const other = path.join(outer, '普通'.repeat(12), 'temp')
+      for (const root of [shorter, nested, other]) fs.mkdirSync(root, { recursive: true })
+      const keys = ['TEMP', 'TMP', 'BLACKBOARD_TEST_TMP', 'LOCALAPPDATA']
+      const prior = keys.map((key) => process.env[key])
+      const check = async (root: string, expected: string, sourceTests = true) => {
+        process.env.TEMP = process.env.TMP = root
+        await withSuite(
+          (dir) => {
+            assert.equal(path.dirname(dir), expected)
+            assert.notEqual(dir, outer)
+          },
+          quiet,
+          { sourceTests },
+        )
+        assert.equal(os.tmpdir(), root)
+      }
+      try {
+        delete process.env.BLACKBOARD_TEST_TMP
+        process.env.LOCALAPPDATA = user
+        await check(nested, shorter)
+        await check(nested, nested, false)
+        await check(other, other)
+        process.env.BLACKBOARD_TEST_TMP = other
+        await check(nested, other)
+        delete process.env.BLACKBOARD_TEST_TMP
+        const link = path.join(outer, 'redirect')
+        fs.symlinkSync(user, link, 'junction')
+        try {
+          process.env.LOCALAPPDATA = link
+          await check(nested, nested)
+        } finally {
+          fs.unlinkSync(link)
+        }
+        for (const root of [shorter, nested, other]) assert.deepEqual(fs.readdirSync(root), [])
+      } finally {
+        keys.forEach((key, i) => {
+          if (prior[i] === undefined) delete process.env[key]
+          else process.env[key] = prior[i]
+        })
+      }
+    }, quiet)
+  },
+)
 
 test('Windows suite removes only its own passing run, even with another suite open', async () => {
   await withSuite(async (outer) => {

@@ -30,6 +30,7 @@ npm run smoke:win
 ```
 
 - `npm test` 和 `npm run test:timeout` 用系统临时盘里的独立工作目录运行。默认最多并发 4 个测试文件。每次只检查并回收自己创建的目录，失败、标记不符、链接或共享文件会保留现场，控制台会打印 `Windows suite evidence` 和路径。需要较短路径时，可把 `BLACKBOARD_TEST_TMP` 设为已有本地目录的绝对路径。历史目录不会自动清理。
+  - 在小黑板内运行自己的源码测试时，工作台已有专属临时目录。Windows 的 [Git 目录长度检查](https://github.com/git/git/blob/v2.53.0/setup.c)会影响嵌套的工作树。仅当这个专属路径超过 64 个 UTF-8 字节，且本机 `%LOCALAPPDATA%\Temp` 已存在、路径更短并通过目录校验时，[源码测试](../tests/windows-suite.cjs)才会在那里新建本次独立目录。显式指定的 `BLACKBOARD_TEST_TMP` 始终优先。不会修改系统、Git 配置或其他项目的临时目录。
 - 要单路复现一项测试，可用 `npm test -- tests/continuation.test.ts --test-concurrency=1 --test-name-pattern=仅展示内嵌图片`。测试进程单独使用 [测试 Git 配置](../tests/gitconfig)，避免机器上的换行、身份和签名设置影响结果。正常运行时仍沿用目标项目的 Git 配置。
 - 本机 Windows 复测用四路并发，开启 Codex 本地回环。将大型协作用例文件放到靠前位置，避免最后只剩一个长套件。两轮各 490 项，489 通过、1 项跳过（本机没有独立 Claude CLI），总耗时分别约 237 秒和 378 秒。第二轮期间整机 CPU 一度满载，耗时不能当作固定上限。两轮均回收了自己的临时仓库，项目里的既有测试目录没有增减。
 - `npm run win` 先执行 TypeScript 检查，再编译主进程、工作进程、预加载脚本和界面，最后生成 `dist/windows/Blackboard.exe` 和所需资源。重新打包前关闭应用，保留 `dist/windows` 内的构建清单。
