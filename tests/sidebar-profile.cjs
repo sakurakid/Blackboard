@@ -144,12 +144,13 @@ async function measure(executablePath, count, similar) {
     const frames = await scroll(page)
     const open = await switchTasks(page, ids)
     const switched = await snapshot()
-    const projects = page.locator('.tree .project button[aria-expanded]')
+    const projects = page.locator('.tree .project button.grow[aria-expanded]')
     assert.equal(await projects.count(), 5)
     for (let i = 4; i >= 1; i--) await projects.nth(i).click()
     await page.waitForFunction(
       () =>
-        document.querySelectorAll('.tree .project button[aria-expanded=false]').length === 4,
+        document.querySelectorAll('.tree .project button.grow[aria-expanded=false]').length ===
+        4,
     )
     const compact = await switchTasks(page, ids)
     await check()

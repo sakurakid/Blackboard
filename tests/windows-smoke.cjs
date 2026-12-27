@@ -10,6 +10,7 @@ const scenarios = [
   ['saving-win'],
   ['recovery-win'],
   ['sidebar-win'],
+  ['sidebar-win', '--projects'],
   ['attention-win'],
   ['quota-win'],
   ['account-refresh-win'],

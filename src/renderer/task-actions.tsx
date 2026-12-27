@@ -1,35 +1,53 @@
 import React, { useLayoutEffect, useState } from 'react'
 import { Archive, ArchiveRestore, MoreHorizontal, SquarePen } from 'lucide-react'
-import { taskListVersion, type TaskIdentity } from '../shared'
+import {
+  projectVisibilityKey,
+  taskListVersion,
+  type Project,
+  type TaskIdentity,
+} from '../shared'
 import { Rename } from './collaboration'
 import { Floating, type Act } from './pickers'
 
-export type RowTarget = { id: string; version: string; label: string; origin?: HTMLElement }
+export type RowTarget = {
+  id: string
+  version: string
+  label: string
+  origin?: HTMLElement
+  project?: true
+}
 
 // Keep the navigation and menu buttons as siblings. A secondary click or
 // Shift+F10 must never select a conversation or acknowledge its unread result.
-export function TaskEntry({
-  task,
-  hint,
+export function RowEntry({
+  item,
+  label,
   expanded,
   open,
   children,
 }: {
-  task: TaskIdentity
-  hint?: string
+  item: TaskIdentity | Project
+  label: string
   expanded: boolean
   open: (anchor: HTMLElement, target: RowTarget) => void
   children: React.ReactNode
 }) {
   const trigger = React.useRef<HTMLButtonElement>(null)
-  const label = hint ? task.title + ' · ' + hint : task.title
+  const project = 'path' in item
+  if (project && item.discussion) return <div className="row project">{children}</div>
   const show = (origin?: HTMLElement) => {
-    if (trigger.current)
-      open(trigger.current, { id: task.id, version: taskListVersion(task), label, origin })
+    if (!trigger.current) return
+    open(trigger.current, {
+      id: item.id,
+      label,
+      version: project ? projectVisibilityKey(item) : taskListVersion(item),
+      ...(project ? { project: true } : {}),
+      origin,
+    })
   }
   return (
     <div
-      className="task-entry"
+      className={project ? 'row project' : 'task-entry'}
       onContextMenu={(e) => {
         e.preventDefault()
         if (!expanded) show()
@@ -45,9 +63,9 @@ export function TaskEntry({
       {children}
       <button
         ref={trigger}
-        className="task-more"
-        aria-label={'更多操作 · ' + label}
-        title="更多操作 · Shift+F10"
+        className={project ? 'project-more' : 'task-more'}
+        aria-label={(project ? '项目操作 · ' : '更多操作 · ') + label}
+        title={(project ? '项目操作' : '更多操作') + ' · Shift+F10'}
         aria-haspopup="menu"
         aria-expanded={expanded}
         onClick={() => show()}

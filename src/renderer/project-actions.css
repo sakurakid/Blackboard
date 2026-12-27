@@ -1,0 +1,76 @@
+.tree .project {
+  position: relative;
+}
+.tree .project .project-more {
+  flex: none;
+  justify-content: center;
+}
+@media (hover: hover) and (pointer: fine) {
+  /* The second action takes no space while the title is at rest. */
+  .tree .project .project-more {
+    position: absolute;
+    right: 30px;
+  }
+  .tree .project:is(:hover, :focus-within, :has(.project-more[aria-expanded='true'])):has(.project-more) .grow {
+    margin-right: 30px;
+  }
+  .tree .project:has(.project-more[aria-expanded='true']) button.project-more {
+    opacity: 1;
+    color: var(--accent);
+    background: var(--selected);
+  }
+}
+.project-commands small {
+  white-space: nowrap;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.hidden-notice {
+  margin: 4px 10px 6px;
+  padding: 3px 3px 3px 10px;
+  font-size: 12px;
+  background: var(--selected);
+  border-radius: 8px;
+  gap: 2px;
+  color: var(--soft);
+}
+.hidden-notice button {
+  min-height: 28px;
+  color: var(--accent);
+  padding: 4px 6px;
+  font-size: 12px;
+  flex: none;
+}
+.hidden-notice button:last-child {
+  color: var(--dim);
+}
+.hidden-notice svg.lucide {
+  width: 14px;
+}
+.hidden-projects > small {
+  display: block;
+  color: var(--dim);
+  padding: 4px 9px;
+}
+.hidden-projects button.task {
+  display: flex;
+  gap: 8px;
+  min-height: 32px;
+  padding: 5px 9px;
+}
+.hidden-projects button .grow {
+  min-width: 0;
+  text-align: left;
+}
+.hidden-projects button svg.lucide {
+  width: 15px;
+  color: var(--dim);
+}
+.hidden-notice small {
+  color: var(--dim);
+}
+.hidden-projects button > small {
+  flex: none;
+  color: var(--blue);
+}

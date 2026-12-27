@@ -4,6 +4,7 @@ import {
   ChevronRight,
   CircleAlert,
   Folder,
+  EyeOff,
   Loader,
   MessageCircle,
   Plus,
@@ -21,7 +22,7 @@ import { projectLabel, searchText } from './project-labels'
 import { taskAgent, taskHints, titleOffsets, titleCut } from './sidebar-info'
 import { attentionSummary } from './attention'
 import { taskIndicator } from './task-indicator'
-import { TaskEntry, type RowTarget } from './task-actions'
+import { RowEntry, type RowTarget } from './task-actions'
 import { TaskLine } from './task-line'
 
 type Commands = {
@@ -140,6 +141,20 @@ export function useTaskList(
       }
     }
     const groups = [...projects.values()]
+    // Keep all groups for search, recents and attention, even when the
+    // ordinary sidebar does not show them. Include folders with no tasks.
+    const hiddenProjects = groups
+      .filter(({ project }) => !!project.hiddenFromSidebar && !project.discussion)
+      .map(({ project }) => project)
+    const restoreRows =
+      filter !== '全部' || (!searching && !q)
+        ? []
+        : hiddenProjects.filter((project) => {
+            if (!q) return true
+            if (projects.get(project.id)?.items.length) return false
+            const title = searchText(projectLabel(project, hints))
+            return terms.every((word) => title.includes(word))
+          })
     const priority: string[] = []
     const replies: string[] = []
     if (attentionCounts.total && !q && (filter === '待查看' || filter === '全部')) {
@@ -153,6 +168,8 @@ export function useTaskList(
 
     return {
       groups,
+      hiddenProjects,
+      restoreRows,
       pathOnly,
       projects,
       states,
@@ -226,14 +243,26 @@ export const ProjectTasks = memo(function ProjectTasks({
   return (
     <>
       {groups.map(({ project, hidden, items, issues, active, unread }) => {
+        if (project.hiddenFromSidebar && !fixedGroups) return null
         if (!items.length && (project.discussion || q || filter !== '全部')) return null
         return (
           <section key={project.id}>
-            <div className="row project">
+            <RowEntry
+              item={project}
+              label={projectLabel(project, hints)}
+              expanded={expanded === project.id}
+              open={(el, row) => commands.current.openRow(el, row)}
+            >
               <button
                 aria-expanded={!hidden}
+                id={'project-' + project.id}
+                aria-keyshortcuts={project.discussion ? undefined : 'Shift+F10'}
                 disabled={fixedGroups}
-                title={project.discussion ? '自由讨论' : project.path}
+                title={
+                  project.discussion
+                    ? '自由讨论'
+                    : (project.hiddenFromSidebar ? '已从侧栏隐藏 · ' : '') + project.path
+                }
                 className="grow"
                 onClick={() =>
                   commands.current.collapse(
@@ -244,13 +273,23 @@ export const ProjectTasks = memo(function ProjectTasks({
                 }
               >
                 <span className="project-symbol" aria-hidden="true">
-                  {project.discussion ? <MessageCircle /> : <Folder />}
+                  {project.discussion ? (
+                    <MessageCircle />
+                  ) : project.hiddenFromSidebar ? (
+                    <EyeOff />
+                  ) : (
+                    <Folder />
+                  )}
                   {!fixedGroups && (hidden ? <ChevronRight /> : <ChevronDown />)}
                 </span>
-                {hints.has(project.id) ? (
+                {hints.has(project.id) || project.hiddenFromSidebar ? (
                   <span className="project-identity">
                     <b className="ellipsis">{project.name}</b>
-                    <small className="ellipsis">{hints.get(project.id)}</small>
+                    <small className="ellipsis">
+                      {[project.hiddenFromSidebar && '已隐藏', hints.get(project.id)]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </small>
                   </span>
                 ) : (
                   <b className="ellipsis">{project.name}</b>
@@ -281,7 +320,7 @@ export const ProjectTasks = memo(function ProjectTasks({
                   <Plus />
                 </button>
               )}
-            </div>
+            </RowEntry>
             {!hidden &&
               items.map((item) => {
                 const { compared, provider } = taskAgent(item)
@@ -376,9 +415,9 @@ const TaskRow = memo(function TaskRow(props: RowProps) {
     unread,
   } = props
   return (
-    <TaskEntry
-      task={props}
-      hint={hint}
+    <RowEntry
+      item={props}
+      label={hint ? title + ' · ' + hint : title}
       expanded={expanded}
       open={(el, row) => commands.current.openRow(el, row)}
     >
@@ -406,6 +445,6 @@ const TaskRow = memo(function TaskRow(props: RowProps) {
         />
         {hint && <small className="task-hint ellipsis">{hint}</small>}
       </button>
-    </TaskEntry>
+    </RowEntry>
   )
 })

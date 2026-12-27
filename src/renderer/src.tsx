@@ -18,6 +18,7 @@ import { ThreadFind, type FindHandle } from './thread-find'
 import { projectHints, projectLabel } from './project-labels'
 import { rememberTask, recentTasks } from './recent'
 import { TaskActions, type RowTarget } from './task-actions'
+import { HiddenNotice, HiddenProjects, ProjectActions, useProjectVisibility } from './project-actions'
 import { TaskSwitcher, hasPendingNote } from './task-switcher'
 import { useTaskList, useTaskCommands, ProjectTasks } from './project-tasks'
 import { selectRows, type RowSelection } from './task-selection'
@@ -128,6 +129,7 @@ import {
   type Direct,
   type Provider,
   type Snapshot,
+  type Project,
   selectedTask,
   type Task,
 } from '../shared'
@@ -481,6 +483,7 @@ function App() {
       if (c.action === 'direct') setUnsent('')
       if (
         c.firstKey ||
+        c.action === 'projectVisibility' ||
         ['mark', 'archive', 'rename', 'select', 'review', 'sample', 'new', 'talk', 'close'].includes(
           c.action,
         )
@@ -1099,7 +1102,9 @@ function App() {
       show('new')
     }
   }
-  const firstProject = db?.projects.find((item) => !item.discussion)
+  const firstProject =
+    db?.projects.find((item) => !item.discussion && !item.hiddenFromSidebar) ??
+    db?.projects.find((item) => !item.discussion)
   const create = (id?: string) => {
     if (!firstProject) return void add()
     setPid(id || (!discussing && p?.id) || firstProject.id)
@@ -1407,6 +1412,7 @@ function App() {
       </button>
     </div>
   )
+  const visibility = useProjectVisibility(db, act)
   const list = useTaskList(
     view?.rows,
     db?.projects,
@@ -1427,6 +1433,8 @@ function App() {
   })
   const {
     groups,
+    hiddenProjects,
+    restoreRows,
     pathOnly,
     projects,
     states,
@@ -1496,8 +1504,31 @@ function App() {
     })
   }
   const targetRow = pop?.row && db?.tasks.find((item) => item.id === pop.row!.id)
+  const targetFolder = pop?.row?.project ? projects.get(pop.row.id)?.project : undefined
+  const restoreProject = async (project: Project) => {
+    const original = search.current
+    if (!(await visibility.change(project))) return
+    if (
+      original &&
+      original === search.current &&
+      original.value === q &&
+      document.activeElement === original
+    ) {
+      setQ('')
+      original.blur()
+      requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return
+        const trigger = document.getElementById('project-' + project.id)
+        trigger?.focus({ preventScroll: true })
+        trigger?.scrollIntoView({ block: 'nearest' })
+      })
+    }
+  }
   const lastTasks = searching && !terms.length && filter === '全部' ? recentRows() : null
-  const results = lastTasks ?? (searching || q ? groups.flatMap(({ items }) => items) : [])
+  const results = [
+    ...(lastTasks ?? (searching || q ? groups.flatMap(({ items }) => items) : [])),
+    ...restoreRows,
+  ]
   // Preserve the default Enter target when another project only matches by its path.
   const first =
     !lastTasks && pathOnly.size
@@ -2196,7 +2227,11 @@ function App() {
                     search.current?.blur()
                     input.current?.focus()
                   } else if (e.key === 'Enter') {
-                    if (!e.repeat && highlighted) void choose(highlighted)
+                    if (!e.repeat && highlighted) {
+                      const project = restoreRows.find((p) => p.id === highlighted)
+                      if (project) void restoreProject(project)
+                      else void choose(highlighted)
+                    }
                   } else if (results.length && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
                     const down = e.key === 'ArrowDown'
                     const index =
@@ -2328,6 +2363,18 @@ function App() {
                 ))}
               </section>
             )}
+            {!lastTasks &&
+              !q &&
+              filter === '全部' &&
+              !!hiddenProjects.length &&
+              !groups.some(
+                ({ project, items }) =>
+                  !project.hiddenFromSidebar && (!project.discussion || items.length),
+              ) && (
+                <button className="empty-list" onClick={() => search.current?.focus()}>
+                  查看已隐藏项目
+                </button>
+              )}
             {!lastTasks && (
               <ProjectTasks
                 list={list}
@@ -2337,7 +2384,24 @@ function App() {
                 commands={commands}
               />
             )}
+            <HiddenProjects
+              projects={restoreRows}
+              hints={hints}
+              highlighted={highlighted}
+              restore={restoreProject}
+            />
           </div>
+          {visibility.previous && (
+            <HiddenNotice
+              key={visibility.previous.hiddenFromSidebar}
+              project={visibility.previous}
+              parent={hints.get(visibility.previous.id)}
+              busy={busy}
+              change={visibility.change}
+              until={visibility.until}
+              dismiss={visibility.dismiss}
+            />
+          )}
           {!!archived && (
             <button
               aria-pressed={filter === '已归档'}
@@ -3281,7 +3345,20 @@ function App() {
         </button>
         <Usage db={db} open={pop?.kind === 'usage'} toggle={picker('usage')} />
       </footer>
-      {pop?.row && (
+      {pop?.row?.project ? (
+        <ProjectActions
+          key={pop.row.id}
+          anchor={pop.el}
+          target={pop.row}
+          project={targetFolder}
+          running={
+            !!targetFolder && taskRows.some((item) => item.pid === targetFolder.id && inFlight(item))
+          }
+          busy={busy || !!db.saveIssue}
+          close={hide}
+          change={visibility.change}
+        />
+      ) : pop?.row && (
         <TaskActions
           key={pop.row.id}
           anchor={pop.el}

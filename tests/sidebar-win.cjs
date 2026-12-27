@@ -44,7 +44,11 @@ finish()
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   const screenshot = (name) =>
-    p.screenshot({ path: path.join(screens, name + '.png'), scale: 'css' })
+    p.screenshot({
+      path: path.join(screens, name + '.png'),
+      scale: 'css',
+      animations: 'disabled',
+    })
   const release = (name) => fs.writeFileSync(path.join(dir, name), 'go')
   const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
   const box = p.locator('.compose textarea')
@@ -65,6 +69,20 @@ finish()
     await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setSize(860, 600),
     )
+    if (process.argv.includes('--projects')) {
+      await require('./project-visibility-win.cjs')({
+        app,
+        p,
+        dir,
+        box,
+        state,
+        search,
+        screenshot,
+        release,
+      })
+      assert.deepEqual(errors, [])
+      return
+    }
     // Seed saved titles through the normal desktop command handler.
     await p.evaluate(async (id) => {
       for (let i = 1; i <= 12; i++) {
