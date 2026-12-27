@@ -12,7 +12,7 @@ import {
 import { reviewOptions, reviewPairs } from '../src/reviewers'
 import { Engine } from '../src/main/engine'
 import { commit, git, hash } from '../src/main/workspace'
-import { providers, type Provider } from '../src/shared'
+import { blockedDetail, providers, status, taskFlags, type Provider } from '../src/shared'
 import { file, scenario, until } from './team-fixture'
 
 function controls({ e, t, act }: ReturnType<typeof scenario>) {
@@ -123,6 +123,8 @@ test('一方失败仅重试该方，双方的账号和工具都要保持一致�
   )
   assert(!t.direct)
   assert.equal(t.draft, '核对边界')
+  assert.equal(status(t), '审查 1/2')
+  assert.deepEqual(taskFlags(status(t)), { failed: false, blocked: true, running: false })
   const ok = t.runs[0].id
   const basis = e.detail(t, { excluding: t.runs[0].dispatch!.id })
   assert(!basis.warning)
@@ -141,6 +143,7 @@ test('一方失败仅重试该方，双方的账号和工具都要保持一致�
     for (const key of ['account', 'path'] as const) {
       const saved = tool[key]
       tool[key] += '-changed'
+      assert(e.snapshot().changedReviewRetry)
       assert.throws(retry, /型号或账号已变化/)
       tool[key] = saved
     }
@@ -149,6 +152,7 @@ test('一方失败仅重试该方，双方的账号和工具都要保持一致�
   retry()
   await done()
   assert.equal(t.runs[0].id, ok)
+  assert(!taskFlags(status(t)).blocked)
   assert.deepEqual(
     t.runs.map((r) => r.answer),
     ['已完成的机密意见', '补发意见'],
@@ -387,12 +391,18 @@ test('重试首位只发送原版材料，下一条草稿和另一位的意见�
     t.runs.map((r) => r.state),
     ['失败', '已完成'],
   )
+  assert.equal(status(t), '审查 1/2')
+  assert.equal(blockedDetail(t), 'Codex 审查未完成')
   const first = t.runs[0]
   const before = t.board
   act('board', '新增的约束')
   assert.throws(retry, /上下文|材料/)
   act('board', before)
-  e.handle({ action: 'talk' })
+  const switched = e.handle({ action: 'talk' })
+  assert(typeof switched !== 'string')
+  const sidebar = switched.tasks.find((item) => item.id === t.id)!
+  assert.equal(status(sidebar), '审查 1/2')
+  assert.equal(sidebar.summary?.detail, 'Codex 审查未完成')
   assert.throws(retry, /切换/)
   act('select')
   assert.equal(calls().length, 2)

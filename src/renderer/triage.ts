@@ -2,6 +2,8 @@ import {
   edits,
   testIssueLabel,
   lastError,
+  partialReview,
+  reviewerName,
   latestTurnRuns,
   limitLabel,
   nativeAccountLabel,
@@ -192,6 +194,10 @@ export function triageState(
       summary = '改动已完成，尚待另一模型复核'
     }
     actions.push({ kind: 'step', label: '步骤详情', runId: r.id, title: '查看本步骤详情' })
+  } else if (r && opts.statusText === partialReview) {
+    badge = partialReview
+    summary = [reviewerName(r) + ' 未完成', oneLine(r.error || '')].filter(Boolean).join(' · ')
+    actions.push({ kind: 'step', label: '步骤详情', runId: r.id, title: '查看未完成的审查' })
   } else if (r && r.state !== '已完成') {
     tone = r.state === '失败' ? 'red' : 'gold'
     const limit = limitLabel(r)

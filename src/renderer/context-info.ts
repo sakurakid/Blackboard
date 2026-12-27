@@ -2,7 +2,7 @@ import { directKey, matchesAnswer, matchesComparison, reviewRevision } from '../
 import { reviewOptions } from '../reviewers'
 import { partnerProblem } from '../partner'
 import { redact } from '../redact'
-import { levels, names, references, type Snapshot, type Task } from '../shared'
+import { dualReview, levels, names, references, type Snapshot, type Task } from '../shared'
 import { firstTitle, turnMessage, turnModel, turnScope } from '../turn-options'
 import { current, needsReselection } from './provider-settings'
 
@@ -34,7 +34,9 @@ export function contextInfo(db: Snapshot, t: Task, draft: string) {
       : direct?.kind === 'synthesis'
         ? !matchesComparison(direct, d?.comparison)
         : direct?.kind === 'review' &&
-          (!direct.revision || reviewRevision(t, d) !== direct.revision)
+          (!direct.revision ||
+            reviewRevision(t, d) !== direct.revision ||
+            (dualReview(direct) && !!db.changedRecipients))
   const scope = turnScope(t, project, turnMessage(draft, direct), direct)
   const checkout = scope.checkout && turnScope(t, project, draft, direct).checkout
   const write = scope.writing || checkout

@@ -3,7 +3,6 @@ import { startMerge } from './branch-merge'
 import { undo } from './checkpoints'
 import {
   directKey,
-  dualReview,
   matchesAnswer,
   reviewRevision,
   reviewSnapshot,
@@ -56,6 +55,7 @@ import {
   taskFlags,
   needsAttention,
   merging,
+  dualReview,
   lastError,
   packageFile,
   edits,
@@ -889,8 +889,19 @@ export class Engine {
     if (t) snapshot.inputTurn = this.draftTurns.current(t)
     if (t && !live && detail && !detail.warning && !detail.customLog)
       snapshot.runRevision = this.history.savedRuns(t)
-    if (t && !live && detail) {
+    if (t && !live && detail && !unavailable) {
       snapshot.reviewKey = this.quickReview(t, detail)?.key
+      const last = t.runs.at(-1)?.dispatch
+      if (
+        !t.direct &&
+        last?.direct &&
+        dualReview(last.direct) &&
+        t.runs.some(
+          (r) => r.dispatch?.id === last.id && (r.state === '失败' || r.state === '已中断'),
+        ) &&
+        last.direct.reviewerKey !== recipientRevision(this, t, last.direct.providers)
+      )
+        snapshot.changedReviewRetry = true
       if (t.quote) snapshot.quoteKey = this.quoteKey(t, detail)
       else if (t.heldDraft) snapshot.recallKey = this.recallKey(t)
     }

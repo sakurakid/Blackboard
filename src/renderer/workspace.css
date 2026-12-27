@@ -1047,6 +1047,49 @@ main:has(.jump-latest) .compose::before {
   margin-left: auto;
 }
 
+.dual-review > .row {
+  gap: 10px;
+}
+.review-names,
+.review-person {
+  min-width: 0;
+  gap: 6px;
+}
+.review-names {
+  position: relative;
+  min-height: 28px;
+  color: var(--text);
+}
+.review-person img,
+.review-names > svg.lucide {
+  flex: none;
+}
+.review-names > svg.lucide {
+  width: 14px;
+  color: var(--dim);
+}
+.review-names.selectable {
+  border-radius: 7px;
+  padding: 0 7px;
+  background: var(--selected);
+}
+.review-names.selectable:hover {
+  color: var(--accent);
+}
+.review-names:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* Keep a single native chooser. The two labels above it can each truncate
+   independently without hiding the second destination. */
+.review-names select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
 .pair-recipients > .row {
   gap: 8px;
 }

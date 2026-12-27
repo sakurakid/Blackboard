@@ -20,6 +20,24 @@ fs.appendFileSync(__dirname+'/calls',name+'\n')
 if (name==='claude' && args.includes('acceptEdits')){
   fs.writeFileSync('升级说明.md','# 升级指南\n\n解压到现有目录，覆盖全部文件。\n')
   console.log(JSON.stringify({type:'result',result:'已更新升级说明，新版已验证，可以直接覆盖安装。'}))
+}else if(fs.existsSync(__dirname+'/dual')){
+  if(!input.includes('独立审阅当前改动') || !input.includes('必须保留用户配置') || !input.includes('覆盖全部文件') || input.includes('新版已验证'))process.exit(18)
+  if(name==='codex' && args.includes('read-only')){
+    fs.writeFileSync(__dirname+'/first-review',input,{flag:'wx'})
+    const text='安装目录里已有配置，覆盖前要备份。'+'\n\n'+'补充兼容性和异常恢复测试。'.repeat(105)
+    console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))
+    console.log(JSON.stringify({type:'turn.completed'}))
+  }else if(name==='agy' && args.includes('gemini-local-pro')){
+    const deny=JSON.parse(args[args.indexOf('--settings')+1]).permissions.deny
+    if(!deny.includes('command(*)') || !deny.includes('write_file(*)') || args.includes('accept-edits'))process.exit(12)
+    if(!fs.existsSync(__dirname+'/second-review')){
+      fs.writeFileSync(__dirname+'/second-review',input,{flag:'wx'})
+      console.error('临时连接中断')
+      process.exit(1)
+    }
+    fs.writeFileSync(__dirname+'/retry-review',input,{flag:'wx'})
+    console.log(JSON.stringify({event:'result',result:{status:'SUCCESS',response:'升级失败后缺少还原说明。'}}))
+  }else process.exit(19)
 }else if(name==='agy' && args.includes('gemini-local-pro')){
   const deny=JSON.parse(args[args.indexOf('--settings')+1]).permissions.deny
   if(!deny.includes('command(*)') || !deny.includes('write_file(*)') || args.includes('accept-edits'))process.exit(12)
@@ -43,6 +61,8 @@ async function run() {
   const dir = fs.mkdtempSync(path.join(base, 'check-ui-'))
   const bins = ['codex', 'claude', 'agy'].map((k) => writeCli(dir, k, script))
   if (process.argv.includes('--long-quote')) fs.writeFileSync(path.join(dir, 'long-quote'), '1')
+  const dual = process.argv.includes('--dual')
+  if (dual) fs.writeFileSync(path.join(dir, 'dual'), '1')
   const env = desktopEnv(dir)
   for (const key of ['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR']) env[key] = dir
   delete env.ANTHROPIC_BASE_URL
@@ -302,6 +322,13 @@ async function run() {
     assert.equal(new Set(widths).size, 1, JSON.stringify(widths))
     assert.equal(await p.locator('.side').count(), 0)
     await resize(860, 600)
+    if (dual) {
+      await require('./dual-review-win.cjs')({
+        p, box, invoke, read, resize, shot, id: task.id, sample: db.current,
+      })
+      assert.deepEqual(errors, [])
+      return
+    }
     await shot('author')
     // Verify 3-click Claude -> Gemini review path and zero overlap with a long draft
     const longReviewNote =

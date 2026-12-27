@@ -1,4 +1,5 @@
 import {
+  dualReview,
   type AnswerSource,
   type Direct,
   type Provider,
@@ -35,10 +36,6 @@ export function matchesAnswer(source: AnswerSource | undefined, d?: Detail) {
         x.id === source.id && x.provider === source.provider && x.revision === source.revision,
     )
   )
-}
-
-export function dualReview(target?: Direct) {
-  return target?.kind === 'review' && target.providers.length === 2
 }
 
 export function directKey(target?: Direct) {

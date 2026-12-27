@@ -1,4 +1,4 @@
-import { pairOptions, reviewOptions } from '../reviewers'
+import { pairOptions, reviewOptions, reviewPairs } from '../reviewers'
 import {
   directKey,
   matchesAnswer,
@@ -20,6 +20,8 @@ import {
 import {
   names,
   taskListVersion,
+  dualReview,
+  reviewerName,
   type TaskIdentity,
   providers,
   type Detail,
@@ -64,7 +66,28 @@ export function shortcuts(db: Snapshot, task: Task) {
       ? pairOptions(task, choices, (p) => db.tools[p].catalog || [])
       : []
   const allowed = !task.closed && !task.single && task.access !== 'write'
+  const combinations =
+    allowed &&
+    !task.quote &&
+    !task.heldDraft &&
+    !task.proposal &&
+    !db.detail?.changes.some((c) => c.kind === '?') &&
+    others.length >= 2
+      ? reviewPairs(task, others, (p) => db.tools[p].catalog || [])
+      : []
+  const dualIssue = !dualReview(task.direct)
+    ? ''
+    : !revision || task.direct?.revision !== revision
+      ? '改动已变化，请取消后重新选择'
+      : db.changedRecipients
+        ? '型号或账号已变化，请取消后重新选择'
+        : !combinations.some((row) => row.every((p) => task.direct!.providers.includes(p)))
+          ? '两位审查人已不可用，请取消后重新选择'
+          : ''
   return {
+    combinations,
+    dualIssue,
+    unknown: !!review?.unknown,
     pairs,
     followers,
     lostAnswer,
@@ -79,6 +102,7 @@ export function shortcuts(db: Snapshot, task: Task) {
     synthesizer: synthesizers.includes(task.provider) ? task.provider : synthesizers[0],
     staleSource:
       lostAnswer ||
+      !!dualIssue ||
       (task.direct?.kind === 'follow'
         ? !!db.changedRecipients
         : task.direct?.kind === 'pair'
@@ -196,6 +220,8 @@ export function Resume({
   const dispatch = task.runs.at(-1)?.dispatch
   if (!dispatch?.planner && !dispatch?.direct) return null
   const follow = dispatch.direct?.kind === 'follow'
+  const dual = dualReview(dispatch.direct)
+  if (dual && (task.direct || task.heldDraft || task.single || task.proposal)) return null
   if (
     (task.single && !follow && !dispatch.direct?.reviewerKey) ||
     (task.direct?.source && directKey(task.direct) !== directKey(dispatch.direct))
@@ -205,6 +231,21 @@ export function Resume({
     (r) => r.dispatch?.id === dispatch.id && (r.state === '失败' || r.state === '已中断'),
   )
   if (!failed.length) return null
+  if (dual && dispatch.direct) {
+    const changed =
+      failed.some((r) => r.reviewChanged) ||
+      !dispatch.direct.revision ||
+      reviewRevision(task, db.detail) !== dispatch.direct.revision
+    const unavailable = db.changedReviewRetry || failed.some((r) => !available(db, r.provider))
+    if (changed || unavailable)
+      return (
+        <div className="retry-actions row">
+          <small className="gold" role="status">
+            {changed ? '改动已变化，请重新审查' : '审查人已变化或不可用，请重新选择'}
+          </small>
+        </div>
+      )
+  }
   const onlyReview =
     !!dispatch.direct?.reviewerKey ||
     (dispatch.direct?.kind === 'pair' && failed.every((r) => r.dispatch?.index === 1))
@@ -240,27 +281,35 @@ export function Resume({
   return (
     <div className="retry-actions row">
       <button
-        className={onlyReview ? 'retry-step retry-review' : 'retry-step'}
+        className={
+          dual ? 'retry-step retry-dual' : onlyReview ? 'retry-step retry-review' : 'retry-step'
+        }
         disabled={busy}
         onClick={() => retry()}
         title={
-          onlyReview
-            ? '保留执行结果，只请指定复核人重新核对同一版本'
-            : follow
-              ? '只用原来的回答和提问重试，不附本次草稿'
-              : conflict
-                ? '保留已完成的改动，按顺序继续处理冲突文件'
-                : '沿用已完成的结果，使用各模型当前账号重试'
+          dual
+            ? '仅向未完成的审查人重发原始材料，不附其他意见和当前草稿'
+            : onlyReview
+              ? '保留执行结果，只请指定复核人重新核对同一版本'
+              : follow
+                ? '只用原来的回答和提问重试，不附本次草稿'
+                : conflict
+                  ? '保留已完成的改动，按顺序继续处理冲突文件'
+                  : '沿用已完成的结果，使用各模型当前账号重试'
         }
       >
         <RefreshCw />
-        {onlyReview
-          ? '只重试复核'
-          : follow
-            ? '重试追问 · ' + names[failed[0].provider]
-            : conflict
-              ? '按顺序重试'
-              : '重试未完成的步骤'}
+        {dual
+          ? failed.length === 1
+            ? '只重试 ' + reviewerName(failed[0])
+            : '重试两位审查人'
+          : onlyReview
+            ? '只重试复核'
+            : follow
+              ? '重试追问 · ' + names[failed[0].provider]
+              : conflict
+                ? '按顺序重试'
+                : '重试未完成的步骤'}
       </button>
       {!!options.length && (
         <button

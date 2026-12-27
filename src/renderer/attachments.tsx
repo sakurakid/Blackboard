@@ -1,7 +1,7 @@
 import { compareLabel } from '../direct'
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { FileText, ImagePlus, Plus, MessagesSquare, UserCheck } from 'lucide-react'
+import { FileText, ImagePlus, Plus, MessagesSquare, ScanEye, UserCheck } from 'lucide-react'
 import { type Provider } from '../shared'
 import { Floating, type Act } from './pickers'
 import './attachments.css'
@@ -61,6 +61,7 @@ export function useImages(
     startPaste?: () =>
       { inputTurn: number | Promise<number | undefined>; finish: () => void } | undefined
     assign?: () => void
+    review?: () => void
     compare?: Provider[]
     choose: () => void
   },
@@ -216,28 +217,42 @@ export function useImages(
                 <ImagePlus />
                 添加图片<kbd aria-hidden="true">{pasteShortcut}</kbd>
               </button>
-              {shortcuts && !disabledForText && (shortcuts.assign || shortcuts.compare) && (
-                <>
-                  <small>本轮协作 · 确认后发送</small>
-                  {shortcuts.assign && (
-                    <button
-                      onClick={() => {
-                        close()
-                        shortcuts.assign?.()
-                      }}
-                    >
-                      <UserCheck />
-                      指定执行和复核
-                    </button>
-                  )}
-                  {shortcuts.compare && (
-                    <button onClick={prepare}>
-                      <MessagesSquare />
-                      {compareLabel(shortcuts.compare.length)}
-                    </button>
-                  )}
-                </>
-              )}
+              {shortcuts &&
+                !disabledForText &&
+                (shortcuts.assign || shortcuts.review || shortcuts.compare) && (
+                  <>
+                    <small>本轮协作 · 确认后发送</small>
+                    {shortcuts.assign && (
+                      <button
+                        onClick={() => {
+                          close()
+                          shortcuts.assign?.()
+                        }}
+                      >
+                        <UserCheck />
+                        指定执行和复核
+                      </button>
+                    )}
+                    {shortcuts.review && (
+                      <button
+                        title="先核对两位审查人，再分别发送同一份材料"
+                        onClick={() => {
+                          close()
+                          shortcuts.review?.()
+                        }}
+                      >
+                        <ScanEye />
+                        两人独立审查
+                      </button>
+                    )}
+                    {shortcuts.compare && (
+                      <button onClick={prepare}>
+                        <MessagesSquare />
+                        {compareLabel(shortcuts.compare.length)}
+                      </button>
+                    )}
+                  </>
+                )}
             </div>
           </Floating>,
           document.body,

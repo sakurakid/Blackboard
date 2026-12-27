@@ -1,6 +1,12 @@
 import React, { useMemo, useRef } from 'react'
 import { ChevronRight, X } from 'lucide-react'
-import type { Direct, Snapshot, Task, ReviewPreview } from '../shared'
+import {
+  dualReview,
+  type Direct,
+  type Snapshot,
+  type Task,
+  type ReviewPreview,
+} from '../shared'
 import { reviewRevision } from '../direct'
 import { contextInfo, previewText } from './context-info'
 import { Logo } from './quota'
@@ -165,7 +171,11 @@ function Materials({
                 pair: '执行和复核',
                 follow: '沿回答继续',
                 compare: '分别回答',
-                review: info.reviewUnknown ? '只读审阅' : '独立审阅',
+                review: dualReview(direct)
+                  ? '两人独立审查'
+                  : info.reviewUnknown
+                    ? '只读审阅'
+                    : '独立审阅',
                 synthesis: '综合意见',
                 partner: '仅本轮',
               }[direct.kind]

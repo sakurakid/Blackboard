@@ -52,10 +52,10 @@ import { artifactValue, latestPackage, triageState, type TriageAction } from './
 import { partnerProblem } from '../partner'
 import { reselectModel, turnScope } from '../turn-options'
 import { needsReselection } from './provider-settings'
-import { FollowBar, PairBar, PartnerBar, RecipientBar } from './recipients'
+import { DualReviewBar, DualReviewSource, FollowBar, PairBar, PartnerBar, RecipientBar } from './recipients'
 import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
 import { draftKey, lockedRead, sameQuestion, unanswered } from '../recall'
-import { testIssueLabel, quoteLimit } from '../shared'
+import { dualReview, testIssueLabel, quoteLimit } from '../shared'
 import { Opinion, Quoting, QuoteSelection, selectedOpinion } from './review-quote'
 import { Turns, commitAnchor } from './turns'
 import { useImages } from './attachments'
@@ -610,6 +610,7 @@ function App() {
     return () => window.removeEventListener('focus', read)
   }, [t?.id, t?.unread, modal, paused, atEnd, db?.saveIssue, offline, generation])
   const direct = t?.direct
+  const dual = dualReview(direct)
   const choice = t || db?.firstChoice
   const recipient = !direct && choice?.provider
   const signedOut = recipient && db && current(db, recipient).info?.signedOut
@@ -730,6 +731,10 @@ function App() {
     assign:
       !direct && !quote && options?.pairs.length
         ? () => setRecipients('pair', options.pairs[0])
+        : undefined,
+    review:
+      !direct && !quote && options?.combinations.length && !db?.saveIssue && !offline
+        ? () => setRecipients('review', options.combinations[0])
         : undefined,
     compare: direct || quote ? undefined : options?.compare,
     choose: compare,
@@ -1894,7 +1899,9 @@ function App() {
                 : direct?.kind === 'pair'
                   ? '写下要改什么，以及复核时要注意什么…'
                   : direct?.kind === 'review'
-                    ? reviewPrompt
+                    ? dual
+                      ? '可填写审查重点，留空则按默认要求审查'
+                      : reviewPrompt
                     : direct?.kind === 'follow'
                       ? '围绕选中的回答继续提问…'
                       : direct?.kind === 'synthesis'
@@ -1933,9 +1940,17 @@ function App() {
   const dropzone = pictures.dragging && <div className="dropzone">松开添加图片</div>
   const sendButton = (
     <button
-      className={'send' + (running ? ' stopping' : '')}
-      title={running ? stopLabel : quote && !draft.trim() ? '请写下你的要求再发送引用' : '发送'}
-      aria-label={running ? stopLabel : '发送'}
+      className={'send' + (running ? ' stopping' : dual ? ' dual-send' : '')}
+      title={
+        running
+          ? stopLabel
+          : dual
+            ? options?.dualIssue || '两家分别收到相同材料和附图，独立只读审查，不互传意见，各自使用额度'
+            : quote && !draft.trim()
+              ? '请写下你的要求再发送引用'
+              : '发送'
+      }
+      aria-label={running ? stopLabel : dual ? '发给 2 家' : '发送'}
       disabled={
         busy ||
         (!running &&
@@ -1955,6 +1970,8 @@ function App() {
           <Square fill="currentColor" />
           <span className="sr-text">{stopLabel}</span>
         </>
+      ) : dual ? (
+        '发给 2 家'
       ) : (
         <ArrowUp />
       )}
@@ -2835,6 +2852,17 @@ function App() {
                     refreshing={!!db.refreshing}
                     cancel={() => action('direct', '')}
                   />
+                ) : dual && direct && options ? (
+                  <DualReviewBar
+                    task={t}
+                    target={direct}
+                    db={db}
+                    pairs={options.combinations}
+                    issue={options.dualIssue}
+                    busy={busy}
+                    choose={(providers) => setRecipients('review', providers)}
+                    cancel={() => action('direct', '')}
+                  />
                 ) : (
                   direct &&
                   options?.recipients && (
@@ -2900,7 +2928,13 @@ function App() {
                   {pictures.button}
                   {!direct && modelChoice}
                   <div className="foot row">
-                    {direct ? (
+                    {dual && options ? (
+                      <DualReviewSource
+                        detail={d}
+                        unknown={options.unknown}
+                        attribution={options.attribution}
+                      />
+                    ) : direct ? (
                       <>
                         <span>
                           {direct.kind === 'pair' ? '执行可写 · 复核只读' : '本轮只读'}

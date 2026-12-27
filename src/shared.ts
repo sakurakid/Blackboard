@@ -123,6 +123,10 @@ export type Direct = {
   providers: Provider[]
   revision?: string
 }
+export function dualReview(target?: Direct) {
+  return target?.kind === 'review' && target.providers.length === 2
+}
+
 export type Dispatch = {
   direct?: Direct
   relays?: [string, Recovery][]
@@ -386,6 +390,7 @@ export type Snapshot = Omit<State, 'tasks'> & {
   saveIssue?: string
   confirmPartner?: true
   changedRecipients?: true
+  changedReviewRetry?: true
   runRevision?: string
   reuseRuns?: true
 }
@@ -469,11 +474,26 @@ export function lastError(t: Task) {
   const latest = latestTurnRuns(t)
   return latest.find((r) => r.state === '失败') || latest.find((r) => r.state === '已中断')
 }
+export function reviewerName(run: Pick<Run, 'provider' | 'modelId'>) {
+  return run.provider === 'google' && run.modelId?.startsWith('gemini-')
+    ? 'Gemini'
+    : names[run.provider]
+}
+
+export const partialReview = '审查 1/2'
+
+function oneReviewDone(t: Task, r: Run) {
+  const dispatch = r.dispatch
+  return !!dispatch && dualReview(dispatch.direct) && !r.reviewChanged &&
+    t.runs.some((run) => run.dispatch?.id === dispatch.id &&
+      run.provider !== r.provider && run.state === '已完成' && !run.reviewChanged)
+}
+
 export function taskFlags(state: string) {
   const failed =
     state === '失败' || state === '测试失败' || state === '复核未完成' ||
     state === '无有效用例' || state === '部分未实测' || state === '测试未运行'
-  const blocked = failed || state === '待复核' || state === '待核对' || state === '待写入' || state === '已中断'
+  const blocked = failed || state === partialReview || state === '待复核' || state === '待核对' || state === '待写入' || state === '已中断'
   const running = state === '执行中' || state === '测试中'
   return { failed, blocked, running }
 }
@@ -502,7 +522,7 @@ export function status(t: TaskListItem) {
     if (r.dispatch.index === 1 && r.state !== '已完成') return '复核未完成'
     if (r.dispatch.index === 0 && r.state === '已完成') return '待复核'
   }
-  if (r && r.state !== '已完成') return r.state
+  if (r && r.state !== '已完成') return oneReviewDone(t, r) ? partialReview : r.state
   if (t.commit && t.integration?.source === t.commit && t.integration.state === '已合并')
     return '已合并'
   if (t.commit) return '已提交'
@@ -544,6 +564,7 @@ export function blockedDetail(t: Task): string | undefined {
       return r.state === '已中断' ? '复核已中断' : '复核步骤未完成'
     if (r.dispatch.index === 0 && r.state === '已完成') return '改动待复核'
   }
+  if (r && state === partialReview) return reviewerName(r) + ' 审查未完成'
   if (r && r.state !== '已完成') return r.state === '已中断' ? '执行已中断' : limitLabel(r) || '执行失败'
   return undefined
 }

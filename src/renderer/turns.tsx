@@ -13,7 +13,14 @@ import {
   ScanEye,
   Pin,
 } from 'lucide-react'
-import { names, type AnswerSource, type Task, type Run } from '../shared'
+import {
+  names,
+  dualReview,
+  reviewerName,
+  type AnswerSource,
+  type Task,
+  type Run,
+} from '../shared'
 import { sameAnswer } from './same-answer'
 import { Opinion, QuoteButton } from './review-quote'
 import { CopyText, PreviewImage, Rich } from './outputs'
@@ -255,7 +262,14 @@ function Answer({
     >
       <div className="by row">
         <Logo p={run.provider} />
-        <b className="ellipsis" title={run.model}>
+        <b
+          className="ellipsis"
+          title={
+            dualReview(run.dispatch?.direct)
+              ? [run.model, run.accountLabel || run.account].filter(Boolean).join(' · ')
+              : run.model
+          }
+        >
           {displaySender(run)}
         </b>
         {(run.dispatch?.direct?.kind === 'review' || run.dispatch?.direct?.kind === 'pair') && (
@@ -342,7 +356,10 @@ function SummarySlot() {
   return React.useContext(SummaryAction)
 }
 
-function ComparisonLinks({ finished }: { finished: Run[] }) {
+function ComparisonLinks({ finished, summary }: { finished: Run[]; summary: boolean }) {
+  const first = finished[0]
+  const hasQuestion = !first.dispatch?.direct?.defaultReview || !!first.attachments?.length
+  const title = summary ? sender : reviewerName
   function jump(button: HTMLButtonElement, id?: string) {
     const turn = button.closest('article')
     const target = id
@@ -356,23 +373,27 @@ function ComparisonLinks({ finished }: { finished: Run[] }) {
 
   return (
     <nav className="compare-links row" aria-label="本轮回答导航">
-      <button onClick={(e) => jump(e.currentTarget)} title="回到本轮问题">
-        <ArrowUp />
-        原问题
-      </button>
-      <span className="divider" />
+      {hasQuestion && (
+        <>
+          <button onClick={(e) => jump(e.currentTarget)} title="回到本轮问题">
+            <ArrowUp />
+            原问题
+          </button>
+          <span className="divider" />
+        </>
+      )}
       {finished.map((r) => (
         <button
           key={r.id}
-          title={'跳到 ' + sender(r) + ' 的回答'}
+          title={'跳到 ' + title(r) + ' 的回答'}
           aria-controls={'run-' + r.id}
           onClick={(e) => jump(e.currentTarget, r.id)}
         >
           <Logo p={r.provider} />
-          {sender(r)}
+          {title(r)}
         </button>
       ))}
-      <SummarySlot />
+      {summary && <SummarySlot />}
     </nav>
   )
 }
@@ -392,10 +413,13 @@ function Turn({
   const failure = runs.find((r) => r.state === '失败') || runs.find((r) => r.state === '已中断')
   const finished = runs.filter((r) => r.state === '已完成')
   const comparison = !active && dispatch?.direct?.kind === 'compare'
-  const links = comparison && finished.length >= 2 && finished.some(needsNavigation)
+  const dual = dualReview(dispatch?.direct)
+  const links =
+    !active && (comparison || dual) && finished.length >= 2 && finished.some(needsNavigation)
   const native = runs.some((r) => r.native)
   const isolated = runs.find((r) => r.isolated && r.files?.length)
   const grouped =
+    !dual &&
     dispatch &&
     dispatch.steps.length > 1 &&
     (native ? active || !!failure || runs.some((r) => r.files?.length) : first.mode === '修改')
@@ -424,11 +448,15 @@ function Turn({
   return (
     <article
       className={
-        grouped ? 'turn batch' : dispatch?.direct?.kind === 'compare' ? 'turn separate' : 'turn'
+        grouped
+          ? 'turn batch'
+          : dispatch?.direct?.kind === 'compare' || dual
+            ? 'turn separate'
+            : 'turn'
       }
     >
       <Question run={first} />
-      {links && <ComparisonLinks finished={finished} />}
+      {links && <ComparisonLinks finished={finished} summary={comparison} />}
       {collapsed.length > 0 && (
         <details className="work-summary">
           <summary className="row">

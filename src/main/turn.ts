@@ -4,7 +4,6 @@ import { sender } from '../partner'
 import {
   directJobs,
   directKey,
-  dualReview,
   matchesAnswer,
   matchesComparison,
   reviewRevision,
@@ -40,7 +39,7 @@ import { hash } from './workspace'
 import { gitStamp, reviewTree } from './review-stamp'
 import { pruneReferences } from './suggestions'
 import { randomUUID } from 'node:crypto'
-import { date, names, providers, turnRoot, type Provider, type Run, type Task } from '../shared'
+import { date, dualReview, names, providers, turnRoot, type Provider, type Run, type Task } from '../shared'
 import type { Engine } from './engine'
 import { loadImage, storeImages } from './images'
 import { coordinator, predecessors, readPlan, readInquiry, overlaps, type Job } from './planning'

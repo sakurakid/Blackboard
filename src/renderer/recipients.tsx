@@ -1,7 +1,18 @@
 import React, { useState } from 'react'
-import { ArrowLeftRight, ArrowRight, Quote, Check, Plus, X } from 'lucide-react'
+import { ArrowLeftRight, ArrowRight, ChevronDown, Quote, Check, Plus, X } from 'lucide-react'
 import type { recipientState } from '../direct'
-import { names, type Detail, type Model, type Direct, type Provider } from '../shared'
+import {
+  names,
+  type Detail,
+  type Model,
+  type Direct,
+  type Provider,
+  type Task,
+  type Snapshot,
+} from '../shared'
+import { turnModel } from '../turn-options'
+import { Logo, accountName } from './quota'
+import { current } from './provider-settings'
 
 const list = (providers: Provider[]) => providers.map((p) => names[p]).join(' · ')
 
@@ -264,6 +275,147 @@ export function PairBar({
         </div>
       )}
     </div>
+  )
+}
+
+export function DualReviewBar({
+  task,
+  target,
+  db,
+  pairs,
+  issue,
+  busy,
+  choose,
+  cancel,
+}: {
+  task: Task
+  target: Direct
+  db: Snapshot
+  pairs: Provider[][]
+  issue: string
+  busy: boolean
+  choose: (next: Provider[]) => void
+  cancel: () => void
+}) {
+  const label = (p: Provider) => {
+    const tool = db.tools[p]
+    const profile = current(db, p)
+    const { model } = turnModel(task, p, tool.catalog || [])
+    const name = !model || model === '默认模型' ? names[p] : model
+    const alias =
+      profile && (!profile.native || tool.profiles.length > 1) ? accountName(profile, true) : ''
+    return alias ? name + ' · ' + alias : name
+  }
+  const description = target.providers
+    .map((p) => {
+      const profile = current(db, p)
+      const selected = turnModel(task, p, db.tools[p].catalog || [])
+      return [names[p], selected.model, profile && accountName(profile)]
+        .filter(Boolean)
+        .join(' · ')
+    })
+    .join('\n')
+  const multiple = pairs.length > 1 && !issue
+  const value = target.providers.join('/')
+  return (
+    <div className="direct-recipients dual-review">
+      <div className="row">
+        <b>独立审查</b>
+        <div
+          className={'row review-names' + (multiple ? ' selectable' : '')}
+          title={description}
+        >
+          {target.providers.map((p, i) => (
+            <React.Fragment key={p}>
+              {!!i && <Plus aria-hidden="true" />}
+              <span className="row review-person">
+                <Logo p={p} />
+                <span className="ellipsis">{label(p)}</span>
+              </span>
+            </React.Fragment>
+          ))}
+          {multiple && (
+            <>
+              <ChevronDown aria-hidden="true" />
+              <select
+                aria-label="审查组合"
+                value={value}
+                disabled={busy}
+                onChange={(e) => {
+                  const pair = pairs.find((pair) => pair.join('/') === e.target.value)
+                  if (pair) choose(pair)
+                }}
+              >
+                {pairs.map((pair) => (
+                  <option key={pair.join('/')} value={pair.join('/')}>
+                    {pair.map(label).join(' + ')}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+        </div>
+        <button
+          type="button"
+          className="cancel-recipients"
+          aria-label="取消本轮指定"
+          title="取消独立审查，保留草稿"
+          disabled={busy}
+          onClick={cancel}
+        >
+          <X />
+        </button>
+      </div>
+      {issue && (
+        <div role="status" className="recipient-warning">
+          {issue}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function DualReviewSource({
+  detail,
+  unknown,
+  attribution,
+}: {
+  detail: Detail
+  unknown: boolean
+  attribution: string
+}) {
+  const basis = detail.reviewBasis
+  const note = unknown
+    ? basis?.count
+      ? '部分来源未知'
+      : '缺来源与要求'
+    : !basis?.count
+      ? '未附原始要求'
+      : basis.clipped || basis.partial
+        ? '要求不全'
+        : ''
+  const summary = detail.diffSummary
+  const title = [
+    attribution,
+    !basis?.count
+      ? '未附原始要求'
+      : basis.clipped || basis.partial
+        ? '部分原始要求缺失或有省略'
+        : '',
+    detail.diffNote || summary,
+    '只读审查 ' + detail.diffCount + ' 个文件',
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return (
+    <span className="dual-source ellipsis" title={title}>
+      只读
+      {note && <span className="gold"> · {note}</span>}
+      {summary && (
+        <span className={summary === '已附差异' ? undefined : 'gold'}> · {summary}</span>
+      )}
+      {!note && !!detail.diffCount && ' · ' + detail.diffCount + ' 个文件'}
+    </span>
   )
 }
 

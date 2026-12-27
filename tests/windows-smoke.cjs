@@ -26,6 +26,7 @@ const scenarios = [
   ['collaboration-smoke'],
   ['pair-win'],
   ['quick-review-win'],
+  ['quick-review-win', '--dual'],
   ['return-triage-win'],
   ['dependencies-smoke'],
   ['performance-win', '1', '--fallback'],
