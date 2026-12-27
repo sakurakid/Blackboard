@@ -391,6 +391,25 @@ test('测试未结束时手动停止，保留实际改动，不再派发复核',
   assert(fs.existsSync(path.join(t.dir, 'time.test.mjs')))
 })
 
+test('复核只收到已核实的跳过和待办数，不需要共享整份日志或差异', async (ctx) => {
+  const { e, t, act, send, stdin, done } = scenario(ctx, {
+    codex: [
+      file(
+        'summary.test.mjs',
+        "import test from 'node:test';test('ok',()=>{});test.skip('private-case');test.todo('later')\n",
+      ),
+    ],
+    claude: [{ answer: '还有两条未验证。' }],
+  })
+  act('includeDiff', 'no')
+  select(e, t)
+  send('编写自动化测试')
+  await done()
+  assert.equal(t.test?.state, '通过')
+  assert.match(stdin('claude-0'), /通过 1\/3 · 跳过 1 · 待办 1/)
+  assert.doesNotMatch(stdin('claude-0'), /private-case|测试输出（最近/)
+})
+
 test('测试改写了实际结果，复核人不会收到已过期的材料', async (ctx) => {
   const { e, t, send, done, calls } = scenario(ctx, {
     codex: [

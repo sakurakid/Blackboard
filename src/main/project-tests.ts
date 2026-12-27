@@ -273,10 +273,16 @@ export function runTests(
   } else checkScript()
   function finish(code: number | null) {
     clearTimeout(timer)
-    const { state: evidence, counts, empty } = report.finish(code === 0)
+    const summary = report.finish(code === 0)
+    const { state: evidence, counts, empty } = summary
     const plain = stripVTControlCharacters(output).trim()
     if (!stopped && (code === 0 || evidence === 'failed' || empty))
-      result.evidence = { version: 1, counts, empty }
+      result.evidence = {
+        version: 1,
+        counts,
+        empty,
+        ...(code === 0 && 'breakdown' in summary ? { breakdown: summary.breakdown } : {}),
+      }
     const note =
       go &&
       code !== 0 &&

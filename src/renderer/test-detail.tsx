@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowRight, ChevronRight, FlaskConical } from 'lucide-react'
-import type { Command, Detail, Task } from '../shared'
+import { testBreakdown, type Command, type Detail, type Task } from '../shared'
 import type { Act } from './pickers'
 
 // Keep the existing action lock until a fresh snapshot can replace the rejected
@@ -52,6 +52,7 @@ export function TestDetail({
   const test = task.test
   const stale = test?.state === '已过期'
   const current = stale ? undefined : test
+  const details = testBreakdown(current)
   const command = plan?.command || current?.command
   const junit = command?.startsWith('JUnit 4 ')
   const previousCommand = stale && test.command !== command && test.command !== '项目测试'
@@ -111,6 +112,7 @@ export function TestDetail({
         {blocked && <p className="gold">{blocked}</p>}
         {unmerged && <p className="gold">测试只覆盖当前工作树，未包含尚未汇入的改动。</p>}
         {notice}
+        {details && <p className="test-breakdown">{details}</p>}
         {current?.state === '仅命令成功' && (
           <p className="gold">
             未确认有用例通过。核对脚本与输出后，可人工确认本次本地提交。自动合并仍需可识别的测试结果。

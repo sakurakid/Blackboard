@@ -4,6 +4,7 @@ import { pathKey } from '../reviewers'
 import {
   names,
   testIssueLabel,
+  testBreakdown,
   providers,
   turnRoot,
   type AnswerSource,
@@ -29,6 +30,7 @@ export function projectEvidence(
   reviewing: boolean,
   state = test?.state,
 ) {
+  const details = state === '通过' && testBreakdown(test)
   const report =
     test && state !== '测试中'
       ? '项目测试 ' +
@@ -39,6 +41,7 @@ export function projectEvidence(
         ((state === '通过' || state === '失败') && test.evidence?.counts
           ? ' ' + test.evidence.counts
           : '') +
+        (details ? ' · ' + details : '') +
         (includeOutput && test.output && state !== '已过期'
           ? '\n测试输出（最近 4000 字）\n' + test.output.slice(-4000)
           : '')

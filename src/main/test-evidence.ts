@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from 'node:util'
-import type { TestResult } from '../shared'
+import type { TestBreakdown, TestResult } from '../shared'
 
 // Exit status alone cannot tell a test run from a successful build or an empty
 // suite. Recognise common runner summaries, never a loose "1 passed" in a log.
@@ -31,6 +31,7 @@ export class TestReport {
   private uncounted = false
   private pass = 0
   private total = 0
+  private breakdown?: TestBreakdown = { skipped: 0, todo: 0 }
   private maven?: 'start' | 'running' | 'summary' | 'counted' | 'complete'
 
   constructor(format?: 'maven') {
@@ -77,7 +78,10 @@ export class TestReport {
         if (prefix !== this.block.prefix || i <= this.block.last) this.invalid = true
         this.block.values[i] = n
         this.block.last = i
-      } else if (name === 'pass' && !n) this.auxiliary = true
+      } else {
+        this.breakdown = undefined
+        if (name === 'pass' && !n) this.auxiliary = true
+      }
       return
     }
     this.closeBlock()
@@ -86,14 +90,24 @@ export class TestReport {
 
   private closeBlock() {
     if (!this.block) return
-    const [total, , pass, fail, cancelled = 0, skipped = 0, todo = 0] = this.block.values
+    const { values } = this.block
+    const [total, , pass, fail, cancelled = 0, skipped = 0, todo = 0] = values
     this.block = undefined
     if (!total) this.empty = true
     if (pass + fail + cancelled + skipped + todo !== total) this.invalid = true
-    else this.count(pass, total)
+    else {
+      // A missing field may be fine for the existing verdict, but a breakdown
+      // requires every Node counter in every batch, including explicit zeroes.
+      const complete = keys.every((_, index) => Number.isSafeInteger(values[index]))
+      this.count(pass, total, complete ? { skipped, todo } : undefined)
+    }
   }
 
-  private count(passed: number, total: number) {
+  private count(passed: number, total: number, details?: TestBreakdown) {
+    if (details && this.breakdown) {
+      this.breakdown.skipped += details.skipped
+      this.breakdown.todo += details.todo
+    } else this.breakdown = undefined
     if (!passed && !this.failed) this.empty = true
     this.pass += passed
     this.total += total
@@ -240,6 +254,15 @@ export class TestReport {
       (!this.failed || this.pass !== this.total)
         ? this.pass + '/' + this.total
         : undefined
+    const { breakdown } = this
+    if (
+      state === 'passed' &&
+      counts &&
+      !this.auxiliary &&
+      breakdown &&
+      (breakdown.skipped || breakdown.todo)
+    )
+      return { state, counts, breakdown }
     const empty = this.pass || this.uncounted ? ('partial' as const) : ('all' as const)
     return state === 'empty' ? { state, counts, empty } : { state, counts }
   }

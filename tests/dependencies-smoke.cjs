@@ -87,7 +87,13 @@ async function whileLocked(file, check) {
   fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n.env*\npnpm-lock.yaml\n')
   fs.writeFileSync(
     path.join(repo, 'compare.test.js'),
-    "const diff=require('diff');require('node:test')('compare',()=>require('node:assert').equal(diff.diffChars('a','ab')[1].value,'b'))\n",
+    [
+      "const diff=require('diff'),test=require('node:test')",
+      "test('compare',()=>require('node:assert').equal(diff.diffChars('a','ab')[1].value,'b'))",
+      "test.skip('远程样本')",
+      "test.todo('离线大文件')",
+      '',
+    ].join('\n'),
   )
   git('add', '.')
   git('commit', '-m', 'initial')
@@ -202,7 +208,15 @@ async function whileLocked(file, check) {
       .getByText(/测试通过/)
       .first()
       .waitFor()
-    assert.equal((await state()).tasks[0].test.state, '通过')
+    const result = await state()
+    assert.equal(result.tasks[0].test.state, '通过')
+    assert.match(result.detail.context, /通过 1\/3 · 跳过 1 · 待办 1/)
+    assert.doesNotMatch(result.detail.context, /测试输出（最近/)
+    await page.locator('.test-link').first().click()
+    assert.equal(await dialog.locator('.test-breakdown').innerText(), '跳过 1 · 待办 1')
+    assert.match(await dialog.locator('.test-command').innerText(), /通过 · 1\/3/)
+    await page.screenshot({ path: path.join(evidence, 'dependency-counts.png'), scale: 'css' })
+    await dialog.getByRole('button', { name: '关闭', exact: true }).last().click()
     assert(!fs.existsSync(path.join(task.dir, 'node_modules')))
     assert(!fs.existsSync(path.join(task.dir, '.env.local')))
     assert.equal(git('status', '--porcelain').length, 0)
@@ -217,6 +231,8 @@ async function whileLocked(file, check) {
     await dialog.getByText(/包管理器配置冲突/).waitFor()
     assert.equal(await dialog.locator('.borrow-test, .primary').count(), 0)
     assert.equal((await state()).tasks[0].test.state, '已过期')
+    assert.equal(await dialog.locator('.test-breakdown').count(), 0)
+    assert.doesNotMatch((await state()).detail.context, /跳过 1 · 待办 1/)
     await dialog.getByRole('button', { name: '关闭', exact: true }).last().click()
     fs.renameSync(
       path.join(task.dir, 'package-lock.json'),

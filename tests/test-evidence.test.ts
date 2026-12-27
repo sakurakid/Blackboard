@@ -136,6 +136,84 @@ test('跨数据块汇总真实用例，失败和跳过不会被截断日志冲�
   })
 })
 
+test('完整 Node 汇总注明跳过和待办，不从总数差值或混合日志猜原因', () => {
+  const run = (...chunks: string[]) => {
+    const parser = new TestReport()
+    for (const chunk of chunks) parser.append(chunk)
+    return parser.finish()
+  }
+  const spec =
+    'ℹ tests 547\nℹ suites 0\nℹ pass 545\nℹ fail 0\nℹ cancelled 0\nℹ skipped 2\nℹ todo 0'
+  const tap = '# tests 3\n# suites 0\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 1'
+  const extra = { skipped: 2, todo: 0 }
+  const first = { state: 'passed', counts: '545/547', breakdown: extra }
+  assert.deepEqual(run(spec), first)
+  assert.deepEqual(
+    run('✔ active\n', ...spec.replaceAll('\n', '\r\n'), '\nℹ duration_ms 10.7'),
+    first,
+  )
+  assert.deepEqual(run(tap), {
+    state: 'passed',
+    counts: '2/3',
+    breakdown: { skipped: 0, todo: 1 },
+  })
+  const combined = '\x1b[34m' + spec + '\x1b[0m\nℹ duration_ms 5\n' + tap
+  for (let i = 0; i <= combined.length; i++)
+    assert.deepEqual(run(combined.slice(0, i), combined.slice(i)), {
+      state: 'passed',
+      counts: '547/550',
+      breakdown: { skipped: 2, todo: 1 },
+    })
+  for (const raw of [
+    spec.replace('ℹ suites 0\n', ''),
+    spec.replace('ℹ cancelled 0\n', ''),
+    spec.replace('\nℹ todo 0', ''),
+    spec.replace('ℹ skipped 2', 'ℹ skipped 1'),
+    spec.replace('cancelled 0', 'cancelled 1').replace('skipped 2', 'skipped 1'),
+    spec.replace('pass 545', 'pass 547').replace('skipped 2', 'skipped 0'),
+    spec.replace('skipped 2', 'skipped 547').replace('pass 545', 'pass 0'),
+    spec.replace('ℹ skipped', '# skipped'),
+    spec + '\nℹ skipped 3',
+    spec + '\n# tests 1\n# pass 1\n# fail 0',
+    spec + '\nOK (2 tests)',
+    spec + '\n2 passed in 0.1s',
+    'Tests: 2 passed, 2 total\n' + spec,
+    'Bail out! stopped\n' + spec,
+    'ℹ pass 39\n' + spec,
+  ])
+    assert(!('breakdown' in run(raw)), raw)
+})
+
+test('审查在关闭日志后仍能看到完整实测范围，旧记录与矛盾计数不补全', () => {
+  const evidence = {
+    version: 1 as const,
+    counts: '545/547',
+    breakdown: { skipped: 2, todo: 0 },
+  }
+  const test = {
+    state: '通过' as const,
+    command: 'npm test',
+    version: 'before',
+    evidence,
+    exitCode: 0,
+    output: 'private',
+  }
+  const summary = '项目测试 npm test · 通过 545/547 · 跳过 2'
+  assert.equal(projectEvidence(test, false, true), summary)
+  assert(projectEvidence(test, true, true).startsWith(summary + '\n测试输出'))
+  assert.doesNotMatch(projectEvidence(test, false, true, '已过期'), /跳过|545\/547/)
+  for (const changed of [
+    { ...test, exitCode: 1 },
+    { ...test, state: '失败' as const },
+    { ...test, evidence: { version: 1 as const, counts: '545/547' } },
+    { ...test, evidence: { ...evidence, counts: '545/548' } },
+    { ...test, evidence: { ...evidence, counts: '545/547\n内容' } },
+    { ...test, evidence: { ...evidence, breakdown: { skipped: -1, todo: 3 } } },
+    { ...test, evidence: { ...evidence, breakdown: { skipped: 0.5, todo: 1.5 } } },
+  ])
+    assert.doesNotMatch(projectEvidence(changed, false, true), /跳过|待办/)
+})
+
 test('旧版测试只复验完整、正常退出的摘要，不读取冷对话或改动已有提交', (ctx) => {
   const base = path.resolve('.local-data/checks')
   fs.mkdirSync(base, { recursive: true })
@@ -222,6 +300,17 @@ test('真实 Node 两种报告均拒绝用例全部跳过的日志，复核与�
     assert.equal(valid.state, '通过')
     assert.equal(valid.evidence?.counts, '1/1')
     assert.match(projectEvidence(valid, false, true), /通过 1\/1/)
+    const mixed = await run(
+      cmd,
+      "const test = require('node:test');test('works',()=>{});test.skip('not here');test.todo('later')",
+    )
+    assert.equal(mixed.state, '通过', mixed.output)
+    assert.equal(
+      projectEvidence(mixed, false, true),
+      '项目测试 npm test · 通过 1/3 · 跳过 1 · 待办 1',
+    )
+    const restored = new Engine(dir).db.tasks[0].test
+    assert.equal(projectEvidence(restored, false, true), projectEvidence(mixed, false, true))
   }
   const claim = await run('node probe.test.cjs', "console.log('1 passed')")
   assert.equal(claim.state, '仅命令成功')

@@ -232,8 +232,14 @@ export type Edit = { create?: boolean; path: string; content: string; before: st
 export type Proposal = Edit & { more?: Edit[] }
 export const edits = (proposal?: Proposal): Edit[] =>
   proposal ? [proposal, ...(proposal.more || [])] : []
+export type TestBreakdown = { skipped: number; todo: number }
 export type TestResult = {
-  evidence?: { version: 1; counts?: string; empty?: 'all' | 'partial' }
+  evidence?: {
+    version: 1
+    counts?: string
+    empty?: 'all' | 'partial'
+    breakdown?: TestBreakdown
+  }
   missingDependency?: string
   unavailable?: true
   localDependencies?: true
@@ -244,6 +250,33 @@ export type TestResult = {
   output: string
   duration?: number
   exitCode?: number | null
+}
+// Only repeat counters the runner reported and that agree with the saved total.
+// A missing field in an older record cannot be reconstructed from the difference.
+export function testBreakdown(test?: TestResult) {
+  const evidence = test?.evidence
+  if (
+    test?.state !== '通过' ||
+    test.exitCode !== 0 ||
+    test.missingDependency ||
+    test.unavailable ||
+    evidence?.version !== 1 ||
+    evidence.empty ||
+    !evidence.breakdown ||
+    typeof evidence.counts !== 'string'
+  )
+    return ''
+  const counts = /^([1-9]\d*)\/([1-9]\d*)$/.exec(evidence.counts)
+  const { skipped, todo } = evidence.breakdown
+  if (
+    !counts ||
+    ![Number(counts[2]), skipped, todo].every(Number.isSafeInteger) ||
+    skipped < 0 ||
+    todo < 0 ||
+    Number(counts[1]) + skipped + todo !== Number(counts[2])
+  )
+    return ''
+  return [skipped && '跳过 ' + skipped, todo && '待办 ' + todo].filter(Boolean).join(' · ')
 }
 export function testIssueLabel(test?: TestResult) {
   if (test?.state !== '失败') return ''
