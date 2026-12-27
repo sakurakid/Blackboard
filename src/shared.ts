@@ -49,6 +49,8 @@ export const aliases = ['Opus', 'Sonnet', 'Haiku'].map((label) => ({
 // Only historical run records carry the original per-message label.
 export type Mode = '讨论' | '修改' | '审阅'
 export type Project = {
+  // Identifies this hide action so an older Undo cannot restore it again.
+  hiddenFromSidebar?: string
   discussion?: boolean
   id: string
   name: string
@@ -58,6 +60,9 @@ export type Project = {
   base: string
   refs: string[]
 }
+export const projectVisibilityKey = (p: Project) =>
+  JSON.stringify([p.id, p.path, p.hiddenFromSidebar])
+
 export type PartnerPool = { models: Model[]; windows: Profile['windows'] }
 export type AccountInfo = {
   partner?: PartnerPool

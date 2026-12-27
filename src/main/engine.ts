@@ -52,6 +52,7 @@ import {
   turnRoot,
   closeVersion,
   taskListVersion,
+  projectVisibilityKey,
   taskFlags,
   needsAttention,
   merging,
@@ -342,6 +343,52 @@ export class Engine {
   save() {
     this.checkStorage('save')
     this.writeState()
+  }
+  // Visibility and the work that reopens a project must share one index
+  // write. Merely inspecting a result or visiting it via F8 stays read-only.
+  private saveSnapshot(reveal?: string, projects = this.db.projects) {
+    const previous = this.db.projects
+    const project = reveal && projects.find((p) => p.id === reveal)
+    if (project && project.hiddenFromSidebar) {
+      const { hiddenFromSidebar, ...visible } = project
+      projects = projects.map((p) => (p === project ? visible : p))
+    }
+    this.db.projects = projects
+    try {
+      const result = this.snapshot()
+      this.save()
+      return result
+    } catch (error) {
+      this.db.projects = previous
+      throw error
+    }
+  }
+  private projectVisibility(id: string | undefined, value: string, version?: string) {
+    const { projects, tasks } = this.db
+    const project = projects.find((p) => p.id === id)
+    if (!project || project.discussion) throw Error('请选择本地项目')
+    if (
+      projectVisibilityKey(project) !== version ||
+      value !== (project.hiddenFromSidebar ? 'show' : 'hide')
+    )
+      throw Error('项目显示状态已变化，请重新选择')
+    if (
+      value === 'hide' &&
+      (this.fetching.has(project.path) ||
+        tasks.some(
+          (t) =>
+            t.pid === id &&
+            (this.stops.has(t.id) || taskFlags(this.taskSummary(t).status).running),
+        ))
+    )
+      throw Error('项目中仍有工作进行中，结束后可隐藏')
+    try {
+      if (value === 'show') return this.saveSnapshot(project.id)
+      const hidden = { ...project, hiddenFromSidebar: randomUUID() }
+      return this.saveSnapshot(undefined, projects.map((p) => (p === project ? hidden : p)))
+    } catch (error) {
+      throw Error('未更改项目显示，' + saveReason(error) + '。', { cause: error })
+    }
   }
   private flushPending() {
     if (this.drafted) this.pending.draft(this.drafted)
@@ -1321,8 +1368,7 @@ export class Engine {
         route,
       )
       for (const { run } of wave) this.record(t, run, created)
-      result = this.snapshot()
-      this.save()
+      result = this.saveSnapshot(t.pid)
     } catch (error) {
       this.stops.delete(t.id)
       this.liveDetail = undefined
@@ -1410,9 +1456,7 @@ export class Engine {
         if (!publishTurn()) throw Error('本轮尚未保存')
         return 'saved'
       }
-      const snapshot = this.snapshot()
-      this.save()
-      return snapshot
+      return this.saveSnapshot(t.pid)
     } catch (error) {
       this.stops.delete(t.id)
       this.liveDetail = undefined
@@ -1576,13 +1620,14 @@ export class Engine {
       this.conversation()
       this.checkStorage(a)
     }
+    if (a === 'projectVisibility') return this.projectVisibility(id, v, version)
     if (a === 'sample') this.sample()
     else if (a === 'add') {
       const p = project(v)
       const existing = db.projects.find((x) => x.path === p.path)
       if (existing?.discussion) throw Error('讨论目录不能作为项目打开')
-      if (existing) db.projects = db.projects.filter((x) => x !== existing)
-      db.projects.push(existing ? Object.assign(existing, { ...p, id: existing.id }) : p)
+      const opened = existing ? { ...existing, ...p, id: existing.id } : p
+      return this.saveSnapshot(opened.id, [...db.projects.filter((x) => x !== existing), opened])
     } else if (a === 'initialize') {
       const p = db.projects.find((p) => p.id === id)
       if (!p?.empty) throw Error('需要空目录')
@@ -2170,6 +2215,8 @@ export class Engine {
         }
       }
     }
+    if (a === 'new' || a === 'quick' || a === 'sample')
+      return this.saveSnapshot(db.tasks.find((item) => item.id === db.current)?.pid)
     const result = this.snapshot()
     if (!this.saveIssue) this.save()
     if (t && a === 'archive' && t.archived) this.interruptedReplies.clear(t.id)
