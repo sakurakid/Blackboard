@@ -221,6 +221,19 @@ async function whileLocked(file, check) {
     assert.equal(result.tasks[0].test.state, '通过')
     assert.match(result.detail.context, /通过 1\/3 · 跳过 1 · 待办 1/)
     assert.doesNotMatch(result.detail.context, /测试输出（最近/)
+    const checkTotals = async (merged = false) => {
+      const link = page.locator('.test-link').first()
+      const text = merged ? '提交前 · 测试通过 · 1/3' : '测试通过 · 1/3'
+      assert.equal((await link.innerText()).replace(/\s+/g, ' ').trim(), text)
+      assert.equal(await link.getAttribute('title'), 'npm test')
+      assert.equal(
+        await link.locator('.test-total').getAttribute('title'),
+        '1/3 · 跳过 1 · 待办 1',
+      )
+      const name = text + ' · 跳过 1 · 待办 1'
+      assert.equal(await page.getByRole('button', { name, exact: true }).count(), 1)
+    }
+    await checkTotals()
     await page.locator('.test-link').first().click()
     assert.equal(await dialog.locator('.test-breakdown').innerText(), '跳过 1 · 待办 1')
     assert.match(await dialog.locator('.test-command').innerText(), /通过 · 1\/3/)
@@ -266,7 +279,10 @@ async function whileLocked(file, check) {
     assert.equal(await dialog.locator('.primary').innerText(), '用本地依赖重测')
     const noCopy = await retest(plain, '失败')
     assert(!noCopy.localDependencies)
-    await page.locator('.triage-action[data-action="test"]').click()
+    const failedAction = page.locator('.triage-action[data-action="test"]')
+    await failedAction.waitFor()
+    assert.doesNotMatch(await failedAction.ariaSnapshot(), /跳过|待办/)
+    await failedAction.click()
     assert.equal(await againWithCopy.count(), 0)
     const borrowed = await retest(dialog.getByText('用本地依赖测试'), '通过')
     assert(borrowed.localDependencies)
@@ -300,7 +316,11 @@ async function whileLocked(file, check) {
       JSON.stringify({ ...pkg, packageManager: 'pnpm@10.33.0' }),
     )
     await page.reload()
-    await page.locator('.test-link').filter({ hasText: '测试未运行' }).first().click()
+    const blocked = page.locator('.test-link').filter({ hasText: '测试未运行' }).first()
+    await blocked.waitFor()
+    assert.doesNotMatch(await blocked.ariaSnapshot(), /跳过|待办/)
+    assert.equal(await blocked.locator('.test-total').count(), 0)
+    await blocked.click()
     await dialog.getByText(/包管理器配置冲突/).waitFor()
     assert.equal(await dialog.locator('.borrow-test, .primary').count(), 0)
     assert.equal((await state()).tasks[0].test.state, '已过期')
@@ -367,6 +387,7 @@ async function whileLocked(file, check) {
     })
     await confirmation.getByText('确认合并', { exact: true }).click()
     await page.locator('.merge-status .green').first().waitFor()
+    await checkTotals(true)
     const merged = (await state()).tasks[0]
     const job = merged.integration
     assert.equal(job.state, '已合并')
@@ -381,7 +402,12 @@ async function whileLocked(file, check) {
         '提交前 · npm test 通过 1/3 · 跳过 1 · 待办 1',
         '本地合并 ' + job.commit.slice(0, 8) + ' · npm test 通过 1/3 · 跳过 1 · 待办 1',
       ].join('\n'),
-      shot: (name) => page.screenshot({ path: path.join(evidence, name + '.png'), scale: 'css' }),
+      shot: (name) =>
+        page.screenshot({
+          path: path.join(evidence, name + '.png'),
+          scale: 'css',
+          animations: 'disabled',
+        }),
       name: 'dependency-summary',
     })
     console.log('Merge after an explicit copy announced, verified and cleaned up')

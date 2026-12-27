@@ -59,7 +59,7 @@ import { needsReselection } from './provider-settings'
 import { DualReviewBar, DualReviewSource, FollowBar, PairBar, PartnerBar, RecipientBar } from './recipients'
 import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
 import { draftKey, lockedRead, sameQuestion, unanswered } from '../recall'
-import { dualReview, testIssueLabel, quoteLimit } from '../shared'
+import { dualReview, testBreakdown, testIssueLabel, quoteLimit } from '../shared'
 import { Opinion, Quoting, QuoteSelection, selectedOpinion } from './review-quote'
 import { Turns, commitAnchor } from './turns'
 import { useImages } from './attachments'
@@ -863,17 +863,25 @@ function App() {
       : passed && !unmerged
         ? 'green'
         : ''
+  const testDetails = !unmerged && !blockedTest && counts ? testBreakdown(t?.test) : ''
+  const testButtonText =
+    (result ? '提交前 · ' : '') + (unmerged && passed ? '上次测试' : testStatus)
   const testButton = (t?.test || d?.testPlan) && !t?.proposal && !executing && (
     <button
       className={'test-link ' + testColor}
       title={unmerged ? '只验证当前工作树，未包含尚未汇入的改动' : testCommand}
+      aria-label={
+        counts && testDetails ? testButtonText + ' · ' + counts + ' · ' + testDetails : undefined
+      }
       onClick={() => show('test')}
     >
       {testing ? <Loader className="spin" /> : <FlaskConical />}
-      {result && '提交前 · '}
-      {unmerged && passed ? '上次测试' : testStatus}
+      {testButtonText}
       {counts && (
-        <span className="test-total ellipsis" title={counts}>
+        <span
+          className="test-total ellipsis"
+          title={testDetails ? counts + ' · ' + testDetails : counts}
+        >
           · {counts}
         </span>
       )}
