@@ -74,7 +74,7 @@ function RunWindow() {
       </section>
     )
   if (!view || error) return <p className="pad">{error || '正在读取进展…'}</p>
-  const { runs, changes } = view
+  const { runs, changes, diffNotices } = view
   const run =
     runs.find((x) => x.id === selected || (!!selected && x.recovery?.from === selected)) ||
     runs.find((x) => x.state === '执行中') ||
@@ -184,11 +184,16 @@ function RunWindow() {
         {run.recovery && (
           <details>
             <summary>接力前的冲突差异</summary>
+            {diffNotices?.[run.recovery.from] && (
+              <p className="gold">{diffNotices[run.recovery.from]}</p>
+            )}
+            {!changes[run.recovery.from]?.length && <p>{run.recovery.files.join('、')}</p>}
             {(changes[run.recovery.from] || []).map((f) => (
               <pre key={f.path}>{f.diff}</pre>
             ))}
           </details>
         )}
+        {diffNotices?.[run.id] && <p className="gold">{diffNotices[run.id]}</p>}
         {patches.map((f) => (
           <details className="patch" key={f.path}>
             <summary>

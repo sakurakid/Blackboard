@@ -435,14 +435,14 @@ export function prepareTurn(
     ].filter(Boolean)
     try {
       validate(r.provider)
-      if (r.recovery && t.includeDiff !== false) {
-        const previous = engine.runDiffs(t, r.recovery.from)
+      if (r.recovery && t.includeDiff !== false && r.recovery.diffKey === undefined) {
+        prompt.splice(2, 0, '旧记录的冲突差异未核验，仅附路径。无法确认原意时停止写入。')
+      } else if (r.recovery && t.includeDiff !== false) {
+        const previous = engine.runDiffs(t, r.recovery.from, r.recovery)
         const patch = previous.map((f) => f.diff).join('\n')
         if (
-          previous.length !== r.recovery.files.length ||
           previous.some(
-            (f, i) =>
-              f.path !== r.recovery!.files[i] ||
+            (f) =>
               /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/i.test(f.path) ||
               !f.diff.startsWith('diff --git '),
           ) ||
@@ -725,7 +725,7 @@ export function prepareTurn(
     })
     runs.delete(job.id)
     t.runs = t.runs.filter((item) => item !== r)
-    relays.set(job.id, { from: r.id, files: r.files.slice() })
+    relays.set(job.id, { from: r.id, files: r.files.slice(), diffKey: r.diffKey })
     syncDispatch()
     return true
   }

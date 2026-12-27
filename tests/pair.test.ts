@@ -90,6 +90,37 @@ test('指定两人只交付一次，实际的失败测试和当轮差异到达�
   assert(!t.commit)
 })
 
+test('同名同长度的差异正文被替换后停止自动复核，保留改动和步骤说明', async (ctx) => {
+  const { e, t, root, send, done, calls } = scenario(ctx, {
+    codex: [file('安装.md', '先备份版本 A。')],
+    claude: [{ answer: '已核对' }],
+  })
+  const save = e.saveDiffs.bind(e)
+  let replaced = false
+  e.saveDiffs = (task, run, changes) => {
+    save(task, run, changes)
+    const record = path.join(root, 'tasks', task.id, 'runs', run.id, 'diffs.json')
+    const before = fs.readFileSync(record, 'utf8')
+    const after = before.replace('版本 A', '版本 B')
+    fs.writeFileSync(record, after)
+    replaced = after !== before && Buffer.byteLength(after) === Buffer.byteLength(before)
+  }
+  select(e, t)
+  send('编写安装文档，提醒备份')
+  await done()
+  assert(replaced)
+  assert.deepEqual(calls(), ['codex-0.txt'])
+  const writer = t.runs[0]
+  assert.equal(writer.state, '已完成')
+  assert.equal(status(t), '待复核')
+  assert.match(writer.reviewGap || '', /差异.*(变化|损坏)/)
+  assert.match(fs.readFileSync(path.join(t.dir, '安装.md'), 'utf8'), /版本 A/)
+  const view = e.inspect(writer.id)
+  assert.deepEqual(view.changes[writer.id], [])
+  assert.match(view.diffNotices?.[writer.id] || '', /差异.*(变化|损坏)/)
+  assert.deepEqual(view.runs[0].files, ['安装.md'])
+})
+
 test('互换分工只对本轮生效，文档无测试保持未验证，引用原始要求和真实差异', async (ctx) => {
   const { e, t, send, done, stdin, disk, calls } = scenario(ctx, {
     claude: [{ ...file('说明.md', '安装前请备份。'), answer: '声称验过全部旧版本' }],
@@ -132,6 +163,8 @@ test('复核跟随实际文件版本，继续对话、重开、撤回全部改�
   const restored = new Engine(root)
   const task = restored.db.tasks.find((x) => x.id === t.id)!
   assert.equal(task.runs.length, 3)
+  assert.equal(task.runs[0].diffKey, t.runs[0].diffKey)
+  assert.match(restored.runDiffs(task, task.runs[0].id)[0].diff, /请先备份/)
   const check = task.runs[1]
   const status = () => reviewStatus(check, reviewSnapshot(task, restored.detail(task)))
   assert.equal(status(), 'stale')

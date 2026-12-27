@@ -24,6 +24,7 @@ import { recipientRevision } from './pair'
 import { reviewTree } from './review-stamp'
 import { projectEvidence, reviewRequests, selectedAnswer, thread, threadView } from './thread'
 import { History, durableRun } from './history'
+import { inspectStepDiffs, saveStepDiffs, verifiedStepDiffs } from './step-diffs'
 import { InterruptedReplies } from './reply-preview'
 import { PendingSaves, saveReason, type LogTarget } from './pending'
 import {
@@ -576,16 +577,15 @@ export class Engine {
       return false
     }
   }
-  private diffFile(t: Task, r: Pick<Run, 'id'>) {
-    if (!/^[\w-]+$/.test(r.id)) throw Error('无效的步骤编号')
-    return path.join(this.root, 'tasks', t.id, 'runs', r.id, 'diffs.json')
-  }
   saveDiffs(t: Task, r: Run, changes: RunView['changes'][string]) {
-    atomic(this.diffFile(t, r), JSON.stringify(changes))
+    saveStepDiffs(this.root, t.id, r, changes)
   }
-  runDiffs(t: Task, id: string): RunView['changes'][string] {
-    const file = this.diffFile(t, { id })
-    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []
+  runDiffs(
+    t: Task,
+    id: string,
+    ref: Pick<Run, 'files' | 'diffKey'> | undefined = t.runs.find((r) => r.id === id),
+  ) {
+    return verifiedStepDiffs(this.root, t.id, id, ref)
   }
   // A step window can outlive the selection. Keep only its owner ID, never
   // the whole thread, so refreshing it cannot wake unrelated tasks.
@@ -613,12 +613,19 @@ export class Engine {
       this.panelOwners.set(id, t.id)
       this.panelOwners.set(turnRoot(runs[0]), t.id)
       const changes: RunView['changes'] = {}
+      const diffNotices: Record<string, string> = {}
+      const read = (step: string, ref: Pick<Run, 'files' | 'diffKey'>) => {
+        const result = inspectStepDiffs(this.root, t.id, step, ref)
+        changes[step] = result.changes
+        if (result.notice) diffNotices[step] = result.notice
+      }
       for (const r of runs) {
-        if (r.recovery) changes[r.recovery.from] = this.runDiffs(t, r.recovery.from)
-        if (r.files?.length) changes[r.id] = this.runDiffs(t, r.id)
+        if (r.recovery) read(r.recovery.from, r.recovery)
+        if (r.files?.length) read(r.id, r)
       }
       return {
         title: t.title,
+        diffNotices,
         interrupted: this.interruptedReplies.get(t.id, found),
         runs: runs.map((r) => ({ ...r, account: '', accountLabel: undefined })),
         changes,

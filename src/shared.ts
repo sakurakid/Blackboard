@@ -117,7 +117,7 @@ export type Step = {
   instruction: string
   after?: string[]
 }
-export type Recovery = { from: string; files: string[] }
+export type Recovery = { from: string; files: string[]; diffKey?: string }
 export type AnswerSource = { id: string; provider: Provider; revision: string }
 export type Direct = {
   // A staged review only remembers the revision. Capture the actual text
@@ -186,6 +186,7 @@ export type Run = {
   dispatch?: Dispatch
   finishedAt?: number
   files?: string[]
+  diffKey?: string
 
   id: string
   provider: Provider
@@ -223,6 +224,7 @@ export type RunView = {
   interrupted?: string
   runs: Run[]
   changes: Record<string, { path: string; diff: string }[]>
+  diffNotices?: Record<string, string>
 }
 export type Edit = { create?: boolean; path: string; content: string; before: string; diff: string }
 export type Proposal = Edit & { more?: Edit[] }

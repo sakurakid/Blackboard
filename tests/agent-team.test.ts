@@ -1066,7 +1066,9 @@ test('同一行冲突只自动接力后完成的一步，依赖和结果保持�
   assert.equal(disk('codex-1').files['rotation.ts'], rotation(4, 10))
   assert.equal(fs.readFileSync(source, 'utf8'), rotation(4, 10))
   const resumed = t.runs.find((r) => r.provider === 'google')!
-  assert.deepEqual(resumed.recovery, { from: secondId, files: ['rotation.ts'] })
+  assert.equal(resumed.recovery?.from, secondId)
+  assert.deepEqual(resumed.recovery?.files, ['rotation.ts'])
+  assert.match(resumed.recovery?.diffKey || '', /^[a-f0-9]{64}$/)
   assert(t.runs.some((r) => r.id === first.id))
   assert(t.runs.every((r) => r.state === '已完成' && r.dispatch?.id === first.dispatch!.id))
   const ids = t.runs.map((r) => {
@@ -1097,6 +1099,31 @@ test('自动接力失败只尝试一次，丢弃半成品，手动重试沿用�
   assert(t.runs.some((r) => r.id === first.id))
   assert(t.runs.every((r) => r.state === '已完成'))
   assert.equal(calls().length, 6)
+})
+
+test('冲突重试拒绝被替换的上次差异，保留已完成的步骤和之前的文件', async (ctx) => {
+  const { e, t, root, act, done, calls, source, first, secondId } = await sameFileRace(
+    ctx,
+    rotation(3, 10),
+    { answer: '', fail: true },
+    file('rotation.ts', rotation(4, 10)),
+  )
+  await done()
+  const prior = e.inspect(secondId)
+  assert.match(prior.changes[secondId][0].diff, /diff --git/)
+  const record = path.join(root, 'tasks', t.id, 'runs', secondId, 'diffs.json')
+  const changes = JSON.parse(fs.readFileSync(record, 'utf8'))
+  changes[0].diff += '\n+错误的内容'
+  fs.writeFileSync(record, JSON.stringify(changes))
+  const seen = calls()
+  act('retry', first.dispatch!.id, hash(e.detail(t).context))
+  await done()
+  assert.deepEqual(calls(), seen)
+  const latest = e.inspect(secondId)
+  assert.match(latest.diffNotices?.[secondId] || '', /差异.*变化/)
+  assert.deepEqual(latest.changes[secondId], [])
+  assert(t.runs.some((r) => r.id === first.id && r.state === '已完成'))
+  assert.equal(fs.readFileSync(source, 'utf8'), rotation(1, 10))
 })
 
 test('自动接力中停止，不启动后继，不覆盖下轮草稿', async (ctx) => {

@@ -100,12 +100,7 @@ export function reviewHandoff(engine: Engine, t: Task, initial: Detail, target: 
     checkWriter(engine, t, writer, reviewer)
     const touched = writer.files.filter((f) => starting.has(pathKey(f)))
     const tests = writer.files.filter((f) => testPath.test(f))
-    const patches = engine.runDiffs(t, writer.id)
-    if (
-      patches.length !== writer.files.length ||
-      patches.some((x, i) => x.path !== writer.files![i])
-    )
-      throw Error('本轮差异已变化，请核对文件')
+    const patches = engine.runDiffs(t, writer.id, writer)
     const parts = patches.map(({ path, diff }) =>
       /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/i.test(path)
         ? path + ' · 项目说明变更，仅附路径'

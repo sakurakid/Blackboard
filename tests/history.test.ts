@@ -556,7 +556,7 @@ test('切换任务后再刷新步骤窗口，不读取其他任务历史', (ctx)
 test('普通桌面快照不重复发送历史资料，按当前任务精确回看，重启保真且拒绝过期步骤', async (ctx) => {
   const { e, t, root } = setup(ctx)
   const first = entry({ context: '原始材料 ①\\n第 1 行\n' + '仅供历史回看。'.repeat(12000) })
-  const last = entry({ context: '末步的独立资料' })
+  const last = entry({ context: '末步的独立资料', diffKey: 'a'.repeat(64) })
   t.runs.push(first, last)
   e.record(t, first)
   e.record(t, last)
@@ -566,6 +566,8 @@ test('普通桌面快照不重复发送历史资料，按当前任务精确回�
   assert.equal(result.detail?.context, original.detail?.context)
   assert(result.tasks[0].runs.every((r) => r.context === ''))
   assert(!JSON.stringify(result).includes('仅供历史回看'))
+  assert.equal(result.tasks[0].runs[1].diffKey, undefined)
+  assert.equal(original.tasks[0].runs[1].diffKey, 'a'.repeat(64))
   assert.equal(original.tasks[0].runs[0].context, first.context)
   const get = (engine: Engine, id = t.id, step = first.id) =>
     engine.request({ action: 'runContext', id, step })

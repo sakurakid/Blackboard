@@ -34,10 +34,13 @@ function desktopRuns(runs: Run[]) {
     )
   return runs.map((run) => {
     const { dispatch } = run
-    if (!dispatch?.direct?.focusText || (retry && dispatch.id === last?.id))
-      return { ...run, context: '' }
-    const { focusText, ...direct } = dispatch.direct
-    return { ...run, context: '', dispatch: { ...dispatch, direct } }
+    const copy = { ...run, context: '' }
+    if (copy.diffKey !== undefined) delete copy.diffKey
+    if (dispatch?.direct?.focusText && !(retry && dispatch.id === last?.id)) {
+      const { focusText, ...direct } = dispatch.direct
+      copy.dispatch = { ...dispatch, direct }
+    }
+    return copy
   })
 }
 
