@@ -106,7 +106,21 @@ async function run() {
     const edit = (n) => fs.writeFileSync(path.join(t.dir, primary), source(n))
     edit(1)
     fs.writeFileSync(path.join(t.dir, other), 'export const title = 2\n')
-    if (files) files.fillChanges(t.dir)
+    if (files) {
+      // Two successive updates arrive before the user has ever opened the panel.
+      // A path on the first list must not displace the top of the second list.
+      const update = async (n) => {
+        await app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()[0].webContents.send('refresh'),
+        )
+        await p.getByTitle('查看全部改动').filter({ hasText: n + ' 个文件' }).waitFor()
+      }
+      await update(2)
+      files.fillChanges(t.dir)
+      // At high DPI also exercise reopening before external edits have
+      // reached the renderer. The first refresh must still choose row one.
+      if (factor !== 1.5) await update(80)
+    }
     assert.equal(await p.locator('.side').count(), 0)
     await p.getByTitle('改动与黑板').click()
     await p.locator('.side .filetitle').waitFor()

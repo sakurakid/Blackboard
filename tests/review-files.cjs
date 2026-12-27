@@ -44,6 +44,7 @@ async function checkFiles(app, p, task) {
     })
   await p.waitForFunction(() => document.querySelectorAll('.side .file').length === 80)
   await preview.waitFor()
+  assert.match(await active.innerText(), /module-01/, '首开时不要跳到上一轮的文件')
   await box.fill('保留前台草稿')
   const initial = await metrics()
   console.log('80 files', JSON.stringify(initial))
@@ -118,6 +119,9 @@ async function checkFiles(app, p, task) {
   await check('02')
   assert(await active.evaluate((el) => el === document.activeElement))
   await file('73').click()
+  await check('73')
+  await p.getByTitle('收起右栏').click()
+  await p.getByTitle('查看全部改动').click()
   await check('73')
   await preview.evaluate((el) => {
     el.scrollTop = 525

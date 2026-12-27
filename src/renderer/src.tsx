@@ -955,11 +955,18 @@ function App() {
   useEffect(() => {
     setSourceView(false)
   }, [integrated?.commit, t?.id])
-  // Keep the same path when a refresh inserts files earlier in the list.
-  // If it disappears, pin the fallback instead of jumping back on a later edit.
+  // A hidden panel has no implicit selection. Its first render may still
+  // contain the old list while reopenPanel is refreshing external edits.
+  const viewingFiles = sideOpen && activeTab === '改动'
+  const openingList = React.useRef<typeof files>(undefined)
   React.useLayoutEffect(() => {
-    if (filePath !== f?.path) chooseFile(f?.path)
-  }, [filePath, f?.path])
+    if (viewingFiles && files === openingList.current) return
+    openingList.current = undefined
+    if (filePath === f?.path) return
+    // Keep an explicit selection as long as its path exists. Pin a fallback
+    // only when the user can see it, including after a file disappears.
+    if (viewingFiles || filePath) chooseFile(viewingFiles ? f?.path : undefined)
+  }, [viewingFiles, files, filePath, f?.path])
 
   const testChanges = files.filter((f) =>
     /(?:^|\/)(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-(?:lock|workspace)\.yaml|yarn\.lock|bun\.lockb?|pom\.xml|go\.mod|Cargo\.toml|pyproject\.toml|pytest\.ini|(?:vitest|jest|playwright)\.config\.\w+|(?:test|tests|__tests__|spec)\/.*|test_.*|.*\.(?:spec|test)\.\w+|.*_test\.\w+|.*Test\.java)$/i.test(
@@ -1695,7 +1702,10 @@ function App() {
     panel(tab)
     // Edits made in an external editor while the panel was hidden should be
     // visible on the first click, without polling idle projects.
-    if ((tab ?? activeTab) === '改动') refresh()
+    if ((tab ?? activeTab) === '改动') {
+      if (!viewingFiles) openingList.current = files
+      refresh()
+    }
   }
   function showRevision(source: boolean) {
     setSourceView(source && comparable)
