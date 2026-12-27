@@ -68,7 +68,14 @@ export function TestDetail({
     !detail.changes.some((file) => file.kind === '?') &&
     !running
   const borrow = canStart && detail.canBorrow
+  // Preparing a copy can fail before the command starts. Only an actual
+  // run on this version can make copying the explicit primary action.
+  const usedCopy = test?.localDependencies && test.exitCode != null
+  const repeatCopy = borrow && !stale && usedCopy
   const needsDeps = current?.state === '失败' && !!current.missingDependency
+  const directLabel = !test ? '开始测试' : stale && changed ? '确认并重测' : '重新测试'
+  const copyLabel =
+    current && usedCopy ? (repeatCopy ? '用本地依赖重测' : '不复制依赖重测') : ''
   const elapsed =
     test?.duration != null && !test.unavailable && !test.missingDependency
       ? (test.duration / 1000).toFixed(1) + ' s'
@@ -121,12 +128,21 @@ export function TestDetail({
         {plan?.manager && <p>{plan.manager.source}</p>}
         {plan?.script && <pre>{plan.script}</pre>}
         {junit && !plan && <pre>{command?.slice(8).split(' ').join('\n')}</pre>}
-        {current?.localDependencies && <p>本次测试使用项目依赖的临时副本。</p>}
+        {current && usedCopy && !repeatCopy && <p>本次测试使用项目依赖的临时副本。</p>}
         {borrow && (
           <div className="borrow-test">
-            <span>包清单与锁文件一致，可临时复制原项目的依赖。测试后自动清理副本。</span>
-            <button className="fix-tests" disabled={busy} onClick={() => start('dependencies')}>
-              用本地依赖测试 <ArrowRight />
+            <span>
+              {repeatCopy
+                ? '上次用了副本。重测时重新复制，用后清理。'
+                : '包清单与锁文件一致，可临时复制原项目的依赖。测试后自动清理副本。'}
+            </span>
+            <button
+              key={repeatCopy ? 'direct' : 'copy'}
+              className="fix-tests"
+              disabled={busy}
+              onClick={() => start(repeatCopy ? '' : 'dependencies')}
+            >
+              {repeatCopy ? '不复制依赖重测' : '用本地依赖测试'} <ArrowRight />
             </button>
           </div>
         )}
@@ -161,7 +177,7 @@ export function TestDetail({
             {test.command.startsWith('JUnit 4 ') && (
               <pre>{test.command.slice(8).split(' ').join('\n')}</pre>
             )}
-            {test.localDependencies && <p>上次测试使用了依赖的临时副本。</p>}
+            {usedCopy && <p>上次测试使用了依赖的临时副本。</p>}
             {log}
           </details>
         ) : current?.unavailable || needsDeps ? (
@@ -194,8 +210,13 @@ export function TestDetail({
           </button>
         )}
         {canStart && !checking && !(needsDeps && borrow) && (
-          <button className="primary" disabled={busy} onClick={() => start('')}>
-            {stale && changed ? '确认并重测' : test ? '重新测试' : '开始测试'}
+          <button
+            key={repeatCopy ? 'copy' : 'direct'}
+            className="primary"
+            disabled={busy}
+            onClick={() => start(repeatCopy ? 'dependencies' : '')}
+          >
+            {copyLabel || directLabel}
           </button>
         )}
       </div>

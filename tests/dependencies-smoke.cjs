@@ -5,6 +5,7 @@ const fs = require('node:fs'),
   assert = require('node:assert/strict')
 const { execFileSync, spawn } = require('node:child_process')
 const { once } = require('node:events')
+const { waitForDesk } = require('./wait-for-desk.cjs')
 
 // Hold only this disposable app's index. Wait for the handle, then close it
 // deterministically through stdin. The timeout also covers a broken harness.
@@ -100,14 +101,22 @@ async function whileLocked(file, check) {
   require('../scripts/copy-tree.cjs').copyTree(diff, path.join(repo, 'node_modules/diff'))
   fs.writeFileSync(path.join(repo, '.env.local'), 'EXAMPLE=fake')
   let stateFile
+  const dpi = process.argv.find((flag) => /^--(100|125|150|175|200)$/.test(flag))
   const app = await _electron.launch({
-    args: process.env.DESK_APP ? [] : ['.'],
+    args: [
+      ...(process.env.DESK_APP ? [] : ['.']),
+      ...(dpi ? ['--force-device-scale-factor=' + Number(dpi.slice(2)) / 100] : []),
+    ],
     executablePath: process.env.DESK_APP,
     env: { ...process.env, DESK_TEST: '1' },
   })
   try {
     const page = await app.firstWindow()
     page.setDefaultTimeout(12000)
+    if (dpi)
+      await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0].setSize(860, 600),
+      )
     const dialog = page.locator('dialog[open]')
     const state = () => page.evaluate(() => window.desk.invoke({ action: 'get' }))
     await app.evaluate(({ dialog }, repo) => {
@@ -215,8 +224,72 @@ async function whileLocked(file, check) {
     await page.locator('.test-link').first().click()
     assert.equal(await dialog.locator('.test-breakdown').innerText(), '跳过 1 · 待办 1')
     assert.match(await dialog.locator('.test-command').innerText(), /通过 · 1\/3/)
-    await page.screenshot({ path: path.join(evidence, 'dependency-counts.png'), scale: 'css' })
+    await page.screenshot({
+      path: path.join(evidence, 'dependency-counts.png'),
+      scale: 'css',
+      animations: 'disabled',
+    })
+    const againWithCopy = dialog.getByRole('button', { name: '用本地依赖重测' })
+    const plain = dialog.getByRole('button', { name: '不复制依赖重测' })
+    assert.equal(await dialog.locator('.primary').innerText(), '用本地依赖重测')
+    assert.equal(await plain.count(), 1)
+    for (const element of [againWithCopy, plain]) {
+      assert(
+        await element.evaluate((el) => {
+          const b = el.getBoundingClientRect()
+          return (
+            b.top >= 0 &&
+            b.bottom <= innerHeight &&
+            b.left >= 0 &&
+            b.right <= innerWidth &&
+            el.scrollWidth <= el.clientWidth + 1 &&
+            el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+          )
+        }),
+      )
+    }
+    const retest = async (button, expected) => {
+      await button.click()
+      await dialog.waitFor({ state: 'detached' })
+      const finished = await waitForDesk(
+        page,
+        '等待重测完成',
+        (db) => db.tasks[0].test?.state === expected,
+      )
+      assert(!fs.existsSync(path.join(task.dir, 'node_modules')))
+      assert(!fs.readdirSync(path.dirname(stateFile)).some((x) => x.startsWith('test-deps-')))
+      return finished.tasks[0].test
+    }
+    assert((await retest(againWithCopy, '通过')).localDependencies)
+    await page.reload()
+    await page.locator('.test-link').first().click()
+    assert.equal(await dialog.locator('.primary').innerText(), '用本地依赖重测')
+    const noCopy = await retest(plain, '失败')
+    assert(!noCopy.localDependencies)
+    await page.locator('.triage-action[data-action="test"]').click()
+    assert.equal(await againWithCopy.count(), 0)
+    const borrowed = await retest(dialog.getByText('用本地依赖测试'), '通过')
+    assert(borrowed.localDependencies)
+    await page.locator('.test-link').first().click()
+
+    // Changing the source lock while the dialog is open invalidates the
+    // explicit copy request. Do not start a different command in its place.
+    const lock = path.join(repo, 'package-lock.json')
+    const savedLock = fs.readFileSync(lock)
+    await againWithCopy.click({ trial: true })
+    fs.appendFileSync(lock, '\n')
+    await againWithCopy.click()
+    await dialog
+      .getByRole('alert')
+      .getByText(/未启动测试/)
+      .waitFor()
+    assert.equal(await againWithCopy.count(), 0)
+    assert.equal(await dialog.locator('.primary').innerText(), '不复制依赖重测')
+    assert.deepEqual((await state()).tasks[0].test, borrowed)
+    assert(!fs.existsSync(path.join(task.dir, 'node_modules')))
+    fs.writeFileSync(lock, savedLock)
     await dialog.getByRole('button', { name: '关闭', exact: true }).last().click()
+    console.log('Explicit retry with and without a copy, reload and rejected lock change OK')
     assert(!fs.existsSync(path.join(task.dir, 'node_modules')))
     assert(!fs.existsSync(path.join(task.dir, '.env.local')))
     assert.equal(git('status', '--porcelain').length, 0)
@@ -265,6 +338,41 @@ async function whileLocked(file, check) {
     assert(!fs.existsSync(path.join(task.dir, 'node_modules')))
     assert.equal(git('status', '--porcelain').length, 0)
     console.log('Manager switch, stale result, lock conflict and isolated pnpm dependencies OK')
+    // Restore the original disposable npm project and commit one local file.
+    fs.writeFileSync(manifest, original)
+    fs.renameSync(
+      path.join(task.dir, 'pnpm-lock.yaml'),
+      path.join(task.dir, 'package-lock.json'),
+    )
+    fs.writeFileSync(path.join(task.dir, '验证.md'), '仅在临时仓库测试。\n', { flag: 'wx' })
+    await page.reload()
+    await page.locator('.test-link').first().click()
+    assert.equal(await againWithCopy.count(), 0)
+    assert((await retest(dialog.getByText('用本地依赖测试'), '通过')).localDependencies)
+    await page.getByText('提交到分支', { exact: true }).first().click()
+    await dialog.getByText('确认提交', { exact: true }).click()
+    await page.locator('.receipt .summary-link').waitFor()
+    const merge = page.locator('.merge-trigger')
+    if (!(await merge.isVisible())) await page.getByTitle('任务详情').click()
+    await merge.click()
+    const confirmation = page.locator('.merge-prompt')
+    await confirmation.getByText(/再次.*复制.*依赖.*清理/).waitFor()
+    assert(
+      await confirmation.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+    )
+    await page.screenshot({
+      path: path.join(evidence, 'dependency-merge.png'),
+      scale: 'css',
+      animations: 'disabled',
+    })
+    await confirmation.getByText('确认合并', { exact: true }).click()
+    await page.locator('.merge-status .green').first().waitFor()
+    const job = (await state()).tasks[0].integration
+    assert.equal(job.state, '已合并')
+    assert.match(job.test, /npm test · 通过 1\/3/)
+    assert(!fs.readdirSync(path.dirname(stateFile)).some((x) => x.startsWith('test-deps-')))
+    assert.equal(git('status', '--porcelain').length, 0)
+    console.log('Merge after an explicit copy announced, verified and cleaned up')
     await page.locator('.compose textarea').fill('退出时仍然保留这份草稿')
   } catch (e) {
     console.error(repo)

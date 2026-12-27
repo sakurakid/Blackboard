@@ -278,6 +278,8 @@ export function MergePrompt({
       <p>
         合并整个分支，包含此前提交。文本冲突交给 {names[task.provider]}{' '}
         处理，在临时目录运行可识别的测试。
+        {task.test?.localDependencies &&
+          '若运行 npm test，会再次临时复制原项目依赖，测试后清理。'}
       </p>
       {notice}
       {warning ? (

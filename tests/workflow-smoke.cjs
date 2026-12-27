@@ -205,6 +205,7 @@ console.log(JSON.stringify({type:"turn.completed"}))
       .locator('.merge-prompt .project-check')
       .filter({ hasText: '版本甲/project' })
       .waitFor()
+    assert.doesNotMatch(await p.locator('.merge-prompt').innerText(), /复制原项目依赖/)
     await p.keyboard.press('Escape')
     assert.deepEqual(fs.readdirSync(other), [])
     const follow = async () => {
