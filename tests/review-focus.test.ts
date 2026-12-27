@@ -439,7 +439,7 @@ test('沿某条回答指定执行和复核，清空设置后须确认，采用�
   const source = e.detail(t).answers!.find((x) => x.provider === 'google')!
   e.handle({ action: 'direct', id, value: 'pair', source, recipients: ['codex', 'claude'] })
   assert.equal(t.direct?.focusId, actions.project().reviewFocus?.id)
-  act('draft', '编写清单.md，按选中方案列出版本号')
+  act('draft', '按选中方案编写清单.md，列出版本号')
   actions.save('')
   assert.throws(() => actions.send(), /审查重点已变化/)
   actions.save(third)

@@ -124,7 +124,7 @@ async function execute({ p, box, root, shot, state, pid }) {
   await pair.getByText(/当前要求为只读/).waitFor()
   assert.equal(await actor.inputValue(), 'claude')
   assert(await p.locator('.compose .send').isDisabled())
-  await pair.getByText('改为追问').click()
+  await pair.getByRole('button', { name: '改为追问', exact: true }).click()
   await loaded(p, 'claude')
   assert.equal(await box.inputValue(), '先只读，讨论一下风险')
   await p.getByLabel('追问对象').selectOption('codex')
@@ -133,7 +133,17 @@ async function execute({ p, box, root, shot, state, pid }) {
   await pair.waitFor()
   assert.equal(await actor.inputValue(), 'codex')
   assert.equal(await pair.getByLabel('复核人', { exact: true }).inputValue(), 'claude')
-  const draft = '编写迁移文档，说明备份、切换和还原方法。'
+  await box.fill('按此方案修改迁移.md 是否可行？')
+  await pair
+    .getByRole('status')
+    .filter({ hasText: /改为追问.*如「更新 README.md」/ })
+    .waitFor()
+  await p.locator('.tools .foot').getByText('本轮只读', { exact: true }).waitFor()
+  assert(await p.locator('.compose .send').isDisabled())
+  await box.press('Enter')
+  await fit(pair)
+  await shot('follow-question')
+  const draft = '请按此方案编写迁移.md，列出备份、切换和还原方法。'
   await box.fill(draft)
   await p.locator('.compose .send:enabled').waitFor()
   await fit(pair)
@@ -143,6 +153,10 @@ async function execute({ p, box, root, shot, state, pid }) {
   await p.getByTitle('查看下轮上下文').click()
   const preview = p.locator('.context-panel')
   await preview.getByText(/复核人也会看到/).waitFor()
+  assert.deepEqual(await preview.locator('.context-access').allInnerTexts(), [
+    '执行 · 可写',
+    '复核 · 只读',
+  ])
   await preview.locator('.context-raw summary').click()
   await fit(preview)
   await shot('follow-pair-context')

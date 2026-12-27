@@ -698,15 +698,17 @@ function App() {
       ? options?.pairs.find(([actor]) => actor === direct.providers[0])
       : undefined
   const assignment = direct?.kind === 'pair' && t ? turnScope(t, p, draft, direct) : undefined
-  const pairIssue = !assignment
-    ? ''
-    : sourceIssue
-      ? sourceIssue
-      : options?.staleSource
-        ? '型号、账号或可用性已变化，请重新选择分工。'
-        : draft.trim() && !(assignment.writing || assignment.checkout)
-          ? '当前要求为只读。请明确要改动的内容，或取消分工。'
-          : ''
+  const pairWrite = assignment?.writing || assignment?.checkout
+  let pairIssue = ''
+  if (assignment) {
+    if (sourceIssue) pairIssue = sourceIssue
+    else if (options?.staleSource) pairIssue = '型号、账号或可用性已变化，请重新选择分工。'
+    else if (draft.trim() && !pairWrite) {
+      const ask = direct?.source ? '点「改为追问」' : '取消分工后提问'
+      pairIssue =
+        '当前要求为只读。' + ask + (restricted ? '。' : '，或写明改动，如「更新 README.md」。')
+    }
+  }
   const missingRecipient =
     direct?.kind === 'pair'
       ? !!pairIssue || !draft.trim()
@@ -3037,9 +3039,7 @@ function App() {
                       />
                     ) : direct ? (
                       <>
-                        <span>
-                          {direct.kind === 'pair' ? '执行可写 · 复核只读' : '本轮只读'}
-                        </span>
+                        <span>{pairWrite ? '执行可写 · 复核只读' : '本轮只读'}</span>
                         {direct.source && !sourceIssue && d.selectedExcerpt && (
                           <span className="ellipsis">原问题或回答有省略</span>
                         )}

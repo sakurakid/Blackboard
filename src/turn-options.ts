@@ -71,12 +71,13 @@ export function turnScope(
   direct: Direct | undefined,
   retryWriting?: boolean,
 ) {
+  const managed = !!(project?.git && project.base)
+  const selectedPlan = managed && direct?.kind === 'pair' && !!direct.source
   const allowed =
     (!direct || direct.kind === 'pair') &&
     (retryWriting === undefined
-      ? canWrite(message, t.access)
+      ? canWrite(message, t.access, selectedPlan)
       : retryWriting && t.access !== 'read' && !restrictEdits(message))
-  const managed = !!(project?.git && project.base)
   const editable =
     allowed && !(direct?.kind === 'pair' && stepIsReadOnly(directJobs(direct)[0], message))
   return {

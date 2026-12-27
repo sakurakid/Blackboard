@@ -63,8 +63,34 @@ export function questionOnly(text: string) {
   return !editPermission(text).automatic
 }
 
-export function canWrite(text: string, access?: 'read' | 'write') {
-  return editPermission(text, access).allowed
+// “按此执行” supplies a reference, never an instruction. Accept this extra
+// phrasing only for a short, explicit file request in the user's own draft.
+function requestsPlanEdit(text: string) {
+  if (text.length > 360) return false
+  const parts =
+    /^(?:请|帮我)?[ \t]*(?:按照?|照|依据|根据)(?:选中|所选|上述|这个|该|此)的?方案[ \t]*(?:更新|修改|修复|编写|写入|创建|新建)[ \t]*([^，,。！!]+)(?:[，,][ \t]*(.+?))?[。！!]?$/u.exec(
+      text,
+    )
+  if (!parts) return false
+  const [, file, detail] = parts
+  if (
+    !/^[\p{L}\p{N}_][\p{L}\p{N}_.\\/-]*\.[a-z][a-z0-9]{0,11}$/iu.test(file) ||
+    file.includes('..')
+  )
+    return false
+  if (!detail) return true
+  // A second clause may specify contents, never a question, condition or gate.
+  return (
+    /^(?:列出|列明|注明|记录)[\p{L}\p{N}、. _-]{1,64}$/u.test(detail) &&
+    !/先|再|后|前|若|假如|如果|是否|风险|只|仅|勿|不|别|吗|么|呢|如何|怎么|确认|同意|允许|等待|需|建议|讨论/.test(
+      detail,
+    )
+  )
+}
+
+export function canWrite(text: string, access?: 'read' | 'write', selectedPlan = false) {
+  const { allowed, restricted } = editPermission(text, access)
+  return allowed || (selectedPlan && !access && !restricted && requestsPlanEdit(text.trim()))
 }
 
 const roleName: Record<Provider, RegExp> = {

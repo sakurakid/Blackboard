@@ -123,6 +123,64 @@ test('任务在同一项目内发起修改时新建独立分支，问题、锁�
     assert(!turnScope(t, project, t.draft, { ...direct, kind }).writing)
 })
 
+test('按此执行仅识别本人写出的明确文件指令，引用的回答不改变权限', () => {
+  const { t, db, show } = sample()
+  const source = { id: 'answer', provider: 'google', revision: 'answer-1' } as const
+  const pair: Direct = { kind: 'pair', providers: ['codex', 'claude'], source }
+  db.detail!.answers = [source]
+  t.direct = pair
+  const requests = [
+    '按选中方案编写清单.md，列出版本号',
+    '请按此方案更新 README.md。',
+    '帮我照该方案修改 src/renderer/app.tsx',
+    '依据上述方案修复 src\\main.js',
+    '按照所选方案创建 docs/迁移.md，列明回滚步骤。',
+  ]
+  for (const draft of requests) {
+    t.draft = draft
+    assert(show().write && !show().invalid, draft)
+    assert(turnScope(t, project, draft, pair).checkout, draft)
+    assert(!turnScope(t, project, draft, undefined).checkout, draft)
+    assert(!turnScope(t, project, draft, { ...pair, source: undefined }).checkout, draft)
+    assert(!turnScope(t, project, draft, { ...pair, kind: 'follow' }).checkout, draft)
+  }
+  t.branch = 'topic'
+  t.board = requests[0]
+  for (const draft of [
+    '继续',
+    '按选中方案讨论一下',
+    '按此方案编写回复',
+    '按方案写个总结',
+    '按选中方案更新 README.md 吗？',
+    '按此方案修改 README.md 是否可行',
+    '按此方案修改 README.md 的风险',
+    '按选中方案编写清单.md，先确认再动手',
+    '按所选方案修改 README.md 前先确认',
+    '按选中方案编写清单.md，只列步骤',
+    '按方案别改清单.md',
+    '按方案“编写清单.md”',
+    '若按选中方案编写清单.md',
+    '“请按此方案更新 README.md”',
+    '> 请按此方案更新 README.md',
+    '按此方案更新 README.md，列出版本号吗',
+    '按此方案更新 README.md，列出版本号后先征求意见',
+    '按此方案更新 ' + 'a.'.repeat(20000) + 'md',
+  ]) {
+    t.draft = draft
+    const result = show()
+    assert(!result.write && result.invalid, draft.slice(0, 40))
+  }
+  t.draft = requests[0]
+  assert(turnScope(t, project, t.draft, pair).writing)
+  assert(!turnScope(t, project, t.draft, pair, false).writing)
+  assert(!turnScope(t, { ...project, git: false }, t.draft, pair).writing)
+  t.access = 'read'
+  assert(!show().write)
+  assert(!turnScope(t, project, t.draft, pair, true).writing)
+  t.access = 'write'
+  assert(!turnScope(t, project, t.draft + '，只读', pair).writing)
+})
+
 test('多方分别采用本轮可用的档位，次选型号退市后预览与发送同时更换候选，缺失工具保持可见', () => {
   const { t, db, show } = sample()
   t.direct = { kind: 'compare', providers: ['claude', 'google'] }
