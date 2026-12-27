@@ -23,6 +23,24 @@ export function durableRun(run: Run): Run {
   return record
 }
 
+// Only an unfinished review can need a confirmation of its old checklist.
+// Other copies stay in the local log with the rest of the sent material.
+function desktopRuns(runs: Run[]) {
+  const last = runs.at(-1)?.dispatch
+  const retry =
+    last?.direct?.focusText &&
+    runs.some(
+      (r) => r.dispatch?.id === last.id && (r.state === '失败' || r.state === '已中断'),
+    )
+  return runs.map((run) => {
+    const { dispatch } = run
+    if (!dispatch?.direct?.focusText || (retry && dispatch.id === last?.id))
+      return { ...run, context: '' }
+    const { focusText, ...direct } = dispatch.direct
+    return { ...run, context: '', dispatch: { ...dispatch, direct } }
+  })
+}
+
 // Historical contexts include repeated thread logs, references and diffs.
 // Keep those exact bytes on the worker until the user inspects one step.
 export function desktopSnapshot(value: Snapshot, knownRuns?: string): Snapshot {
@@ -36,7 +54,7 @@ export function desktopSnapshot(value: Snapshot, knownRuns?: string): Snapshot {
     ...(reuse ? { reuseRuns: true as const, detail: { ...value.detail!, log: '' } } : {}),
     tasks: value.tasks.map((t) =>
       t.id === value.current && 'dir' in t && t.runs.length
-        ? { ...t, runs: reuse ? [] : t.runs.map((run) => ({ ...run, context: '' })) }
+        ? { ...t, runs: reuse ? [] : desktopRuns(t.runs) }
         : t,
     ),
   }

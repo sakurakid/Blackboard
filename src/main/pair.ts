@@ -1,3 +1,4 @@
+import { reviewContext } from '../review-focus'
 import { redact } from '../redact'
 import { identity, pathKey, reviewOptions } from '../reviewers'
 import type { Detail, Direct, Provider, Run, Task, TestResult } from '../shared'
@@ -116,7 +117,7 @@ export function reviewHandoff(engine: Engine, t: Task, initial: Detail, target: 
       include && parts.reduce((n, x) => n + Buffer.byteLength(x), 0) <= 120000
         ? '本轮执行前后的差异（只读）\n' + parts.join('\n')
         : '差异仅附路径，请按需读取当前文件。'
-    return redact(
+    const context = redact(
       [
         resources,
         target.source && selectedAnswer(t, target.source).text,
@@ -132,5 +133,6 @@ export function reviewHandoff(engine: Engine, t: Task, initial: Detail, target: 
         .filter(Boolean)
         .join('\n\n'),
     )
+    return reviewContext(context, target.focusText)
   }
 }

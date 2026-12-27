@@ -48,7 +48,10 @@ export const aliases = ['Opus', 'Sonnet', 'Haiku'].map((label) => ({
 }))
 // Only historical run records carry the original per-message label.
 export type Mode = '讨论' | '修改' | '审阅'
+export type ReviewFocus = { id: string; text: string }
+export type ReviewDecision = { mode: 'use' | 'omit' | 'retry'; version: string }
 export type Project = {
+  reviewFocus?: ReviewFocus
   // Identifies this hide action so an older Undo cannot restore it again.
   hiddenFromSidebar?: string
   discussion?: boolean
@@ -117,6 +120,10 @@ export type Step = {
 export type Recovery = { from: string; files: string[] }
 export type AnswerSource = { id: string; provider: Provider; revision: string }
 export type Direct = {
+  // A staged review only remembers the revision. Capture the actual text
+  // on dispatch so a retry after a settings edit cannot mix requests.
+  focusId?: string
+  focusText?: string
   reviewerKey?: string
   reviewTree?: string
   defaultReview?: true
@@ -367,7 +374,7 @@ export type Detail = {
   warning: string
   dirty: boolean
 }
-export type ReviewPreview = Pick<Detail, 'context' | 'reviewBasis'>
+export type ReviewPreview = Pick<Detail, 'context' | 'reviewBasis'> & { reviewFocus?: ReviewFocus }
 // A background row carries only the data used by navigation. A selection
 // always returns a complete task, including its own draft and run history.
 export type SidebarTask = TaskIdentity &
@@ -428,6 +435,7 @@ export type OfflineText = {
   text: string
 }
 export type Command = {
+  reviewDecision?: ReviewDecision
   inputTurn?: number
   discardChanges?: boolean
   source?: AnswerSource

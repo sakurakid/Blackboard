@@ -8,6 +8,7 @@ import {
   matchesComparison,
   reviewRevision,
 } from '../direct'
+import { reviewContext } from '../review-focus'
 import { preserveWriters, reviewOptions, reviewPairs } from '../reviewers'
 import {
   checkWriter,
@@ -173,10 +174,11 @@ export function prepareTurn(
   retry?: string,
   route?: { provider: Provider; step: string },
 ) {
-  const base = detail.context
   const previous = retry ? t.runs.filter((r) => r.dispatch?.id === retry) : []
   const plan = previous[0]?.dispatch
   const direct = retry ? plan?.direct : t.direct
+  const base =
+    direct?.kind === 'review' ? reviewContext(detail.context, direct.focusText) : detail.context
   const partner =
     direct &&
     checkDirect(
@@ -305,7 +307,10 @@ export function prepareTurn(
         : previous[0].context !== [base, request].join('\n\n'))
     )
       throw Error('权限、附件或工作目录的上下文已变化，请核对后重新发送')
-    if (dual && previous.some((r) => r.context !== [base, request].join('\n\n')))
+    if (
+      direct?.kind === 'review' &&
+      previous.some((r) => r.context !== [base, request].join('\n\n'))
+    )
       throw Error('审查材料已变化，请重新选择')
     if (route && direct) throw Error('指定接收者的步骤不能改派')
     if (
@@ -915,7 +920,15 @@ export function prepareTurn(
       }
     }
     publish()
-    if (!active.size && !checking && !dual && (stopped || failed) && jobs.length) {
+    // Independent reviews must compare with the actual sent text, including
+    // its frozen focus. A post-failure read may already contain other edits.
+    if (
+      !active.size &&
+      !checking &&
+      direct?.kind !== 'review' &&
+      (stopped || failed) &&
+      jobs.length
+    ) {
       const first = t.runs.find((x) => x.dispatch?.id === group)
       const current = engine.detail(t, { excluding: group })
       if (first && !current.warning) {

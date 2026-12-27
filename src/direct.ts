@@ -39,6 +39,11 @@ export function matchesAnswer(source: AnswerSource | undefined, d?: Detail) {
 }
 
 export function directKey(target?: Direct) {
+  const key = receiverKey(target)
+  return target?.focusId ? key + '/' + target.focusId : key
+}
+
+function receiverKey(target?: Direct) {
   if (target && dualReview(target))
     return [
       target.kind,

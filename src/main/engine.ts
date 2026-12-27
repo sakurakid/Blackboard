@@ -8,6 +8,7 @@ import {
   reviewSnapshot,
   synthesisPrompt,
 } from '../direct'
+import { cleanFocus, freezeFocus, reviewFocusKey, takesFocus } from '../review-focus'
 import { partnerProblem } from '../partner'
 import { canRestoreQuestion, draftKey, lockedRead, sameQuestion, unanswered } from '../recall'
 import { checkDirect, imageKey, prepareTurn } from './turn'
@@ -75,6 +76,7 @@ import {
   type Run,
   type RunView,
   type PreviewFrame,
+  type ReviewDecision,
   type TestResult,
   type Integration,
   type Detail,
@@ -118,7 +120,13 @@ const schema = z.object({
     })
     .optional(),
   recipients: z.array(z.enum(providers)).max(3).optional(),
-  directKey: z.string().max(300).optional(),
+  directKey: z.string().max(384).optional(),
+  reviewDecision: z
+    .object({
+      mode: z.enum(['use', 'omit', 'retry']),
+      version: z.string().max(200),
+    })
+    .optional(),
   firstKey: z.string().max(80).optional(),
   value: z.string().max(4000000).default(''),
   provider: z.enum(providers).optional(),
@@ -361,6 +369,24 @@ export class Engine {
     } catch (error) {
       this.db.projects = previous
       throw error
+    }
+  }
+  private setReviewFocus(id: string | undefined, value: string, version?: string) {
+    const project = this.db.projects.find((p) => p.id === id)
+    if (!project || project.discussion) throw Error('请选择本地项目')
+    if (version !== reviewFocusKey(project)) throw Error('审查重点已变化，请重新打开核对')
+    const text = cleanFocus(value)
+    if (text === (project.reviewFocus?.text || '')) return this.snapshot()
+    const next = { ...project }
+    if (text) next.reviewFocus = { id: randomUUID(), text }
+    else delete next.reviewFocus
+    try {
+      return this.saveSnapshot(
+        undefined,
+        this.db.projects.map((p) => (p === project ? next : p)),
+      )
+    } catch (error) {
+      throw Error('未保存审查重点，' + saveReason(error) + '。', { cause: error })
     }
   }
   private projectVisibility(id: string | undefined, value: string, version?: string) {
@@ -1228,10 +1254,12 @@ export class Engine {
       revision,
       reviewerKey: recipientRevision(this, t, providers),
     }
+    const focus = this.db.projects.find((item) => item.id === t.pid)?.reviewFocus
+    if (focus) target.focusId = focus.id
     const key = hash(
       JSON.stringify([t.id, directKey(target), t.single, t.attachments?.map((x) => x.src)]),
     )
-    return { target, key }
+    return { target, key, focus }
   }
 
   // Requested only when expanding the optional review material in Context.
@@ -1243,9 +1271,13 @@ export class Engine {
     const direct: Direct = { kind: 'review', providers: [task.provider] }
     const detail = this.detail({ ...task, direct })
     const choice = this.quickReview(task, detail)
-    if (!choice || choice.key !== key) throw Error('改动或模型已变化，请刷新后重试')
+    if (!choice || choice.key !== key) throw Error('改动、模型或审查重点已变化，请刷新后重试')
     checkDirect(this, task, choice.target, detail)
-    return { context: detail.context, reviewBasis: detail.reviewBasis }
+    return {
+      context: detail.context,
+      reviewBasis: detail.reviewBasis,
+      ...(choice.focus && { reviewFocus: choice.focus }),
+    }
   }
 
   private send(
@@ -1256,12 +1288,14 @@ export class Engine {
       retry,
       route,
       reviewKey,
+      reviewDecision,
       quoteKey,
     }: {
       inputTurn?: number
       retry?: string
       route?: { provider: Provider; step: string }
       reviewKey?: string
+      reviewDecision?: ReviewDecision
       quoteKey?: string
     } = {},
   ) {
@@ -1278,8 +1312,14 @@ export class Engine {
     }
     const quick = reviewKey !== undefined ? this.quickReview(t, d) : undefined
     if (reviewKey !== undefined && (!quick || reviewKey !== quick.key))
-      throw Error('改动、型号或账号已变化，请核对后重新发送审查')
-    const direct = retry ? t.runs.at(-1)?.dispatch?.direct : (quick?.target ?? t.direct)
+      throw Error('改动、审查重点、型号或账号已变化，请核对后重新发送审查')
+    const selected = retry ? t.runs.at(-1)?.dispatch?.direct : (quick?.target ?? t.direct)
+    const p = this.db.projects.find((item) => item.id === t.pid)!
+    if (reviewDecision && !takesFocus(selected)) throw Error('请先选择独立审查或指定复核')
+    const direct =
+      selected && takesFocus(selected)
+        ? freezeFocus(p, t.id, selected, reviewDecision, retry)
+        : selected
     if (
       retry &&
       t.direct &&
@@ -1305,7 +1345,6 @@ export class Engine {
       t.proposal
     )
       throw Error('请输入消息，或先处理文件建议')
-    const p = this.db.projects.find((item) => item.id === t.pid)!
     const before = t.closed || p.discussion ? new Map<string, string>() : sources(t)
     if (t.branch || (p.git && p.base)) {
       for (const text of before.values())
@@ -1340,12 +1379,12 @@ export class Engine {
             r.dispatch?.id === retry ? { ...r, dispatch: { ...r.dispatch } } : r,
           )
         : t.runs.slice()
-      if (quick) {
-        if (!t.draft.trim()) quick.target.defaultReview = true
-        t.direct = quick.target
+      if (!retry && direct && takesFocus(direct)) {
+        t.direct =
+          (quick || dualReview(direct)) && !t.draft.trim()
+            ? { ...direct, defaultReview: true }
+            : direct
       }
-      if (!retry && direct && dualReview(direct) && !t.draft.trim())
-        t.direct = { ...direct, defaultReview: true }
       if (t.untitled && !retry) {
         if (direct) checkDirect(this, t, direct, d)
         t.title = firstTitle(t.draft, direct)
@@ -1583,6 +1622,7 @@ export class Engine {
       discardChanges,
       recipients,
       directKey: expectedDirect,
+      reviewDecision,
       firstKey,
       source: selection,
       id,
@@ -1620,6 +1660,7 @@ export class Engine {
       this.conversation()
       this.checkStorage(a)
     }
+    if (a === 'projectReviewFocus') return this.setReviewFocus(id, v, version)
     if (a === 'projectVisibility') return this.projectVisibility(id, v, version)
     if (a === 'sample') this.sample()
     else if (a === 'add') {
@@ -1917,6 +1958,7 @@ export class Engine {
               }
               // Let a user choose a different recipient when the original
               // tool is offline. Actual dispatch validates every recipient.
+              if (v === 'pair' && p.reviewFocus) target.focusId = p.reviewFocus.id
               if (v === 'pair') checkDirect(this, t, target, detail)
               holdQuestion(t, target, detail)
               t.direct = target
@@ -1933,6 +1975,7 @@ export class Engine {
                 providers: recipients,
                 revision: recipientRevision(this, t, recipients),
               }
+              if (p.reviewFocus) target.focusId = p.reviewFocus.id
               checkDirect(this, t, target, undefined)
               t.direct = target
               break
@@ -1969,6 +2012,7 @@ export class Engine {
               providers: recipients,
               revision: v === 'compare' ? undefined : version,
             }
+            if (v === 'review' && p.reviewFocus) target.focusId = p.reviewFocus.id
             if (dual) target.reviewerKey = recipientRevision(this, t, recipients)
             checkDirect(this, t, target, detail)
             if (dual) target.reviewTree = reviewTree(t, detail!.changes)
@@ -2118,12 +2162,17 @@ export class Engine {
             return this.send(t, version, {
               inputTurn,
               retry: v,
+              reviewDecision,
               route: provider && step ? { provider, step } : undefined,
             })
           case 'review':
             if (t.id !== db.current || !expectedDirect || t.direct || v !== t.draft)
               throw Error('任务、草稿或接收者已变化，请核对后重新发送审查')
-            return this.send(t, version, { inputTurn, reviewKey: expectedDirect })
+            return this.send(t, version, {
+              inputTurn,
+              reviewKey: expectedDirect,
+              reviewDecision,
+            })
           case 'send':
             if (
               firstKey !== undefined &&
@@ -2150,7 +2199,11 @@ export class Engine {
             )
               throw Error('接收模型已变化，请核对后重新发送')
             if ((desktop || v) && v !== t.draft) throw Error('草稿有变化，请重新发送')
-            return this.send(t, version, { inputTurn, quoteKey: expectedDirect })
+            return this.send(t, version, {
+              inputTurn,
+              quoteKey: expectedDirect,
+              reviewDecision,
+            })
           case 'discard':
             if (!t.proposal) throw Error('没有待处理建议')
             t.proposal = undefined
