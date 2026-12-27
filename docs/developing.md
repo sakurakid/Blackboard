@@ -29,7 +29,9 @@ npm run win
 npm run smoke:win
 ```
 
-- `npm test` 在临时仓库中运行测试。测试进程单独使用 [测试 Git 配置](../tests/gitconfig)，避免机器上的换行、身份和签名设置影响结果。正常运行时仍沿用目标项目的 Git 配置。
+- `npm test` 和 `npm run test:timeout` 用系统临时盘里的独立工作目录运行。默认最多并发 4 个测试文件。每次只检查并回收自己创建的目录，失败、标记不符、链接或共享文件会保留现场，控制台会打印 `Windows suite evidence` 和路径。需要较短路径时，可把 `BLACKBOARD_TEST_TMP` 设为已有本地目录的绝对路径。历史目录不会自动清理。
+- 要单路复现一项测试，可用 `npm test -- tests/continuation.test.ts --test-concurrency=1 --test-name-pattern=仅展示内嵌图片`。测试进程单独使用 [测试 Git 配置](../tests/gitconfig)，避免机器上的换行、身份和签名设置影响结果。正常运行时仍沿用目标项目的 Git 配置。
+- 本机 Windows 复测用四路并发，开启 Codex 本地回环。将大型协作用例文件放到靠前位置，避免最后只剩一个长套件。两轮各 490 项，489 通过、1 项跳过（本机没有独立 Claude CLI），总耗时分别约 237 秒和 378 秒。第二轮期间整机 CPU 一度满载，耗时不能当作固定上限。两轮均回收了自己的临时仓库，项目里的既有测试目录没有增减。
 - `npm run win` 先执行 TypeScript 检查，再编译主进程、工作进程、预加载脚本和界面，最后生成 `dist/windows/Blackboard.exe` 和所需资源。重新打包前关闭应用，保留 `dist/windows` 内的构建清单。
 - `npm run smoke:win` 在系统临时目录的 `win-suite-*` 下生成副本，应用路径包含中文和空格。需要改用其他磁盘时，将环境变量 `BLACKBOARD_TEST_TMP` 设为已有目录的绝对路径。运行前后分别验证临时程序和交付目录的构建清单及文件内容。所有场景共用一份临时程序，各用独立数据，使用本机模拟 CLI。全部通过后只回收本次创建的目录，若测试失败、目录标记不符或发现链接则保留现场，路径见 `Windows suite evidence`。后续测试不会扫描或清理其他副本。使用 `--capture` 时，截图保存在项目的 `.local-data/ui-*`。可在 PowerShell 中执行 `npm run smoke:win -- --only workflow-smoke` 单独复测中文路径与开发流程。
 
@@ -290,7 +292,7 @@ Windows x64 本机一次 15 分钟的源码实测（基于 `8f5a8b1`）中，16 
 - 参考 [SmartChat 的多模型对照](https://docs.smartchat.ai.t-systems.net/user/guide/multi-model/)与 [OpenRouter Fusion 的综合方式](https://openrouter.ai/docs/guides/features/plugins/fusion)。在小黑板，用户可自由决定何时综合、交给谁、重点看什么。这一步只准备一条只读问题，按下发送才调用选中的一家。
 - 两版 Windows 排版试验中，固定在输入框上方的版本会占用 36 像素正文高度，翻回前一轮仍能看到后一轮的动作。现在短回答跟在[末条回复后](previews/windows/follow-compare.png)，长回答复用[本轮导航](previews/windows/long-compare.png)。换人时仍能核对[来源和摘录](previews/windows/synthesis-draft.png)。
 - 自写文字直接作为综合要求。保存来源版本，按用户选定的原参与方核对回答，历史变化或失效时拒绝发送。取消保留用户的文字，即使恰好等于默认提示，经过换人或重启也保留。仅有空白时填建议。准备前已有图片时保留原草稿并提示先处理图片。
-- [引擎用例](../tests/team.test.ts)核对实际发出的要求、原问题、各家回答与调用次数。[桌面用例](../tests/direct-smoke.cjs)和[二选一场景](../tests/compare-pair.cjs)覆盖快速回车、切换、掉线、失败补答及输入期间收到的迟到响应。统一操作行高度后，在 100%、125%、150%、175%、200% 缩放下，从长回答中途进入综合，三条答复均保持原位置。
+- [引擎用例](../tests/agent-team.test.ts)核对实际发出的要求、原问题、各家回答与调用次数。[桌面用例](../tests/direct-smoke.cjs)和[二选一场景](../tests/compare-pair.cjs)覆盖快速回车、切换、掉线、失败补答及输入期间收到的迟到响应。统一操作行高度后，在 100%、125%、150%、175%、200% 缩放下，从长回答中途进入综合，三条答复均保持原位置。
 
 ### 0.9.7 只读回复预览
 

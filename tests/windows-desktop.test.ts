@@ -10,7 +10,8 @@ const { withSuite } = require('./windows-suite.cjs') as {
 }
 const windows = { skip: process.platform !== 'win32' }
 const invoke = (args: string[], env: NodeJS.ProcessEnv = {}) => {
-  const result = spawnSync(process.execPath, ['tests/windows-desktop.cjs', ...args], {
+  const script = path.join(__dirname, 'windows-desktop.cjs')
+  const result = spawnSync(process.execPath, [script, ...args], {
     windowsHide: true,
     encoding: 'utf8',
     timeout: 45000,

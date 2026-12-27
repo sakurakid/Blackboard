@@ -33,9 +33,11 @@ function fixture() {
     ).proposal
   return { e, t, p, proposal }
 }
-test('从空目录开始，拒绝冲突、隐藏目录、链接和未引用的已有文件，写入时复核', () => {
+test('从空目录开始，拒绝冲突、隐藏目录、链接和未引用的已有文件，写入时复核', (ctx) => {
   const { t, proposal } = fixture()
-  fs.symlinkSync(path.dirname(t.dir), path.join(t.dir, 'other'))
+  const link = path.join(t.dir, 'other')
+  fs.symlinkSync(path.dirname(t.dir), link)
+  ctx.after(() => fs.unlinkSync(link))
   for (const name of [
     '.git/config',
     '../evil',
