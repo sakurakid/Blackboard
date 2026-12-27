@@ -102,6 +102,8 @@ async function run() {
       bins,
     )
     await verify('Initial', all)
+    // Repeated visibility signals during startup must not re-probe a CLI.
+    await verify('Startup settled', [])
     const id = (await act('talk')).current
     await act('single', { id, value: 'yes' })
     let n = 0

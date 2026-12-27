@@ -227,6 +227,10 @@ async function create() {
   const show = () => visibility(visible())
   const hide = () => visibility(false)
   w.on('show', show).on('restore', show).on('hide', hide).on('minimize', hide)
+  // A Windows launcher can start us hidden and reveal the native window
+  // during startup without emitting Electron's show event. Recheck at paint
+  // and load, without bringing the window forward or polling for focus.
+  w.once('ready-to-show', show)
   show()
   w.once('closed', () => {
     hide()
@@ -249,6 +253,7 @@ async function create() {
     }
   }
   await loading
+  show()
 }
 async function openRun(id: string, rootId: string) {
   const issued = generation
