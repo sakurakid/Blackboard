@@ -213,6 +213,7 @@ export const edits = (proposal?: Proposal): Edit[] =>
 export type TestResult = {
   evidence?: { version: 1; counts?: string; empty?: 'all' | 'partial' }
   missingDependency?: string
+  unavailable?: true
   localDependencies?: true
   command: string
   version: string
@@ -222,8 +223,10 @@ export type TestResult = {
   duration?: number
   exitCode?: number | null
 }
-export function emptyTestLabel(test?: TestResult) {
-  if (test?.state !== '失败' || !test.evidence?.empty) return ''
+export function testIssueLabel(test?: TestResult) {
+  if (test?.state !== '失败') return ''
+  if (test.unavailable) return '测试未运行'
+  if (!test.evidence?.empty) return ''
   return test.evidence.empty === 'partial' ? '部分未实测' : '无有效用例'
 }
 export type Integration = {
@@ -330,7 +333,12 @@ export type Detail = {
   contextKey?: string
   proposalKey?: string
   page?: string
-  testPlan?: { command: string; script?: string }
+  testPlan?: {
+    command: string
+    script?: string
+    manager?: { source: string; version?: string; key: string }
+    blocked?: string
+  }
   diffCount?: number
   diffNote?: string
   diffSummary?: string
@@ -459,7 +467,7 @@ export function lastError(t: Task) {
 export function taskFlags(state: string) {
   const failed =
     state === '失败' || state === '测试失败' || state === '复核未完成' ||
-    state === '无有效用例' || state === '部分未实测'
+    state === '无有效用例' || state === '部分未实测' || state === '测试未运行'
   const blocked = failed || state === '待复核' || state === '待核对' || state === '待写入' || state === '已中断'
   const running = state === '执行中' || state === '测试中'
   return { failed, blocked, running }
@@ -484,7 +492,7 @@ export function status(t: TaskListItem) {
   if (t.test?.state === '测试中') return '测试中'
   if (!t.commit && t.test?.state === '仅命令成功') return '待核对'
   if (!t.commit && t.test?.state === '已中断') return '已中断'
-  if (!t.commit && t.test?.state === '失败') return emptyTestLabel(t.test) || '测试失败'
+  if (!t.commit && t.test?.state === '失败') return testIssueLabel(t.test) || '测试失败'
   if (!t.commit && r?.dispatch?.direct?.kind === 'pair') {
     if (r.dispatch.index === 1 && r.state !== '已完成') return '复核未完成'
     if (r.dispatch.index === 0 && r.state === '已完成') return '待复核'
@@ -518,7 +526,8 @@ export function blockedDetail(t: Task): string | undefined {
   if (!t.commit && t.test?.state === '仅命令成功') return '仅命令退出 0，未证实通过'
   if (!t.commit && t.test?.state === '已中断') return '测试已中断'
   if (!t.commit && t.test?.state === '失败') {
-    const empty = emptyTestLabel(t.test)
+    if (t.test.unavailable) return '请检查包管理器配置与本地版本'
+    const empty = testIssueLabel(t.test)
     if (empty) return empty === '部分未实测' ? '部分用例未实测' : '无有效测试用例'
     if (t.test.missingDependency) return '测试缺少依赖'
     if (t.test.evidence?.counts) return clipDetail('测试失败 · ' + t.test.evidence.counts)

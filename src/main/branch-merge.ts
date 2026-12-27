@@ -6,7 +6,7 @@ import type { Engine } from './engine'
 import { atIndex } from './checkpoints'
 import {
   date,
-  emptyTestLabel,
+  testIssueLabel,
   merging,
   names,
   type Integration,
@@ -286,7 +286,13 @@ async function validate(
   }
   const execute = () =>
     new Promise<void>((done) => {
-      c.cancel = runTests(dir, result, done, path.join(path.dirname(engine.root), 'toolchains'))
+      c.cancel = runTests(
+        dir,
+        plan,
+        result,
+        done,
+        path.join(path.dirname(engine.root), 'toolchains'),
+      )
     })
   if (t.test?.localDependencies && plan.command === 'npm test')
     await withLocalDependencies(engine.root, p.path, dir, c.signal, verify, execute)
@@ -296,7 +302,7 @@ async function validate(
   const label = plan.command.startsWith('JUnit 4 ') ? 'JVM 单测' : plan.command
   const count = result.evidence?.counts
   job.test =
-    label + ' · ' + (emptyTestLabel(result) || result.state) + (count ? ' ' + count : '')
+    label + ' · ' + (testIssueLabel(result) || result.state) + (count ? ' ' + count : '')
   if (result.state === '仅命令成功')
     throw Error('命令执行成功，但无法确认执行了用例。未更新基准分支，请手动核对。')
   if (result.state !== '通过')

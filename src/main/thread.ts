@@ -3,7 +3,7 @@ import { hash } from './workspace'
 import { pathKey } from '../reviewers'
 import {
   names,
-  emptyTestLabel,
+  testIssueLabel,
   providers,
   turnRoot,
   type AnswerSource,
@@ -34,7 +34,8 @@ export function projectEvidence(
       ? '项目测试 ' +
         test.command +
         ' · ' +
-        ((state === test.state && emptyTestLabel(test)) || state) +
+        ((state === test.state && testIssueLabel(test)) ||
+          (state === '失败' && test.missingDependency ? '未运行 · 缺少依赖' : state)) +
         ((state === '通过' || state === '失败') && test.evidence?.counts
           ? ' ' + test.evidence.counts
           : '') +
@@ -43,7 +44,9 @@ export function projectEvidence(
           : '')
       : ''
   const proof =
-    !reviewing || state === '通过' || state === '失败'
+    !reviewing ||
+    state === '通过' ||
+    (state === '失败' && !test?.unavailable && !test?.missingDependency)
       ? ''
       : state === '仅命令成功' || state === '人工确认'
         ? '没有识别到测试用例通过，按未验证处理。'

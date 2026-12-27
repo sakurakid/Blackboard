@@ -354,9 +354,13 @@ test(
       missing.mock.restore()
     }
     assert.equal(t.test?.state, '失败')
-    assert.match(t.test!.output, /无法启动测试.*npm/)
-    assert.equal(new Engine(root).db.tasks[0].test?.state, '失败')
-    assert.deepEqual(notes, ['测试失败'])
+    assert.match(t.test!.output, /本机未找到 npm/)
+    const restored = new Engine(root).db.tasks[0].test!
+    assert.equal(restored.state, '失败')
+    assert.equal(restored.unavailable, true)
+    assert.equal(restored.exitCode, undefined)
+    assert.equal(restored.evidence, undefined)
+    assert.deepEqual(notes, ['测试未运行'])
     assert.equal(fs.existsSync(marker), false)
     act('test', '', version)
     await done()

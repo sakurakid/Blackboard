@@ -51,6 +51,14 @@ npm run bench:review -- --smoke --files --125
 
 异步等待主进程状态时使用 [waitForDesk](../tests/wait-for-desk.cjs)，先读完快照再判断，条件未满足时隔 100 毫秒复查。页面里的同步条件仍可使用 Playwright 的 waitForFunction。当前版本对异步条件会先判断 Promise 对象，第一次解析为 false 时也可能提前结束。[回归测试](../tests/wait-for-desk.test.ts)要求第三次读取才满足条件，另测超时与读取失败。
 
+### Node 项目的测试工具
+
+[选择逻辑](../src/main/node-test-plan.ts)只在根目录有有效的 `scripts.test` 时介入。优先读取 `packageManager` 中的精确版本，否则核对根锁文件。`package-lock.json` 与 `npm-shrinkwrap.json` 同属 npm。未声明且没有工具线索的旧项目沿用 npm。冲突、未知声明或未支持的工具保留测试门槛，防止改跑内置测试后被误判通过。声明中的完整性后缀只用于识别，应用自行比较版本号，不验证包管理器分发文件的哈希。
+
+[执行器](../src/main/project-tests.ts)只选择本机 PATH 上的工具。指定版本时，探测和脚本使用同一个程序。pnpm 10.33 的 `--version` 会忽略其他命令行配置，在工具目录探测以避免读取当前项目的自动切换配置。正式运行前复查清单、锁文件种类与依赖。固定 [Corepack 环境选项](https://github.com/nodejs/corepack#environment-variables)，并按 [pnpm 10 设置](https://pnpm.io/10.x/settings#managepackagemanagerversions)、[新版 pnpm 版本策略](https://pnpm.io/settings/cli#pmonfail)与[执行前依赖检查](https://pnpm.io/settings/build#verifydepsbeforerun)关闭自动换版和装包。第三方按目录切换工具的启动器不在验证范围内。项目脚本可自行联网、读写或启动其他工具。
+
+[单元测试](../tests/node-test-plan.test.ts)用临时命令检查版本不符、探测期间取消、脚本变化、未安装及依赖残留。[工作树测试](../tests/reliability.test.ts)验证被 Git 忽略的锁文件也会使原命令失效。[合并测试](../tests/branch-merge.test.ts)验证合并后才出现的配置冲突不会推进基准。Windows 本机用直装 pnpm 10.33.0 在无第三方依赖的临时仓库实测，指定错误版本未运行脚本，匹配版本提交前通过 1/1，基准新增一例后合并通过 2/2。项目显式设置 `verifyDepsBeforeRun: install`，未生成依赖目录或锁文件。
+
 ### 步骤详情窗按需加载
 
 [页面入口](../src/renderer/entry.ts)按原有地址选择主窗口或只读详情窗。两边复用基础样式和回答组件，详情窗无需加载任务管理与设置界面。[故障回归](../tests/window-entry-win.cjs)在临时应用里分别拦截两个入口的脚本，核对错误提示、就地重载、未发草稿、步骤编号和读写权限。

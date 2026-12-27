@@ -5,6 +5,7 @@ import type { Integration, Task, TestResult } from '../shared'
 const commands = new Set([
   'node --test',
   'npm test',
+  'pnpm test',
   'go test ./...',
   'cargo test',
   'python3 -m pytest',

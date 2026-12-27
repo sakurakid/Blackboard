@@ -295,6 +295,42 @@ test('带引号和下划线的 JSON 凭据不会原样进入黑板或修复草�
   assert(!redact("api-key='abc def'").includes('abc'))
   assert.equal(redact(log), redact(redact(log)))
 })
+test('已通过 npm 后换成 pnpm，不得用旧绿灯、旧依赖或人工确认提交', async (ctx) => {
+  const { e, t, doTask } = setup(ctx)
+  const put = (file: string, content: string) =>
+    fs.writeFileSync(path.join(t.dir, file), content)
+  put('.gitignore', 'node_modules/\npnpm-lock.yaml\n')
+  put('package.json', JSON.stringify({ scripts: { test: 'node --test' } }))
+  put('sample.test.js', "require('node:test')('ok',()=>{})\n")
+  const check = async () => {
+    doTask('test', '', e.detail(t).version)
+    for (let i = 0; i < 300 && e.stops.size; i++) await delay(30)
+    assert.equal(e.stops.size, 0)
+    return t.test!
+  }
+  const before = e.detail(t)
+  assert.equal((await check()).state, '通过', t.test?.output)
+  // Even an ignored root lock can change the command without changing the Git diff.
+  put('pnpm-lock.yaml', 'lockfileVersion: 9.0\n')
+  const after = e.detail(t)
+  assert.equal(before.version, after.version)
+  assert.equal(after.testPlan?.command, 'pnpm test')
+  assert.equal(t.test?.state, '已过期')
+  assert(!after.canBorrow)
+  assert.throws(() => doTask('deliver', '', after.version), /项目测试/)
+  assert.throws(() => doTask('test', 'dependencies', after.version), /变化/)
+  fs.mkdirSync(path.join(t.dir, 'node_modules'))
+  put('node_modules/.package-lock.json', '{}')
+  assert((await check()).missingDependency)
+  put('yarn.lock', '')
+  const blocked = await check()
+  assert(blocked.unavailable)
+  assert.match(blocked.output, /冲突/)
+  assert.throws(() => doTask('confirmTest', '', blocked.version), /重新测试/)
+  assert.throws(() => doTask('deliver', '', blocked.version), /项目测试/)
+  assert(!t.commit)
+})
+
 test('真实 npm test 可按需使用临时依赖副本，不污染原项目也不泄漏环境文件', async (ctx) => {
   const { e, t, root, doTask } = setup(ctx)
   const src = e.db.projects[0].path
@@ -346,6 +382,9 @@ test('真实 npm test 可按需使用临时依赖副本，不污染原项目也�
     assert.equal(e.stops.size, 0)
     return t.test!
   }
+  put(src, 'node_modules/.modules.yaml', 'packageManager: pnpm')
+  assert(!e.detail(t).canBorrow)
+  fs.unlinkSync(path.join(src, 'node_modules/.modules.yaml'))
   assert.equal(e.detail(t).canBorrow, true)
   assert.equal((await check('')).state, '失败')
   const result = await check('dependencies')

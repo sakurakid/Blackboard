@@ -154,6 +154,35 @@ async function whileLocked(file, check) {
     assert(!fs.existsSync(path.join(task.dir, 'node_modules')))
     assert(!fs.existsSync(path.join(task.dir, '.env.local')))
     assert.equal(git('status', '--porcelain').length, 0)
+    // Changing managers in this checkout must invalidate npm results even
+    // though the source project still has a reusable dependency tree.
+    fs.writeFileSync(
+      path.join(task.dir, 'package.json'),
+      JSON.stringify({ ...pkg, packageManager: 'pnpm@10.33.0' }),
+    )
+    await page.reload()
+    await page.locator('.test-link').filter({ hasText: '测试未运行' }).first().click()
+    await dialog.getByText(/包管理器配置冲突/).waitFor()
+    assert.equal(await dialog.locator('.borrow-test, .primary').count(), 0)
+    assert.equal((await state()).tasks[0].test.state, '已过期')
+    await dialog.getByRole('button', { name: '关闭', exact: true }).last().click()
+    fs.renameSync(
+      path.join(task.dir, 'package-lock.json'),
+      path.join(task.dir, 'pnpm-lock.yaml'),
+    )
+    await page.reload()
+    await page.locator('.test-link').first().click()
+    await dialog.getByText('pnpm test', { exact: true }).waitFor()
+    assert.equal(await dialog.locator('.borrow-test').count(), 0)
+    await dialog.getByRole('button', { name: '重新测试' }).click()
+    await page.locator('.triage-action[data-action="test"]').click()
+    await dialog.getByText(/不会自动安装/).waitFor()
+    assert.equal(await dialog.locator('.borrow-test, .fix-tests').count(), 0)
+    await dialog.getByRole('button', { name: '关闭', exact: true }).last().click()
+    assert((await state()).tasks[0].test.missingDependency)
+    assert(!fs.existsSync(path.join(task.dir, 'node_modules')))
+    assert.equal(git('status', '--porcelain').length, 0)
+    console.log('Manager switch, stale result, lock conflict and isolated pnpm dependencies OK')
     await page.locator('.compose textarea').fill('退出时仍然保留这份草稿')
   } catch (e) {
     console.error(repo)

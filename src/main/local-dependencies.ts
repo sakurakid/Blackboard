@@ -11,7 +11,8 @@ export function canBorrow(source: string, dir: string) {
       source === dir ||
       fs.lstatSync(path.join(dir, 'node_modules'), { throwIfNoEntry: false }) ||
       !fs.lstatSync(deps).isDirectory() ||
-      !isPlainPath(deps)
+      !isPlainPath(deps) ||
+      fs.existsSync(path.join(deps, '.modules.yaml'))
     )
       return false
     if (
@@ -116,7 +117,7 @@ export async function withLocalDependencies(
 // Task checkouts live below the desktop installation. Node and npm search
 // ancestor directories, so a missing package can silently resolve to Desk's
 // dependency (possibly a different version) and produce a false positive.
-export function inheritedDependency(dir: string) {
+export function missingDependency(dir: string, pnpm = false) {
   let manifest
   try {
     manifest = JSON.parse(readProjectText(dir, 'package.json'))
@@ -128,6 +129,24 @@ export function inheritedDependency(dir: string) {
     ...manifest.devDependencies,
     ...manifest.peerDependencies,
   }).filter((name) => /^(?:@[\w.-]+\/)?[\w-][\w.-]*$/.test(name))
+  if (pnpm) {
+    // npm's leftover node_modules can resolve packages too, but it cannot
+    // stand in for a local pnpm install in this checkout.
+    const modules = path.join(dir, 'node_modules')
+    const local = fs.lstatSync(modules, { throwIfNoEntry: false })
+    const required = packages.filter((name) => {
+      if (manifest.optionalDependencies?.[name]) return false
+      if (manifest.dependencies?.[name] || manifest.devDependencies?.[name]) return true
+      return !manifest.peerDependenciesMeta?.[name]?.optional
+    })
+    if (!local && !required.length) return
+    if (
+      !local?.isDirectory() ||
+      !fs.lstatSync(path.join(modules, '.modules.yaml'), { throwIfNoEntry: false })?.isFile()
+    )
+      return 'pnpm 依赖'
+    return required.find((name) => !fs.existsSync(path.join(modules, name)))
+  }
   if (!packages.length) return
   for (let parent = path.dirname(dir); ; parent = path.dirname(parent)) {
     const modules = path.join(parent, 'node_modules')

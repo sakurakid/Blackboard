@@ -47,7 +47,7 @@ import { runTests, testPlan, testPlanKey } from './project-tests'
 import { z } from 'zod'
 import {
   date,
-  emptyTestLabel,
+  testIssueLabel,
   turnRoot,
   taskListVersion,
   taskFlags,
@@ -1355,9 +1355,10 @@ export class Engine {
       d.changes.some((x) => x.kind === '?')
     )
       throw Error('测试环境或改动已变化，请刷新后再试')
+    const plan = d.testPlan
     const result: TestResult = {
-      command: d.testPlan.command,
-      planKey: testPlanKey(d.testPlan),
+      command: plan.command,
+      planKey: testPlanKey(plan),
       version: d.version,
       state: '测试中',
       output: '',
@@ -1368,7 +1369,7 @@ export class Engine {
       if (after.warning || after.version !== version) result.state = '已过期'
       activity(
         t,
-        '项目测试 · ' + result.command + ' · ' + (emptyTestLabel(result) || result.state),
+        '项目测试 · ' + result.command + ' · ' + (testIssueLabel(result) || result.state),
       )
       if (followUp?.(result, after)) return
       this.publishResult(
@@ -1377,7 +1378,7 @@ export class Engine {
           ? undefined
           : result.state === '仅命令成功'
             ? result.state
-            : emptyTestLabel(result) || '测试' + result.state,
+            : testIssueLabel(result) || '测试' + result.state,
       )
     }
     const controller = new AbortController()
@@ -1399,6 +1400,7 @@ export class Engine {
         preparing = false
         cancel = runTests(
           t.dir,
+          plan,
           result,
           resolve,
           path.join(path.dirname(this.root), 'toolchains'),
@@ -1414,7 +1416,13 @@ export class Engine {
             () => {
               guard(t)
               const current = this.detail(t)
-              if (current.warning || current.version !== version) throw Error('改动已变化')
+              if (
+                current.warning ||
+                current.version !== version ||
+                !current.testPlan ||
+                testPlanKey(current.testPlan) !== result.planKey
+              )
+                throw Error('改动或测试配置已变化')
             },
             launch,
           )

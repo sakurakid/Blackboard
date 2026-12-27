@@ -55,7 +55,7 @@ import { needsReselection } from './provider-settings'
 import { FollowBar, PairBar, PartnerBar, RecipientBar } from './recipients'
 import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collaboration'
 import { draftKey, lockedRead, sameQuestion, unanswered } from '../recall'
-import { emptyTestLabel, quoteLimit } from '../shared'
+import { testIssueLabel, quoteLimit } from '../shared'
 import { Opinion, Quoting, QuoteSelection, selectedOpinion } from './review-quote'
 import { Turns, commitAnchor } from './turns'
 import { useImages } from './attachments'
@@ -787,9 +787,13 @@ function App() {
   const needsDeps = t?.test?.state === '失败' && !!t.test.missingDependency
   const testCommand = d?.testPlan?.command || t?.test?.command
   const junit = testCommand?.startsWith('JUnit 4 ')
-  const emptyTest = emptyTestLabel(t?.test)
+  const testIssue = testIssueLabel(t?.test)
+  const blockedTest = d?.testPlan?.blocked
+  const canRetest = !!d?.testPlan && !blockedTest && !t?.commit && !running &&
+    !(needsDeps && d.canBorrow)
   const testStatus =
-    emptyTest ||
+    testIssue ||
+    (blockedTest && !testing ? '测试未运行' : '') ||
     (needsDeps
       ? '未运行 · 缺少依赖'
       : !t?.test
@@ -834,6 +838,7 @@ function App() {
     </button>
   )
   const fixTests = !needsDeps &&
+    !t?.test?.unavailable &&
     !running &&
     !t?.commit &&
     !t?.proposal &&
@@ -843,7 +848,7 @@ function App() {
         className="fix-tests"
         disabled={busy}
         title={
-          emptyTest
+          testIssue
             ? '把排查要求和测试日志填入草稿，确认后自行发送'
             : '把修复要求和失败日志填入草稿，确认后自行发送'
         }
@@ -862,7 +867,7 @@ function App() {
         }}
       >
         <Wrench />
-        {emptyTest ? '带日志排查' : '带日志修复'}
+        {testIssue ? '带日志排查' : '带日志修复'}
       </button>
     )
   const history = !!t?.commit && !filesChanged && !!d?.committed
@@ -2389,7 +2394,7 @@ function App() {
                 {!triage &&
                   live(t) &&
                   !running &&
-                  !(testButton && (label(t) === '测试失败' || emptyTest)) && (
+                  !(testButton && (label(t) === '测试失败' || testIssue)) && (
                     <small className="row">
                       {marks(t)}
                       {label(t)}
@@ -3494,6 +3499,10 @@ function App() {
                         未确认有用例通过。核对脚本与输出后，可人工确认本次本地提交。自动合并仍需可识别的测试结果。
                       </p>
                     )}
+                    {blockedTest && (t.test?.state !== '失败' || t.test.output !== blockedTest) && (
+                      <p className="gold">{blockedTest}</p>
+                    )}
+                    {d.testPlan?.manager && <p>{d.testPlan.manager.source}</p>}
                     {d.testPlan?.script && <pre>{d.testPlan.script}</pre>}
                     {junit && !d.testPlan && (
                       <pre>{testCommand?.slice(8).split(' ').join('\n')}</pre>
@@ -3524,7 +3533,7 @@ function App() {
                         {t.test.exitCode != null ? '\n退出码 ' + t.test.exitCode : ''}
                       </pre>
                     )}
-                    {!t.commit && !t.test && (
+                    {!t.commit && !t.test && !blockedTest && (
                       <p>将执行工作树中的项目代码，请先核对命令和改动。</p>
                     )}
                     <div className="end">
@@ -3540,7 +3549,7 @@ function App() {
                           已核对，允许本地提交
                         </button>
                       )}
-                      {d.testPlan && !t.commit && !running && !(needsDeps && d.canBorrow) && (
+                      {canRetest && (
                         <button
                           className="primary"
                           disabled={busy}

@@ -43,6 +43,13 @@ test('交付摘要分清提交前的实测、本地合并验证和未测试，�
     summary(verified, integration),
     '本地提交 aaaaaaaa · 3 个文件\n提交前 · node --test 通过 4/6\n本地合并 cccccccc · npm test 通过 17/17',
   )
+  assert.match(
+    summary(
+      { ...verified, command: 'pnpm test' },
+      { ...integration, test: 'pnpm test · 通过 1/1' },
+    ),
+    /pnpm test 通过 4\/6\n本地合并 cccccccc · pnpm test 通过 1\/1$/,
+  )
   assert.equal(summary(verified, { ...integration, source: 'b'.repeat(40) }), summary(verified))
   assert.match(summary(verified, { ...integration, state: '失败' }), /本地合并失败$/)
   assert.match(
