@@ -188,6 +188,21 @@ async function run() {
         mode,
       )
     }
+    for (const [request, allowed] of [
+      ['更新升级说明吗？', false],
+      ['帮我修改升级说明，会覆盖配置吗？', false],
+      ['帮我修改升级说明，可以吗？', true],
+      ['删除缓存会影响用户吗', false],
+    ]) {
+      await box.fill(request)
+      assert.equal(await access.inputValue(), 'auto')
+      assert.equal(
+        await access.locator('option:checked').textContent(),
+        allowed ? '自动·可写' : '自动·只读',
+      )
+      assert.equal(await access.evaluate((el) => el.classList.contains('allowed')), allowed)
+      assert(!(await write.isDisabled()))
+    }
     await box.fill('只读检查，不要修改文件')
     assert(await write.isDisabled())
     assert.equal(await write.textContent(), '本轮可写')

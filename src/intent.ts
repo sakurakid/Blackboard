@@ -1,52 +1,87 @@
 import { providers, type Provider, type Step } from './shared'
 
-// The renderer previews the same decision the worker enforces. Unknown intent
-// must never turn an existing checkout into implicit permission to edit.
+// Keep a question with its comma-separated clauses. Splitting before this
+// check turns “删除缓存，会影响用户吗” into an imperative. Only narrow existing
+// edit requests: a polite suffix cannot supply a missing action.
 function requestsEdit(s: string) {
-  if (/(?:这句话|说法|表述|措辞).*(?:吗|么|？|\?)$/.test(s)) return false
-  return s.split(/[，,。；;！!\n]/).some((part) => {
-    const request = part
-      .trim()
-      .replace(
-        /^(?:(?:请你|请|帮我|麻烦你|麻烦|能否|能不能|可以|给我|直接|顺便|顺手|一起|分别|然后|并且|接着|再|同时|继续|现在|先|让|由|并|codex|claude|gpt|google|gemini|谷歌|反重力|antigravity)\s*)+/i,
-        '',
+  if (/[吗么？?]$/.test(s) && /这句话|说法|表述|措辞/.test(s.slice(s.lastIndexOf('\n') + 1)))
+    return false
+  return s.split(/[。；;！!\n]/).some((part) => {
+    const line = part.trim()
+    const clauses = line.split(/[，,]/)
+    if (!/[?？]|[吗么呢]\s*(?:$|[，,])/.test(line)) return clauses.some(editClause)
+    if (clauses.length > 2 || !editClause(clauses[0])) return false
+
+    const body = line.replace(/[？?]$/, '').trimEnd()
+    if (/[？?]/.test(body)) return false
+    const english = /^(?:can|could|would) you\s+/i.exec(body)
+    if (english) {
+      return (
+        clauses.length === 1 &&
+        englishAction.test(body.slice(english[0].length)) &&
+        !/\b(?:or|if|unless|without|before|instead|whether)\b/i.test(body)
       )
-    if (
-      /(?:如何|为什么|怎么|哪[些个里]|多少|什么|是否|了吗|了没|有何|有没有|进展|可行吗)/.test(
-        request,
-      )
-    )
-      return false
-    if (
-      /^(?:写|编写)(?:一下|一份|个|一段|下)?(?:方案|建议|思路|总结|邮件|一封信|故事|文章|诗|文案|计划)(?![.。]?(?:md|文件))/.test(
-        request,
-      )
-    )
-      return false
-    if (
-      /^(?:不要|不用|不改|别|禁止|只读|为什么|如何|怎么|是否|what\b|why\b|how\b|explain\b|review\b)/i.test(
-        request,
-      )
-    )
-      return false
-    if (
-      /^(?:(?:please|(?:can|could|would) you)\s+)*(?:fix|apply|create|update|implement|write|edit|delete|run|add|refactor|remove|build|change|install|upgrade)\b/i.test(
-        request,
-      )
-    )
-      return true
-    if (
-      /^(?:为|给|把|将).{1,50}(?:增加|添加|改成|改为|改到|删掉|替换|调整|实现|新增|修复|补上|加上|重构)/.test(
-        request,
-      )
-    )
-      return true
-    if (/^(?:梳理|解释|讲讲|讨论|分析|评审|看看|盘点|对比|比较|介绍|描述)/.test(request))
-      return false
-    return /^(?:更新|加(?:一个|上|个)|添加|增加|新增|实现|开发|修复|修正|修一下|修好|编写|写|修改|改成|改为|改下|改掉|改一下|改进|改(?=这|两|一|个|下)|运行|跑测试|跑一下|执行|调整|补|提交|删除|创建|新建|重构|优化|整合|完善|处理.{0,12}(?:模块|代码|冲突)|忽略.{0,12}(?:文件|目录)|做整合|做一个|构建|编译|打包)/.test(
-      request,
+    }
+
+    // Allow “帮我修改 app.ts，可以吗？” and “更新 README，顺便看版本对吗？”.
+    // A further question, condition or choice still calls for a read-only reply.
+    if (/先|再|如果|还是|不|别|确认|是否|风险|影响|能否|合适|可行/.test(body)) return false
+    const polite = /(?:好吗|可以吗|行吗)$/.exec(body)
+    if (polite && /^(?:帮我|请|麻烦)/.test(body)) {
+      const action = body
+        .slice(0, polite.index)
+        .trimEnd()
+        .replace(/[，,]$/, '')
+      return !/[，,吗么呢]/.test(action)
+    }
+    if (clauses.length !== 2 || /[吗么呢]/.test(clauses[0])) return false
+    return /^(?:顺便|顺手)(?:看|核对|检查)[^吗么呢]+[吗么呢]?$/.test(
+      clauses[1].trim().replace(/[？?]$/, ''),
     )
   })
+}
+
+const englishAction =
+  /^(?:fix|apply|create|update|implement|write|edit|delete|run|add|refactor|remove|build|change|install|upgrade)\b/i
+
+function editClause(part: string) {
+  const request = part
+    .trim()
+    .replace(
+      /^(?:(?:请你|请|帮我|麻烦你|麻烦|能否|能不能|可以|给我|直接|顺便|顺手|一起|分别|然后|并且|接着|再|同时|继续|现在|先|让|由|并|codex|claude|gpt|google|gemini|谷歌|反重力|antigravity)\s*)+/i,
+      '',
+    )
+  if (
+    /(?:如何|为什么|怎么|哪[些个里]|多少|多久|何时|什么|是否|了吗|了没|有何|有没有|进展|可行吗)/.test(
+      request,
+    )
+  )
+    return false
+  if (
+    /^(?:写|编写)(?:一下|一份|个|一段|下)?(?:方案|建议|思路|总结|邮件|一封信|故事|文章|诗|文案|计划)(?![.。]?(?:md|文件))/.test(
+      request,
+    )
+  )
+    return false
+  if (
+    /^(?:不要|不用|不改|别|禁止|只读|为什么|如何|怎么|是否|what\b|why\b|how\b|explain\b|review\b)/i.test(
+      request,
+    )
+  )
+    return false
+  const english = request.replace(/^(?:(?:please|(?:can|could|would) you)\s+)*/i, '')
+  if (englishAction.test(english)) return true
+  if (
+    /^(?:为|给|把|将).{1,50}(?:增加|添加|改成|改为|改到|删掉|替换|调整|实现|新增|修复|补上|加上|重构)/.test(
+      request,
+    )
+  )
+    return true
+  if (/^(?:梳理|解释|讲讲|讨论|分析|评审|看看|盘点|对比|比较|介绍|描述)/.test(request))
+    return false
+  return /^(?:更新|加(?:一个|上|个)|添加|增加|新增|实现|开发|修复|修正|修一下|修好|编写|写|修改|改成|改为|改下|改掉|改一下|改进|改(?=这|两|一|个|下)|运行|跑测试|跑一下|执行|调整|补|提交|删除|创建|新建|重构|优化|整合|完善|处理.{0,12}(?:模块|代码|冲突)|忽略.{0,12}(?:文件|目录)|做整合|做一个|构建|编译|打包)/.test(
+    request,
+  )
 }
 
 // The composer needs both the automatic choice and the effective permission.
@@ -82,7 +117,7 @@ function requestsPlanEdit(text: string) {
   // A second clause may specify contents, never a question, condition or gate.
   return (
     /^(?:列出|列明|注明|记录)[\p{L}\p{N}、. _-]{1,64}$/u.test(detail) &&
-    !/先|再|后|前|若|假如|如果|是否|风险|只|仅|勿|不|别|吗|么|呢|如何|怎么|确认|同意|允许|等待|需|建议|讨论/.test(
+    !/先|再|后|前|若|假如|如果|是否|风险|只|仅|勿|不|别|吗|么|呢|如何|怎么|多久|何时|确认|同意|允许|等待|需|建议|讨论/.test(
       detail,
     )
   )
