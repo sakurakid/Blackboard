@@ -8,9 +8,7 @@ import {
   type Provider,
   type Snapshot,
 } from '../shared'
-import codex from './codex.svg'
-import claude from './claude.svg'
-import agy from './antigravity.svg'
+import { Logo } from './provider-logo'
 import { active, providerStatus } from './provider-settings'
 import {
   quotaReading,
@@ -25,9 +23,7 @@ import {
   refreshingFor,
 } from './quota-info'
 
-export function Logo({ p }: { p: Provider }) {
-  return <img width={16} height={16} src={{ codex, claude, google: agy }[p]} alt={names[p]} />
-}
+export { Logo }
 export function accountName(a: Profile, compact = false) {
   if (!a.native) return a.name
   if (a.info?.relay) return '中转站'

@@ -46,7 +46,7 @@ import {
 } from './review'
 import { ReviewNotes, groupNotes, matchesNote } from './review-notes'
 import { editPermission } from '../intent'
-import { OutputLink } from './outputs'
+import { OutputLink, PreviewImage } from './outputs'
 import { TriageBar } from './triage-bar'
 import { artifactValue, latestPackage, triageState, type TriageAction } from './triage'
 import { partnerProblem } from '../partner'
@@ -57,8 +57,7 @@ import { Board, FollowUp, Resume, Rename, shortcuts, TaskLogo } from './collabor
 import { draftKey, lockedRead, sameQuestion, unanswered } from '../recall'
 import { emptyTestLabel, quoteLimit } from '../shared'
 import { Opinion, Quoting, QuoteSelection, selectedOpinion } from './review-quote'
-import { Turns, PreviewImage, commitAnchor } from './turns'
-import { RunWindow } from './run-window'
+import { Turns, commitAnchor } from './turns'
 import { useImages } from './attachments'
 import { Progress } from './activity'
 import React, { useEffect, useRef, useState } from 'react'
@@ -3682,6 +3681,5 @@ function App() {
     </div>
   )
 }
-createRoot(document.getElementById('root')!).render(
-  location.hash.startsWith('#run=') ? <RunWindow /> : <App />,
-)
+
+createRoot(document.getElementById('root')!).render(<App />)

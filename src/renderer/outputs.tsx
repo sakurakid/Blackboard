@@ -58,6 +58,47 @@ export function CopyText({
   )
 }
 
+export function PreviewImage({ src: key, name }: { src: string; name: string }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [src, setSrc] = useState('')
+  const [failed, fail] = useState(false)
+  React.useEffect(() => {
+    let active = true
+    if (key.startsWith('data:image/')) setSrc(key)
+    else
+      window.desk
+        .image(key)
+        .then((data) => {
+          if (active) setSrc(data)
+        })
+        .catch(() => {
+          if (active) fail(true)
+        })
+    return () => {
+      active = false
+    }
+  }, [key])
+  if (failed) return <small>无法显示图片 · {name}</small>
+  if (!src) return <div className="loading-image" />
+  return (
+    <>
+      <button
+        className="thumbnail"
+        title={'放大查看 ' + name}
+        onClick={() => ref.current?.showModal()}
+      >
+        <img alt={name} src={src} onError={() => fail(true)} />
+      </button>
+      <dialog className="lightbox" ref={ref} onClick={() => ref.current?.close()}>
+        <img alt={name} src={src} />
+        <button aria-label="关闭图片">
+          <X />
+        </button>
+      </dialog>
+    </>
+  )
+}
+
 function Snippet({ children }: { children: React.ReactNode }) {
   const ref = React.useRef<HTMLPreElement>(null)
   return (

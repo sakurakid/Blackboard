@@ -48,3 +48,11 @@ export function optionalModule<T>(load: () => Promise<T>) {
     },
   }
 }
+
+export const summary = (s: string) =>
+  s
+    .replace(
+      /（(?:建议待确认|草案，尚未写入|已汇入本轮建议|草案已放弃|已放弃，未写入|已写入 [^\n]+)）$/,
+      '',
+    )
+    .trim()

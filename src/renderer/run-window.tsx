@@ -1,11 +1,16 @@
 import { sender } from '../partner'
 import React, { useState, useEffect } from 'react'
 import { type RunView, names } from '../shared'
-import { Logo } from './pickers'
-import { PreviewImage, summary } from './turns'
+import { createRoot } from 'react-dom/client'
+import { Logo } from './provider-logo'
+import { summary } from './formatting'
 import { RefreshQueue } from './refresh'
-import { Rich } from './outputs'
+import { PreviewImage, Rich } from './outputs'
 import { Check, CircleAlert, FileDiff, Loader, Terminal } from 'lucide-react'
+import './reconnect.css'
+import './style.css'
+import './conversation.css'
+import './turns.css'
 
 function diffLines(diff: string) {
   const lines = diff.split('\n')
@@ -13,7 +18,7 @@ function diffLines(diff: string) {
   return start < 0 ? lines : lines.slice(start)
 }
 
-export function RunWindow() {
+function RunWindow() {
   const [view, set] = useState<RunView>()
   const [selected, select] = useState(location.hash.slice(5))
   const [error, fail] = useState('')
@@ -222,3 +227,5 @@ export function RunWindow() {
     </section>
   )
 }
+
+createRoot(document.getElementById('root')!).render(<RunWindow />)

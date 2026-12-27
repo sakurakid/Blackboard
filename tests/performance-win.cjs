@@ -242,6 +242,7 @@ async function fallback() {
     await p.locator('.answer .prose table').waitFor()
     assert.equal(await box.inputValue(), '草稿不能丢')
     console.log('Missing Markdown, raw fallback and retry OK')
+    await require('./window-entry-win.cjs')(app, p)
   } finally {
     await app.close()
   }

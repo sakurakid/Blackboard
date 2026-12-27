@@ -9,7 +9,6 @@ import {
   Layers,
   Files,
   ExternalLink,
-  X,
   CircleAlert,
   ScanEye,
   Pin,
@@ -17,48 +16,9 @@ import {
 import { names, type AnswerSource, type Task, type Run } from '../shared'
 import { sameAnswer } from './same-answer'
 import { Opinion, QuoteButton } from './review-quote'
-import { CopyText, Rich } from './outputs'
-import { Logo } from './pickers'
-export function PreviewImage({ src: key, name }: { src: string; name: string }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const [src, setSrc] = useState('')
-  const [failed, fail] = useState(false)
-  useEffect(() => {
-    let active = true
-    if (key.startsWith('data:image/')) setSrc(key)
-    else
-      window.desk
-        .image(key)
-        .then((data) => {
-          if (active) setSrc(data)
-        })
-        .catch(() => {
-          if (active) fail(true)
-        })
-    return () => {
-      active = false
-    }
-  }, [key])
-  if (failed) return <small>无法显示图片 · {name}</small>
-  if (!src) return <div className="loading-image" />
-  return (
-    <>
-      <button
-        className="thumbnail"
-        title={'放大查看 ' + name}
-        onClick={() => ref.current?.showModal()}
-      >
-        <img alt={name} src={src} onError={() => fail(true)} />
-      </button>
-      <dialog className="lightbox" ref={ref} onClick={() => ref.current?.close()}>
-        <img alt={name} src={src} />
-        <button aria-label="关闭图片">
-          <X />
-        </button>
-      </dialog>
-    </>
-  )
-}
+import { CopyText, PreviewImage, Rich } from './outputs'
+import { summary } from './formatting'
+import { Logo } from './provider-logo'
 
 function Question({ run }: { run: Run }) {
   const [expanded, expand] = useState(false)
@@ -172,13 +132,6 @@ function Working({ runs }: { runs: Run[] }) {
     </button>
   )
 }
-export const summary = (s: string) =>
-  s
-    .replace(
-      /（(?:建议待确认|草案，尚未写入|已汇入本轮建议|草案已放弃|已放弃，未写入|已写入 [^\n]+)）$/,
-      '',
-    )
-    .trim()
 type Pin = (id: string) => Promise<boolean>
 // Only this button subscribes to busy / idle changes. A new request does
 // not need to redraw every older turn to temporarily hide one action.
