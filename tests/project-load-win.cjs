@@ -22,6 +22,9 @@ const repeats = 20
 const gitLoad = process.argv.includes('--git-load')
   ? require('./project-git-load.cjs')
   : undefined
+const historyLoad = process.argv.includes('--step-load')
+  ? require('./project-history-load.cjs')
+  : undefined
 const fromSource = process.argv.includes('--source')
 const soak =
   process.argv.includes('--soak') || process.argv.includes('--soak-smoke')
@@ -157,6 +160,7 @@ async function counters(app) {
       const t = performance.now()
       const reply = await desk(e, c)
       if (c.action === 'select') (m.select[c.id] ??= []).push(performance.now() - t)
+      if (c.action === 'stepDiff') (m.stepMs ??= []).push(performance.now() - t)
       return reply
     })
     const view = BrowserWindow.getAllWindows()[0].webContents
@@ -171,8 +175,17 @@ async function counters(app) {
       const m = ipcMain.bench
       ipcMain.bench = start ? { calls: {}, select: {}, refresh: 0 } : undefined
       const processes = app.getAppMetrics()
+      const privateKiB = {}
+      for (const x of processes) {
+        const name = x.name === 'Blackboard tasks' ? 'worker' : x.type
+        privateKiB[name] = (privateKiB[name] || 0) + x.memory.privateBytes
+      }
+      const memory = Object.fromEntries(
+        Object.entries(privateKiB).map(([key, value]) => [key, +(value / 1024).toFixed(1)]),
+      )
       return {
         ...m,
+        memory,
         time: performance.now(),
         pids: processes
           .map((x) => x.pid)
@@ -281,10 +294,18 @@ async function measure(app, p, session, meter, groups, dir, active, sample) {
         calls: a.calls,
         refresh: a.refresh,
         appMiB: a.appMiB,
+        memory: a.memory,
         cliMiB: cli,
       },
       switches: { ...elapsed(a, b), calls: b.calls, refresh: b.refresh, select },
-      ime: { ...elapsed(b, c), calls: c.calls, refresh: c.refresh, frames, appMiB: c.appMiB },
+      ime: {
+        ...elapsed(b, c),
+        calls: c.calls,
+        refresh: c.refresh,
+        frames,
+        appMiB: c.appMiB,
+        memory: c.memory,
+      },
     }),
   )
 }
@@ -294,11 +315,14 @@ async function run(base, launch) {
   delete env.ELECTRON_RENDERER_URL
   for (const k of Object.keys(env))
     if (/^(?:DESK_LIVE|OPENAI_|ANTHROPIC_|GEMINI_|GOOGLE_)/i.test(k)) delete env[k]
-  if (gitLoad && soak) throw Error('请分别运行 Git 切换和混合长跑测试')
+  if ([gitLoad, soak, historyLoad].filter(Boolean).length > 1)
+    throw Error('请分别运行 Git 切换、历史预览和混合长跑测试')
   const repo = gitLoad?.prepare(dir, env)
-  const source = soak
-    ? soak.setup(dir, env, long)
-    : ';(' + fixture.toString() + ')(' + JSON.stringify(long) + ')'
+  const source = historyLoad
+    ? historyLoad.source
+    : soak
+      ? soak.setup(dir, env, long)
+      : ';(' + fixture.toString() + ')(' + JSON.stringify(long) + ')'
   const bins = ['codex', 'agy', 'claude'].map((n) => writeCli(dir, n, source))
   const app = await _electron.launch({ ...launch, env, timeout: 25000 })
   const stop = () => fs.writeFileSync(path.join(dir, 'stop'), '')
@@ -322,6 +346,22 @@ async function run(base, launch) {
       p.evaluate((c) => window.desk.invoke(c), { action, ...extra })
     const { tools } = await act('get')
     assert.deepEqual([tools.codex.path, tools.google.path, tools.claude.path], bins)
+    if (historyLoad) {
+      await historyLoad.run({
+        app,
+        p,
+        session,
+        dir,
+        act,
+        ask,
+        until,
+        meter: await counters(app),
+        stats,
+        stop,
+      })
+      assert.deepEqual(errors, [])
+      return
+    }
     if (gitLoad) {
       await gitLoad.run({
         repo,

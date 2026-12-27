@@ -200,7 +200,9 @@ async function run({
       samples: sample,
       requests: calls().length,
       finishMiB: final.appMiB,
+      finishByProcess: final.memory,
       restMiB: rest.appMiB,
+      restByProcess: rest.memory,
     }),
   )
 }
