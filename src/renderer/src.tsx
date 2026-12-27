@@ -40,6 +40,7 @@ import { Mark, ProjectGreeting, Starters, Welcome } from './start'
 import {
   Diff,
   FileLabel,
+  FileMenu,
   ChangeBrowser,
   ReviewPage,
   changeNames,
@@ -148,6 +149,7 @@ import './workspace.css'
 import './quota.css'
 import './composer.css'
 const mac = navigator.platform.includes('Mac')
+const fileSeparator = navigator.platform.startsWith('Win') ? '\\' : '/'
 function Modal({
   title,
   children,
@@ -1831,51 +1833,25 @@ function App() {
     ) : (
       review
     )
-  const changes = (
-    <>
-      <div className="row filetitle">
-        <FileCode2 />
-        <FileLabel path={f?.path || ''} />
-        {files.length === 1 &&
-          !mergedView &&
-          taskNotes.some((note) => note.file === f.path) && <FileNote />}
-        {openFile}
-        <button
-          title="复制路径"
-          onClick={() =>
-            navigator.clipboard.writeText(
-              history ? f.path : t!.dir + (mac ? '/' : '\\') + f.path,
-            )
-          }
-        >
-          <Copy />
-        </button>
-        {t && !mergedView && !t.closed && f && f.kind !== 'D' && (
-          <OutputLink
-            id={t.id}
-            value={f.path}
-            intent="reveal"
-            title="在文件夹中显示此文件"
-            className="file-open"
-          >
-            <FolderOpen />
+  const fileMenu = f && t && (
+    <FileMenu
+      key={t.id + ':' + f.path}
+      path={f.path}
+      copy={
+        history
+          ? f.path
+          : [t.dir.replace(/[\\/]$/, ''), ...f.path.split('/')].join(fileSeparator)
+      }
+      reveal={
+        !mergedView &&
+        !t.closed &&
+        f.kind !== 'D' && (
+          <OutputLink id={t.id} value={f.path} intent="reveal" title="在文件夹中显示此文件">
+            <FolderOpen /> 在文件夹中显示
           </OutputLink>
-        )}
-        {canUndo && f && t?.undo?.files.includes(f.path) && (
-          <button
-            className="undo-file"
-            title="撤回上次写入中对此文件的改动"
-            onClick={(e) => askUndo(e, f.path)}
-          >
-            <Undo2 />
-          </button>
-        )}
-        <button title="宽屏查看" onClick={(e) => openReview(e.currentTarget)}>
-          <Maximize2 />
-        </button>
-      </div>
-      {content}
-    </>
+        )
+      }
+    />
   )
   const stats = files.some((x) => x.omitted) ? (
     <small>含大文件</small>
@@ -1904,17 +1880,6 @@ function App() {
       void refresh()
     },
   }
-  const heading = t && (
-    <>
-      {mergedView ? <GitMerge /> : <GitBranch />}
-      <span className="grow ellipsis" title={mergedView ? integrated?.target : t.dir}>
-        {mergedView
-          ? integrated?.target + ' ← ' + t.branch
-          : (t.branch || '当前目录') + (t.branch ? ' ← ' + short(t.base) : '')}
-      </span>
-      {stats}
-    </>
-  )
   const baseline = t && (
     <span className="grow ellipsis" title={history ? previous + ' → ' + revision : t.head}>
       {history
@@ -1924,11 +1889,51 @@ function App() {
           : '相对 HEAD'}
     </span>
   )
+  const scope = history
+    ? mergedView
+      ? '已合并'
+      : integrated
+        ? '任务提交'
+        : '已提交'
+    : t?.commit
+      ? '提交后改动'
+      : t?.branch
+        ? '未提交'
+        : '目录只读'
+  const heading = t && (
+    <>
+      {reviewed?.length ? (
+        <span className="review-count">已看 {reviewed.length}</span>
+      ) : files.length === 1 && f ? (
+        <ChangeKind file={f} />
+      ) : mergedView ? (
+        <GitMerge />
+      ) : (
+        <GitBranch />
+      )}
+      <span
+        className="scope"
+        title={
+          mergedView
+            ? integrated?.target + ' ← ' + t.branch
+            : t.branch
+              ? t.branch + ' ← ' + short(t.base)
+              : t.dir
+        }
+      >
+        {scope}
+        {history && ' · 只读'}
+      </span>
+      {baseline}
+      {stats}
+    </>
+  )
   const navigation = d && f && (
     <>
       {reviewed && f.kind !== '?' && !f.omitted && f.diff && (
         <button
           className="mark-file"
+          aria-label="已看"
           aria-pressed={fileReviewed}
           aria-disabled={busy}
           title={fileReviewed ? '取消已看' : '标为已看，内容变化后自动取消'}
@@ -1937,7 +1942,7 @@ function App() {
           }}
         >
           {fileReviewed ? <SquareCheck /> : <Square />}
-          已看
+          <span>已看</span>
         </button>
       )}
       {files.length > 1 && (
@@ -1977,19 +1982,46 @@ function App() {
   const compactReview = sideOpen && activeTab === '改动' && modal !== 'diff' && t && d && (
     <>
       <ChangeBrowser {...browser} key={t.id + (mergedView ? ':merged' : '')} heading={heading}>
+        {reviewWarnings}
+      </ChangeBrowser>
+      {!f ? (
+        <div className="center quiet">
+          <FileDiff size={26} />
+          {mergedView
+            ? '合并前后内容一致'
+            : t.closed
+              ? '工作目录已清理'
+              : d.warning
+                ? '无法读取改动'
+                : '暂无改动'}
+        </div>
+      ) : (
+        <>
+          <div className="row filetitle">
+            {fileMenu}
+            {files.length === 1 &&
+              !mergedView &&
+              taskNotes.some((note) => note.file === f.path) && <FileNote />}
+            {openFile}
+            {navigation}
+            {canUndo && f && t?.undo?.files.includes(f.path) && (
+              <button
+                className="undo-file"
+                title="撤回上次写入中对此文件的改动"
+                onClick={(e) => askUndo(e, f.path)}
+              >
+                <Undo2 />
+              </button>
+            )}
+            <button title="宽屏查看" onClick={(e) => openReview(e.currentTarget)}>
+              <Maximize2 />
+            </button>
+          </div>
+          {content}
+        </>
+      )}
+      {(comparable || canUndo || addNotes) && (
         <div className="row caption">
-          <span className="grow ellipsis" title={history ? revision : undefined}>
-            {history
-              ? (mergedView ? '已合并 · ' : integrated ? '任务提交 · ' : '已提交 · ') +
-                revision?.slice(0, 8) +
-                ' · 只读'
-              : t.commit
-                ? '提交后新增的工作树改动 · 未提交'
-                : t.branch
-                  ? '工作树改动'
-                  : '目录现有改动 · 只读'}
-          </span>
-          {!!reviewed?.length && <span className="review-count">已看 {reviewed.length}</span>}
           {comparable && (
             <button className="compare-revision" onClick={() => showRevision(mergedView)}>
               {mergedView ? '看提交' : '看合并'}
@@ -2007,28 +2039,6 @@ function App() {
           )}
           {addNotes}
         </div>
-        {reviewWarnings}
-      </ChangeBrowser>
-      {!f ? (
-        <div className="center quiet">
-          <FileDiff size={26} />
-          {mergedView
-            ? '合并前后内容一致'
-            : t.closed
-              ? '工作目录已清理'
-              : d.warning
-                ? '无法读取改动'
-                : '暂无改动'}
-        </div>
-      ) : (
-        <>
-          <div className="row viewer">
-            {files.length === 1 && <ChangeKind file={f} />}
-            {baseline}
-            {navigation}
-          </div>
-          {changes}
-        </>
       )}
       {!mergedView && !!t.original.length && (
         <details className="pad">
@@ -2043,6 +2053,7 @@ function App() {
       close={close}
       step={stepFile}
       file={f}
+      label={fileMenu}
       navigation={
         <>
           {!imageFile && openFile}
@@ -2085,7 +2096,8 @@ function App() {
       tools={
         <div className="row patch-footer">
           <span className="ellipsis review-branch" title={t.dir}>
-            {mergedView ? integrated?.target : t.branch || '当前目录'}
+            {scope}{history && ' · 只读'}
+            {files.length <= 1 && t.branch && ' · ' + (mergedView ? integrated?.target : t.branch)}
           </span>
           {baseline}
           {reviewAdded && (

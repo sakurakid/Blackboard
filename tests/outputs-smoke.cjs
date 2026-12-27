@@ -193,7 +193,24 @@ console.log(JSON.stringify({type:'turn.completed'}))
     await main.locator('.side .file').filter({ hasText: 'index.html' }).click()
     await main.locator('.side .filetitle').getByTitle('打开或预览 index.html').press('Enter')
     await checkLaunch('openPath', html)
-    await main.locator('.side .filetitle').getByTitle('在文件夹中显示此文件').click()
+    const actions = main.locator('.side .filetitle').getByTitle('文件操作')
+    await main.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', {
+        value: async (text) => {
+          window.lastCopy = text
+        },
+      })
+    })
+    await actions.press('Enter')
+    const group = main.getByRole('group', { name: '文件操作', exact: true })
+    await group.getByTitle('复制路径').click()
+    await group.getByTitle('已复制').waitFor()
+    assert.equal(await main.evaluate(() => window.lastCopy), html)
+    await group.getByTitle('在文件夹中显示此文件').click()
+    await main.keyboard.press('Escape')
+    await group.waitFor({ state: 'hidden' })
+    assert(await actions.evaluate((el) => el === document.activeElement))
+    assert.equal(await box.inputValue(), '保留这条草稿')
     await checkLaunch('showItemInFolder', html)
     await main.evaluate(
       ([id, file]) => window.desk.output(id, file, 'reveal'),

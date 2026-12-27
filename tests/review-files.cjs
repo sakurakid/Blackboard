@@ -35,7 +35,16 @@ async function checkFiles(app, p, task) {
         files: document.querySelectorAll('.side .file').length,
         width: innerWidth,
         height: innerHeight,
-        compactList: matchMedia('(max-height: 550px)').matches,
+        overflow: ['.path', '.filetitle'].some((name) => {
+          const node = document.querySelector('.side ' + name)
+          return node.scrollWidth > node.clientWidth + 1
+        }),
+        label: document.querySelector('.side .filetitle .file-label').getBoundingClientRect()
+          .width,
+        chrome:
+          view.parentElement.clientHeight -
+          document.querySelector('.side .change-list').getBoundingClientRect().height -
+          rect.height,
         start: Math.round(rect.top),
         visible: Math.round(Math.max(0, Math.min(innerHeight, rect.bottom) - rect.top)),
         firstRow: Math.round(first.top),
@@ -99,7 +108,7 @@ async function checkFiles(app, p, task) {
   const expanded = await checkReviewPage(initial.height > 680 ? 16 : 10)
   await shot('review-wide')
   await expanded.getByTitle('下一个文件').click()
-  await expanded.locator('.patch-bar').getByText('module-02').waitFor()
+  await expanded.locator('.patch-bar .file-label').getByText('module-02').waitFor()
   await expanded.getByTitle('上一个文件').click()
   await p.keyboard.press('Escape')
   await expanded.waitFor({ state: 'detached' })
@@ -116,7 +125,11 @@ async function checkFiles(app, p, task) {
   console.log('860x600', JSON.stringify(small))
   await shot('review-list-small')
   assert(
-    initial.visible > 200 && small.visible > 175 && small.firstRow < small.height - 36,
+    initial.visible >= 240 &&
+      initial.chrome <= 78 &&
+      small.visible >= 240 &&
+      small.chrome <= 78 &&
+      small.firstRow < small.height - 36,
     '文件清单遮住了代码',
   )
   const list = p.getByRole('group', { name: '变更文件' })
@@ -128,9 +141,12 @@ async function checkFiles(app, p, task) {
         return r.top >= b.top - 1 && r.bottom <= b.bottom + 1
       }).length
     })
-  assert((await rowsVisible()) >= 2, '至少保留两行完整文件名')
+  assert((await rowsVisible()) >= 3, '小窗口也至少保留三行完整文件名')
+  for (const sample of [initial, small]) {
+    assert(!sample.overflow && sample.label >= 70, JSON.stringify(sample))
+  }
   if (small.height <= 550) {
-    for (const target of [549, 552, small.height]) {
+    for (const target of [594, 597, 720, 723, small.height]) {
       await app.evaluate(
         ({ BrowserWindow }, height) => BrowserWindow.getAllWindows()[0].setSize(860, height),
         600 + target - small.height,
@@ -146,9 +162,8 @@ async function checkFiles(app, p, task) {
         'complete rows',
         rows,
       )
-      assert(current.visible > 175)
-      if (target !== small.height) assert.equal(current.compactList, target < 550)
-      assert.equal(rows, current.compactList ? 2 : 3)
+      assert(current.visible >= 240 && current.chrome <= 78, JSON.stringify(current))
+      assert.equal(rows, current.height <= 595 ? 3 : current.height <= 720 ? 4 : 5)
     }
   }
   const inView = async () => {
@@ -183,6 +198,47 @@ async function checkFiles(app, p, task) {
   const currentFile = full.locator('.file[aria-current=true]')
   await currentFile.filter({ hasText: 'module-73' }).waitFor()
   await shot('review-wide-small')
+  const commands = full.getByTitle('文件操作')
+  const menu = full.getByRole('group', { name: '文件操作' })
+  await commands.press('Enter')
+  await menu.waitFor()
+  assert.equal(await menu.locator('.file-location').innerText(), 'module-73/index.ts')
+  assert(
+    await menu.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      const button = el.previousElementSibling.getBoundingClientRect()
+      return (
+        rect.right <= innerWidth &&
+        rect.left >= 0 &&
+        rect.bottom <= innerHeight &&
+        Math.abs(rect.left - button.left) < 2 &&
+        Math.abs(rect.top - button.bottom) < 10
+      )
+    }),
+    '文件操作菜单应贴在当前文件名下方',
+  )
+  await p.keyboard.press('ArrowUp')
+  await menu.waitFor()
+  await p.keyboard.press('Tab')
+  assert(await menu.getByTitle('复制路径').evaluate((el) => el === document.activeElement))
+  await p.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      value: async (text) => {
+        window.copiedPath = text
+      },
+    })
+  })
+  await p.keyboard.press('Enter')
+  await menu.getByTitle('已复制').waitFor()
+  assert.equal(
+    await p.evaluate(() => window.copiedPath),
+    path.join(task.dir, 'module-73', 'index.ts'),
+  )
+  await p.keyboard.press('Escape')
+  await menu.waitFor({ state: 'hidden' })
+  assert(await full.isVisible())
+  assert(await commands.evaluate((el) => el === document.activeElement))
+  await currentFile.filter({ hasText: 'module-73' }).waitFor()
   await full.getByTitle('查找改动文件').click()
   const query = full.getByRole('combobox', { name: '查找改动文件' })
   await query.fill('module-42')
@@ -272,6 +328,22 @@ async function checkFiles(app, p, task) {
   await toggle.click()
   await marked(true).waitFor()
   await count(1)
+  assert.equal((await metrics()).visible, small.visible)
+  const measured = await note.evaluate((n) => {
+    const el = n.closest('.diff'),
+      editor = n.closest('.line-editor')
+    const overflow = () => el.scrollWidth - el.clientWidth
+    const width = overflow()
+    const fit = editor.offsetWidth - el.clientWidth
+    const bottom =
+      editor.getBoundingClientRect().bottom - el.getBoundingClientRect().top - el.clientHeight
+    return { width, fit, bottom }
+  })
+  console.log('Review editor', JSON.stringify(measured))
+  assert(
+    measured.width <= 1 && Math.abs(measured.fit) <= 1 && measured.bottom <= 2,
+    '短行批注不能产生横向滚动条或藏住底部操作',
+  )
   await shot('review-mark')
   const find = p.getByTitle('查找改动文件', { exact: true })
   const lookup = p.getByRole('combobox', { name: '查找改动文件' })
@@ -357,7 +429,7 @@ async function checkFiles(app, p, task) {
       overflow: row.scrollWidth - row.clientWidth,
       clipped: el.scrollWidth - el.clientWidth,
       label: el.innerText,
-      reviewed: row.querySelector('.review-count')?.textContent,
+      reviewed: document.querySelector('.side .path .review-count')?.textContent,
     }
   })
   assert.equal(caption.reviewed, '已看 1')
@@ -414,7 +486,7 @@ async function checkFiles(app, p, task) {
   await older.waitFor({ state: 'detached' })
   assert.equal(await note.count(), 0)
   assert.equal(await box.inputValue(), expected)
-  await p.locator('.viewer').getByText('1/80', { exact: true }).waitFor()
+  await p.locator('.filetitle').getByText('1/80', { exact: true }).waitFor()
   assert(await p.locator('.sidebody').evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
   assert(await p.locator('.filetitle').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   await count(0)

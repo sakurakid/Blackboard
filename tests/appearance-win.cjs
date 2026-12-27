@@ -283,7 +283,7 @@ async function run() {
     assert.equal(await p.locator('.side .change-list').count(), 0)
     assert.equal(await p.locator('.side .file-label').count(), 1)
     assert.equal(await p.locator('.file-label').first().getAttribute('title'), 'rotation.ts')
-    assert.match(await p.locator('.side .viewer').innerText(), /修改.*相对/s)
+    assert.match(await p.locator('.side .path').innerText(), /修改.*相对/s)
     assert.match(await p.locator('.intro').innerText(), /本地示例.*尚未调用模型/)
     const projectChecks = [
       '.project-path',

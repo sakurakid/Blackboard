@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   ChevronRight,
+  ChevronDown,
   ChevronUp,
   CornerDownLeft,
   FileCode2,
@@ -14,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Change } from '../shared'
+import { CopyText } from './outputs'
 import { patchLayout, type PatchRow } from './patch-lines'
 import {
   diffOrder,
@@ -34,6 +36,38 @@ export function FileLabel({ path }: { path: string }) {
       <span className="ellipsis">{path.slice(split + 1)}</span>
       {split > 0 && <small className="ellipsis">{path.slice(0, split)}</small>}
     </span>
+  )
+}
+
+// The current filename doubles as the menu button in both review surfaces.
+// Native popover dismissal also works inside the full-page review dialog.
+export function FileMenu({
+  path,
+  copy,
+  reveal,
+}: {
+  path: string
+  copy: string
+  reveal?: React.ReactNode
+}) {
+  const id = React.useId()
+  return (
+    <>
+      <button
+        className="row grow file-menu"
+        popoverTarget={id}
+        title="文件操作"
+        aria-label={'文件操作 · ' + path}
+      >
+        <FileLabel path={path} />
+        <ChevronDown />
+      </button>
+      <div id={id} className="file-commands" popover="auto" role="group" aria-label="文件操作">
+        <div className="file-location">{path}</div>
+        <CopyText title={path === copy ? '复制相对路径' : '复制路径'} text={copy} showLabel />
+        {reveal}
+      </div>
+    </>
   )
 }
 
@@ -90,6 +124,7 @@ export function ChangeStats({ plus, minus }: Pick<Change, 'plus' | 'minus'>) {
 // the same list selection and notebook as the compact preview.
 export function ReviewPage({
   file,
+  label,
   navigation,
   index,
   tools,
@@ -98,6 +133,7 @@ export function ReviewPage({
   step,
 }: {
   file?: Change
+  label: React.ReactNode
   navigation: React.ReactNode
   index?: React.ReactNode
   tools?: React.ReactNode
@@ -124,6 +160,7 @@ export function ReviewPage({
       onKeyDown={(e) => {
         if (
           !e.currentTarget.contains(e.target as Node) ||
+          e.currentTarget.querySelector('.file-commands:popover-open') ||
           e.defaultPrevented ||
           e.nativeEvent.isComposing ||
           e.metaKey ||
@@ -155,7 +192,7 @@ export function ReviewPage({
           {file && (
             <>
               <FileIcon file={file} className="patch-icon" />
-              <FileLabel path={file.path} />
+              {label}
               <ChangeKind file={file} />
               {!file.omitted && file.kind !== '?' && (
                 <ChangeStats plus={file.plus} minus={file.minus} />
@@ -540,7 +577,7 @@ function LineEditor({
     input.current
       ?.closest('.line-editor')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [input])
+  }, [input, multiple])
   function discard() {
     book.discard(note)
     close()
