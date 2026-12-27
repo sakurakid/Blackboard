@@ -117,6 +117,25 @@ export function Usage({
             data-provider={provider}
             title={name + ' · ' + description}
           >
+            {value !== undefined && !source && (
+              <svg
+                className="quota-ring"
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                fill="none"
+                strokeWidth={2.4}
+              >
+                <circle cx="8" cy="8" r="6" stroke="var(--stroke)" />
+                <circle
+                  cx="8"
+                  cy="8"
+                  r="6"
+                  stroke="currentColor"
+                  pathLength="100"
+                  strokeDasharray={`${belowOne ? 0.5 : value} 100`}
+                />
+              </svg>
+            )}
             <span className="quota-name">{name}</span>
             {!shared && source && <span className="quota-source">{source}</span>}
             {value !== undefined && (

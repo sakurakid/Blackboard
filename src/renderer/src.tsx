@@ -77,6 +77,7 @@ import {
   FolderOpen,
   FolderPlus,
   GitBranch,
+  GitBranchPlus,
   GitCommitHorizontal,
   GitMerge,
   Layers,
@@ -241,6 +242,25 @@ function SentContext({ task, step }: { task: string; step: string }) {
     )
   if (text === undefined) return <p role="status">正在读取发送记录…</p>
   return <pre className="document">{text || '当时没有附加资料'}</pre>
+}
+
+// Native interest keeps hover and keyboard help out of the tab order.
+// Chromium closes the hint on Escape without taking focus from the action.
+function ReviewButton({
+  hint,
+  ...button
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  hint: string
+}) {
+  const id = React.useId()
+  return (
+    <>
+      <button type="button" {...button} aria-describedby={id} {...{ interestfor: id }} />
+      <span role="tooltip" className="review-help" popover="hint" id={id}>
+        {hint}
+      </span>
+    </>
+  )
 }
 
 function changesTask(action: string) {
@@ -1262,7 +1282,7 @@ function App() {
     choose,
     openRow,
     collapse,
-    add: (project) => (project.discussion ? newChat(true) : create(project.id)),
+    add: (project) => create(project.id),
   })
   const {
     groups,
@@ -1866,6 +1886,12 @@ function App() {
     setCursor(undefined)
     search.current?.focus()
   }
+  const openProject = (
+    <button className="open-project" title="打开项目" aria-label="打开项目" onClick={add}>
+      <FolderPlus aria-hidden="true" />
+      <span>打开项目</span>
+    </button>
+  )
   const brand = (
     <>
       <Mark />
@@ -1943,34 +1969,38 @@ function App() {
         <aside>
           <header className="row">
             {brand}
-            {firstProject && (
-              <button title="新建任务" onClick={() => create()}>
-                <SquarePen />
-              </button>
-            )}
+            {t && firstProject && openProject}
             <button title="收起任务栏" onClick={() => setLeft(false)}>
               <PanelLeft />
             </button>
           </header>
-          {t && (
-            <div className="sidebar-actions">
-              <button className="talk" onClick={() => newChat(true)}>
-                <MessagesSquare />
-                直接讨论
+          <div className="sidebar-actions">
+            <button className="talk" title="新建讨论" onClick={() => newChat(true)}>
+              <MessagesSquare aria-hidden="true" />
+              新建讨论
+            </button>
+            {firstProject ? (
+              <button
+                className="new-task"
+                title="新建任务"
+                aria-haspopup="dialog"
+                aria-keyshortcuts={mac ? 'Meta+Shift+N' : 'Control+Shift+N'}
+                onClick={() => create()}
+              >
+                <GitBranchPlus aria-hidden="true" />
+                新建任务
               </button>
-              <button className="open-project" onClick={add}>
-                <FolderPlus />
-                打开项目
-              </button>
-            </div>
-          )}
+            ) : (
+              openProject
+            )}
+          </div>
           <div className="find row">
             <label className="row grow">
               <Search />
               <input
                 ref={search}
                 value={q}
-                placeholder="搜索项目或任务"
+                placeholder="搜索项目、任务…"
                 aria-label="搜索项目、任务或分支"
                 aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}
                 title="搜索项目、任务或分支 · Ctrl+Tab 回到上一任务"
@@ -2206,18 +2236,19 @@ function App() {
                 <span>{t.unread ? '有新结果' : '回到底部'}</span>
               </button>
             )}
-            <button
-              title={t && !discussing ? '在当前项目新建对话' : '新建讨论'}
-              onClick={() => newChat()}
-            >
-              <Plus />
-            </button>
-            {discussing && !left && (
-              <button onClick={add}>
-                <FolderOpen />
-                打开项目
+            {(!left || (t && !discussing)) && (
+              <button
+                className="new-chat"
+                title={t && !discussing ? '在当前项目新建对话' : '新建讨论'}
+                aria-label={t && !discussing ? '在当前项目新建对话' : '新建讨论'}
+                aria-keyshortcuts={mac ? 'Meta+N' : 'Control+N'}
+                onClick={() => newChat()}
+              >
+                <Plus aria-hidden="true" />
+                <span>{t && !discussing ? '项目对话' : '新建讨论'}</span>
               </button>
             )}
+            {discussing && !left && openProject}
             {t && (
               <>
                 {t.archived && (
@@ -2779,39 +2810,48 @@ function App() {
                     !direct &&
                     !quote &&
                     (options.reviewers.includes(t.provider) ? (
-                      <button
-                        type="button"
+                      <ReviewButton
                         className="send-review"
+                        aria-label="发送审查"
                         disabled={busy || !!db.saveIssue || pictures.uploading}
-                        title={`仅发给 ${names[t.provider]} · ${t.model}，只读审查${d.changes.length ? '当前改动' : '本地提交'}（${d.diffCount} 个文件）\n${options.attribution} · ${d.diffSummary}。不附历史回复。可在输入框填写重点。`}
+                        hint={[
+                          `仅发给 ${names[t.provider]} · ${t.model}`,
+                          `只读审查${d.changes.length ? '当前改动' : '本地提交'}（${d.diffCount} 个文件），不附历史回复。`,
+                          (draft.trim() ? '草稿将作为审查重点。' : '可在输入框填写审查重点。') +
+                            (t.attachments?.length ? '会附带图片。' : ''),
+                          options.attribution + ' · ' + d.diffSummary,
+                        ].join('\n')}
                         onClick={() => void sendMessage(true)}
                       >
-                        <ScanEye aria-hidden="true" />
+                        <Logo p={t.provider} />
                         发送审查
-                      </button>
+                      </ReviewButton>
                     ) : options.reviewers.length ? (
-                      <button
-                        type="button"
+                      <ReviewButton
                         className="send-review pick-reviewer"
                         disabled={busy}
-                        title={
+                        hint={
                           options.attribution + '。选择其他模型后可只读审查，选中不会发送。'
                         }
                         onClick={picker('reviewer')}
                       >
                         <ScanEye aria-hidden="true" />
                         换人审查
-                      </button>
+                      </ReviewButton>
                     ) : (
-                      <button
-                        type="button"
+                      <ReviewButton
                         className="review-wait"
                         disabled={busy}
-                        title={options.attribution + '，暂无其他可用模型。打开设置。'}
+                        aria-haspopup="dialog"
+                        hint={
+                          options.attribution +
+                          '，暂无其他可用模型。打开设置，配置另一家模型后即可审查。'
+                        }
                         onClick={() => show('prefs')}
                       >
-                        审查需其他模型
-                      </button>
+                        <Settings2 aria-hidden="true" />
+                        配置审查
+                      </ReviewButton>
                     ))}
                   {sendButton}
                 </div>

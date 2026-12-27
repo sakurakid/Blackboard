@@ -269,12 +269,14 @@ export const ProjectTasks = memo(function ProjectTasks({
                   </span>
                 )}
               </button>
-              <button
-                title={'在 ' + projectLabel(project, hints) + ' 中新建任务'}
-                onClick={() => commands.current.add(project)}
-              >
-                <Plus />
-              </button>
+              {!project.discussion && (
+                <button
+                  title={'在 ' + projectLabel(project, hints) + ' 中新建任务'}
+                  onClick={() => commands.current.add(project)}
+                >
+                  <Plus />
+                </button>
+              )}
             </div>
             {!hidden &&
               items.map((item) => {

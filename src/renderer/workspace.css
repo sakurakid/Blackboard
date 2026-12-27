@@ -15,53 +15,56 @@
   margin-left: 3px;
   letter-spacing: 0;
 }
-header button,
-.project button {
+.project button,
+header button {
   min-height: 28px;
 }
-/* Keep the work list quieter than the conversation. */
-aside .brand small {
+aside .brand small,
+aside header .open-project span {
   display: none;
 }
-aside .brand {
-  color: #e8e8ed;
-  font-size: 14px;
-}
 aside header .chalk {
-  width: 20px;
-  height: 20px;
+  width: 21px;
+  height: 21px;
 }
-aside header button {
-  padding: 5px 6px;
-  min-width: 29px;
+aside header button,
+main header > button:not(.jump-latest) {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 6px;
+}
+aside header button svg.lucide,
+main header > button:not(.jump-latest, .branch-link) svg.lucide {
+  width: 17px;
+  height: 17px;
+}
+aside header .open-project {
+  margin-right: 4px;
 }
 .sidebar-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 3px;
+  gap: 4px;
   margin: 0 10px;
 }
 .sidebar-actions button {
-  min-height: 31px;
-  padding: 5px 7px;
-  gap: 7px;
+  min-height: 36px;
+  font-size: 14px;
+  padding: 5px 9px;
+  gap: 9px;
   justify-content: flex-start;
-  color: #d2d2da;
-}
-.sidebar-actions button.talk {
-  color: #cdc0ff;
+  color: #dedee5;
 }
 .sidebar-actions svg.lucide {
-  width: 15px;
-  height: 15px;
+  color: #b9b9c5;
 }
 .find {
   flex: none;
-  margin: 5px 11px 0;
-  min-height: 31px;
+  margin: 6px 11px 1px;
+  min-height: 34px;
   padding: 0 5px 0 8px;
   border-radius: 8px;
-  background: #222225;
+  background: #1b1b1f;
   color: var(--dim);
   gap: 4px;
 }
@@ -81,7 +84,7 @@ aside header button {
 }
 .find kbd {
   padding: 0 3px;
-  font-size: 11.5px;
+  font-size: 12px;
   border-radius: 4px;
 }
 .find .reselect {
@@ -101,19 +104,19 @@ aside header button {
   height: 14px;
 }
 .filters {
-  margin: 9px 12px 3px;
+  margin: 11px 13px 3px;
 }
 .filters .seg {
   display: grid;
   grid-template-columns: 0.68fr 1.12fr 1.12fr;
-  gap: 3px;
+  gap: 2px;
   padding-bottom: 1px;
-  border-bottom: 1px solid #ffffff0c;
+  border-bottom: 1px solid var(--line);
 }
 .filters .seg button {
   position: relative;
-  font-size: 12.5px;
-  height: 29px;
+  font-size: 13px;
+  height: 32px;
   padding: 0 2px;
   color: var(--dim);
   gap: 4px;
@@ -121,14 +124,14 @@ aside header button {
 }
 .filters .seg button.active {
   background: transparent;
-  color: #d0c3ff;
-  font-weight: 550;
+  color: #c8c0ff;
+  font-weight: 500;
 }
 .filters .seg button.active::after {
   content: '';
   position: absolute;
-  left: 8px;
-  right: 8px;
+  left: 10px;
+  right: 10px;
   height: 2px;
   bottom: -2px;
   border-radius: 2px;
@@ -180,7 +183,7 @@ aside header button {
   border-radius: 4px;
 }
 .tree {
-  padding: 5px 4px 15px 12px;
+  padding: 5px 2px 15px 10px;
   scrollbar-gutter: stable;
   scroll-padding-block: 6px 15px;
 }
@@ -211,21 +214,22 @@ aside header button {
   gap: 2px;
 }
 .project button {
-  color: #aaaab5;
-  font-size: 12.5px;
+  min-height: 30px;
+  color: var(--dim);
+  font-size: 13px;
   padding: 4px 6px;
   gap: 5px;
 }
 .project button.grow {
   gap: 8px;
-  padding-left: 7px;
+  padding-left: 10px;
 }
 .project button:disabled {
   opacity: 1;
   cursor: default;
 }
 .project button b {
-  font-weight: 500;
+  font-weight: 400;
 }
 .project-symbol {
   flex: none;
@@ -236,8 +240,8 @@ aside header button {
 }
 .project-symbol svg.lucide {
   grid-area: 1 / 1;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 .project-symbol svg + svg,
 .project .grow:is(:hover, :focus-visible):enabled .project-symbol svg:first-child,
@@ -252,8 +256,11 @@ aside header button {
   width: 28px;
   height: 28px;
 }
-.project:not(:hover, :focus-within) button:not(.grow) {
-  color: #9898a3;
+@media (hover: hover) and (pointer: fine) {
+  .project:not(:hover, :focus-within) button:not(.grow) {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 .project-identity small {
   font-size: 11.5px;
@@ -263,16 +270,16 @@ aside header button {
   display: block;
   width: 100%;
   margin: 1px 0;
-  padding: 5px 9px 5px 31px;
+  padding: 7px 10px 7px 34px;
   font-size: 14px;
-  line-height: 21px;
+  line-height: 22px;
   border-radius: 8px;
-  color: #dadadf;
+  color: #d0d0d6;
 }
 .task-entry {
   position: relative;
   margin: 1px 0;
-  --row-hover: #242427;
+  --row-hover: #1c1c20;
 }
 .task-entry > .task {
   margin: 0;
@@ -293,7 +300,7 @@ aside header button {
   pointer-events: none;
 }
 .task-entry:has(.task.active) {
-  --row-hover: #302d3d;
+  --row-hover: #2f2e3b;
 }
 .task-entry:has(.task.highlight) {
   --row-hover: #253143;
@@ -408,11 +415,13 @@ aside header button {
 }
 .task.active,
 .task.active:hover:not(:disabled) {
-  color: #f1edff;
-  background: #302d3d;
-  font-weight: 500;
+  color: #ebe8ff;
+  background: #272633;
 }
-.task.active::before {
+/* A search can have a separate Enter target. Keep the current row distinct
+   in that state, including when both refer to the same task. */
+.find:focus-within ~ .tree .task.active::before,
+.task.active.highlight::before {
   content: '';
   position: absolute;
   top: calc(50% - 7px);
@@ -422,7 +431,6 @@ aside header button {
   background: var(--accent);
   border-radius: 3px;
 }
-/* The bar marks the current task even when it is also the Enter target. */
 .task.highlight,
 .task.highlight:hover:not(:disabled) {
   color: #d4e7ff;
@@ -438,8 +446,13 @@ aside header button {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+  .task.active {
+    outline: 2px solid CanvasText;
+    outline-offset: -2px;
+  }
   .task.active::before {
-    background: Highlight;
+    forced-color-adjust: none;
+    background-color: Highlight;
   }
 }
 .task-indicator {
@@ -459,18 +472,29 @@ aside header button {
 .recent-tasks .task {
   padding: 7px 12px;
 }
-@media (max-height: 560px) {
-  aside header {
-    height: 43px;
-  }
+@media (max-height: 610px) {
   .sidebar-actions button {
     min-height: 30px;
   }
+  .find {
+    margin-top: 3px;
+    min-height: 32px;
+  }
   .filters {
-    margin-top: 6px;
+    margin: 4px 12px 1px;
+  }
+  .filters .seg button {
+    height: 28px;
   }
   .tree section + section {
-    margin-top: 9px;
+    margin-top: 10px;
+  }
+  .project button {
+    min-height: 28px;
+  }
+  .task-entry .task {
+    padding-block: 5px;
+    line-height: 21px;
   }
 }
 .side header button.active {
@@ -478,14 +502,14 @@ aside header button {
   background: var(--selected);
 }
 main > header {
-  height: 57px;
+  height: var(--header-height);
   padding-inline: 22px 14px;
   border-bottom: 0;
 }
 main header .tab {
   min-width: 0;
   padding: 0 6px 0 4px;
-  gap: 9px;
+  gap: 8px;
 }
 .tab-title {
   font-size: 15px;
@@ -495,7 +519,7 @@ main header .tab {
 }
 .project-path,
 .branch-name {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--dim);
   gap: 5px;
 }
@@ -518,18 +542,24 @@ main header .tab {
   color: #83838b;
 }
 .branch-name {
-  margin-left: auto;
+  margin-left: 5px;
   padding-left: 4px;
   max-width: min(22cqi, 230px);
   flex: none;
 }
 .branch-name svg.lucide {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
 main header > button:not(:hover),
 aside header button:not(:hover) {
   color: var(--dim);
+}
+main header > .new-chat:not(:hover) {
+  color: var(--soft);
+}
+main header > .new-chat {
+  gap: 6px;
 }
 main header .branch-link {
   font-size: 12.5px;
@@ -577,6 +607,7 @@ main header .branch-link {
   }
 }
 @container (max-width: 595px) {
+  main header .new-chat span,
   main header .branch-link span {
     display: none;
   }
@@ -632,11 +663,12 @@ main header .branch-link {
   min-width: 0;
 }
 .welcome h1,
-.greeting h1 {
-  font-size: clamp(24px, 2.2vw, 29px);
-  font-weight: 550;
+.greeting h1,
+.project-greeting h1 {
+  font-size: clamp(23px, 2.15vw, 30px);
+  font-weight: 500;
   line-height: 1.38;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.02em;
 }
 .welcome h1 {
   text-align: center;
@@ -683,18 +715,14 @@ main header .branch-link {
   justify-content: center;
   align-items: center;
   gap: 10px;
-  margin: 8px 0 21px;
+  margin: 8px 0 24px;
 }
 .greeting .chalk {
-  width: 28px;
-  height: 28px;
-}
-.greeting h1 {
-  font-size: clamp(22px, 2vw, 26px);
-  font-weight: 500;
+  width: 32px;
+  height: 32px;
 }
 .project-greeting {
-  margin: 4px auto 15px;
+  margin: 8px auto 18px;
   max-width: 700px;
   text-align: center;
 }
@@ -703,9 +731,6 @@ main header .branch-link {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  line-height: 1.37;
-  font-size: clamp(22px, 2vw, 26px);
-  font-weight: 550;
 }
 .project-greeting h1 svg {
   color: var(--accent);
@@ -761,9 +786,6 @@ main header .branch-link {
   color: var(--dim);
 }
 @media (max-height: 670px) {
-  main > header {
-    height: 48px;
-  }
   .starting .compose {
     padding-bottom: 8px;
   }
@@ -772,7 +794,7 @@ main header .branch-link {
     padding-top: 8px;
   }
   .greeting {
-    margin-top: 0;
+    margin: 0 0 17px;
   }
   /* On a short screen use the prompt row for attachments. Leave the
      reserved space intact for ordinary typing and IME composition. */

@@ -21,7 +21,7 @@
 .usage .quota-entry {
   --separation: 16px;
   gap: var(--separation);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
 }
 .quota-entry[aria-expanded='true'] {
@@ -48,6 +48,25 @@
   height: 11px;
   background: var(--stroke);
 }
+/* Only current readings get a ring. A cached or manual number has its source instead. */
+.quota-ring {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+  margin-right: 1px;
+  transform: rotate(-90deg);
+}
+.quota-item[data-provider='google'] .quota-ring {
+  color: var(--blue);
+}
+.quota-item:has(.low) .quota-ring {
+  color: var(--gold);
+}
+@media (forced-colors: active) {
+  .quota-ring {
+    display: none;
+  }
+}
 .quota-name {
   color: var(--soft);
 }
@@ -62,7 +81,7 @@
 }
 .quota-value [role='img'],
 .quota-window {
-  font-size: 11.5px;
+  font-size: 12px;
 }
 .quota-source {
   font-size: 12px;
@@ -80,6 +99,9 @@
   }
   .usage .quota-entry:has(.quota-item:nth-of-type(5)) {
     --separation: 10px;
+  }
+  .quota-entry:has(.quota-item:nth-of-type(5)) .quota-ring {
+    display: none;
   }
   .quota-item {
     gap: 5px;

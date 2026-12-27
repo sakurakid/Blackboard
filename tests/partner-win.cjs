@@ -291,6 +291,8 @@ async function run() {
       '四组额度需同排，分隔线两侧留白一致',
     )
     await contained()
+    assert.equal(await footer.locator('.quota-ring:visible').count(), 0)
+    assert.equal(await amounts.count(), 3)
     await capture('partner-four')
     await input.press('Enter')
     await confirm.click()

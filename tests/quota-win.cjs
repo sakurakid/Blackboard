@@ -37,6 +37,14 @@ async function run() {
     const footer = p.locator('footer .quota-entry')
     const value = (key) => footer.locator('[data-provider=' + key + '] .quota-value')
     const sources = footer.locator('.quota-name')
+    const ring = (key) => footer.locator('[data-provider=' + key + '] .quota-ring')
+    const checkRing = async (key, percent) => {
+      assert.equal(await ring(key).getAttribute('aria-hidden'), 'true')
+      assert.equal(
+        await ring(key).locator('circle').last().getAttribute('stroke-dasharray'),
+        percent + ' 100',
+      )
+    }
     const panel = p.locator('.account-overview')
     const refresh = panel.getByTitle('刷新本机账号与额度')
     const capture = (name) =>
@@ -75,6 +83,8 @@ async function run() {
         ),
       ),
     )
+    await checkRing('codex', 62)
+    await checkRing('google', 76)
     await footer.screenshot({ path: path.join(screens, 'quota-summary.png'), scale: 'css' })
     await capture('quota-workspace')
     await resize()
@@ -158,6 +168,8 @@ async function run() {
     assert.deepEqual(await sources.allTextContents(), ['Codex', 'Gemini', 'Claude'])
     assert.equal(await value('google').locator('[role=img]').count(), 1)
     assert.equal(await value('claude').count(), 0)
+    await checkRing('google', 0)
+    assert.equal(await ring('claude').count(), 0)
     await p.keyboard.press('Escape')
     await p.mouse.move(60, 30)
     assert(
@@ -182,6 +194,7 @@ async function run() {
       .filter({ hasText: '缓存' })
       .waitFor()
     assert.equal(await value('codex').textContent(), '62%')
+    assert.equal(await ring('codex').count(), 0)
     await p.keyboard.press('Escape')
     await refreshAs('long')
     const longModel = '加长型号名称'.repeat(8) + '甲'
@@ -239,7 +252,7 @@ async function run() {
     assert.equal(await stale.locator('.quota-families button').count(), 0)
     assert.equal(await value('google').count(), 0)
     assert.equal(await footer.locator('.quota-caption').innerText(), '额度待刷新')
-    assert.equal(await footer.locator('.quota-source,.quota-value').count(), 0)
+    assert.equal(await footer.locator('.quota-source,.quota-value,.quota-ring').count(), 0)
     assert.deepEqual(await sources.allTextContents(), ['Codex', 'Gemini'])
     await capture('quota-stale')
     await p.keyboard.press('Escape')

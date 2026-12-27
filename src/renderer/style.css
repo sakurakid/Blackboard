@@ -11,23 +11,23 @@
 :root {
   color-scheme: dark;
   --canvas: #131315;
-  --navigation: #19191c;
-  --panel: #19191c;
-  --surface: #212124;
-  --floating: #242427;
+  --navigation: #0d0d0f;
+  --panel: #18181c;
+  --surface: #202023;
+  --floating: #222226;
   /* Opaque dividers keep the Windows GPU process smaller in three-pane views. */
-  --line: #29292e;
-  --stroke: #3a3a41;
+  --line: #27272c;
+  --stroke: #38383f;
   --hover: #ffffff0c;
   --selected: #bdaaff1a;
-  --accent: #beafff;
+  --accent: #b9afff;
   --accent-ink: #201636;
   --blue: #a3c6ff;
   --blue-tint: #a3c6ff17;
   --focus: #87b6ff;
-  --text: #ededf1;
-  --soft: #c9c9d2;
-  --dim: #a4a4ae;
+  --text: #efeff2;
+  --soft: #c9c9d0;
+  --dim: #a2a2ad;
   --red: #ff999f;
   --green: #82d9ae;
   --gold: #f4c480;
@@ -203,6 +203,7 @@ pre,
 }
 .app {
   --status-height: 44px;
+  --header-height: 52px;
   position: relative;
   padding-bottom: var(--status-height);
   display: flex;
@@ -219,7 +220,7 @@ main,
   min-width: 0;
 }
 aside {
-  width: clamp(230px, 19.1vw, 286px);
+  width: clamp(230px, 19.6vw, 288px);
   background: var(--navigation);
   box-shadow: 0 var(--status-height) var(--navigation);
 }
@@ -232,10 +233,14 @@ header {
   background: var(--canvas);
   gap: 4px !important;
 }
+aside header,
+.side header {
+  height: var(--header-height);
+}
 aside header {
   background: none;
   border: none;
-  padding-inline: 19px 13px;
+  padding-inline: 18px 11px;
 }
 header b {
   font-size: 14px;
@@ -806,6 +811,7 @@ details form {
 @media (max-height: 670px) {
   .app {
     --status-height: 37px;
+    --header-height: 46px;
   }
 }
 .login-note {

@@ -4,8 +4,8 @@
   padding-bottom: 12px;
 }
 .by b {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 550;
 }
 .by button {
   color: var(--dim);
@@ -18,7 +18,7 @@
 }
 .answer {
   white-space: normal;
-  color: #e1e1e7;
+  color: #e5e5eb;
 }
 .answer .row {
   font-size: 13px;

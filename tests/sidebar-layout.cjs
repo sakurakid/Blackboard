@@ -7,6 +7,60 @@ const titleBox = (row) =>
     return { x, width, height: task.getBoundingClientRect().height }
   })
 
+async function projectActions(p, expectedProject) {
+  const open = p.locator('aside header [aria-label="打开项目"]')
+  const collapse = p.getByTitle('收起任务栏')
+  const area = await open.boundingBox()
+  // Fractional DPI may convert an exact 32 CSS px to 31.999996.
+  console.log('Open project target', area.width, area.height)
+  assert(Math.min(area.width, area.height) >= 31.999, JSON.stringify(area))
+  assert((await collapse.boundingBox()).x >= area.x + area.width + 6)
+  const actions = p.locator('.sidebar-actions button')
+  assert.deepEqual(await actions.allTextContents(), ['新建讨论', '新建任务'])
+  const add = p.locator('.tree .project button[title$="中新建任务"]').first()
+  const heading = add.locator('..')
+  const close = async () => {
+    const form = p.locator('dialog[open]')
+    await form.waitFor()
+    assert.equal(await form.locator('select').first().inputValue(), expectedProject)
+    await p.keyboard.press('Escape')
+    await form.waitFor({ state: 'detached' })
+  }
+  const opacity = () => add.evaluate((el) => getComputedStyle(el).opacity)
+  await p.mouse.move(3, 3)
+  const mouse = await p.evaluate(() => matchMedia('(hover: hover) and (pointer: fine)').matches)
+  if (mouse) assert.equal(await opacity(), '0')
+  await heading.hover()
+  assert.equal(await opacity(), '1')
+  await p.mouse.move(3, 3)
+  await heading.locator('button.grow').focus()
+  await p.keyboard.press('Tab')
+  assert(await add.evaluate((el) => el === document.activeElement))
+  assert.equal(await opacity(), '1')
+  await p.keyboard.press('Enter')
+  await close()
+
+  // The project shortcut has to remain visible without hover.
+  await p.locator('.compose textarea').focus()
+  const cdp = await p.context().newCDPSession(p)
+  try {
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+    await p.waitForFunction(() => matchMedia('(pointer: coarse)').matches)
+    assert.equal(await opacity(), '1')
+    const r = await add.boundingBox()
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }],
+    })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await close()
+  } finally {
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+    await cdp.detach()
+  }
+  console.log('Project shortcut via keyboard and emulated touch, mouse hover', mouse)
+}
+
 async function inspectTitles(p, screenshot, sample, running) {
   const prefix = '整理订单提交流程和回归清单'
   const titles = [prefix + ' · 安卓端', prefix + ' · 网页端']
@@ -86,8 +140,20 @@ async function inspectTitles(p, screenshot, sample, running) {
     color: getComputedStyle(el).backgroundColor,
   }))
   assert.notEqual(active.color, target.background)
-  assert(parseFloat(active.marker) >= 2)
+  assert.equal(active.marker, 'auto')
+  // While arrowing through search results, the open row and the Enter
+  // target must be distinguishable, including in a high-contrast theme.
+  await search.fill(prefix)
+  await search.press('ArrowDown')
+  const selected = p.locator('.tree .task.active')
+  assert(
+    await selected.evaluate((el) => parseFloat(getComputedStyle(el, '::before').width) >= 2),
+  )
+  await p.emulateMedia({ forcedColors: 'active' })
+  assert(await selected.evaluate((el) => getComputedStyle(el).outlineStyle !== 'none'))
+  await p.emulateMedia({ forcedColors: 'none' })
+  await search.press('Escape')
   await screenshot('sidebar-distinct')
 }
 
-module.exports = { titleBox, inspectTitles }
+module.exports = { titleBox, inspectTitles, projectActions }

@@ -63,6 +63,33 @@ async function fresh(verify, missing = false) {
   }
 }
 
+async function cancelFirstTask({ p, app, state, calls, home }) {
+  const project = fs.mkdtempSync(path.resolve('.local-data/checks', '首个项目 '))
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+  }, project)
+  await home.fill(draft)
+  const open = p.getByRole('button', { name: '打开项目', exact: true })
+  await open.click()
+  const form = p.locator('dialog[open]')
+  await form.waitFor()
+  await p.keyboard.press('Escape')
+  await form.waitFor({ state: 'detached' })
+  assert.equal(await open.count(), 1)
+  assert.equal(await home.inputValue(), draft)
+  const snapshot = await state()
+  assert.equal(snapshot.tasks.length, 0)
+  assert.equal(snapshot.startDraft, draft)
+  assert.equal(snapshot.projects.length, 1)
+  await p.getByTitle('新建任务', { exact: true }).click()
+  assert.equal(await form.locator('select').first().inputValue(), snapshot.projects[0].id)
+  await p.keyboard.press('Escape')
+  await form.waitFor({ state: 'detached' })
+  assert.equal(await home.inputValue(), draft)
+  assert.deepEqual(calls(), [])
+  console.log('First project without a task: one opener and unchanged unsent draft')
+}
+
 async function send({ p, app, state, calls, home, box }) {
   const editor = await home.elementHandle()
   const cdp = await p.context().newCDPSession(p)
@@ -295,6 +322,7 @@ async function closeDuringStartup() {
 
 async function run() {
   await closeDuringStartup()
+  await fresh(cancelFirstTask)
   await fresh(send)
   await fresh(choose)
   await fresh(attach)

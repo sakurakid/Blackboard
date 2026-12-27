@@ -6,7 +6,7 @@
 
 [首页](previews/windows/start.png)直接聚焦输入框，框下保留「打开项目」「体验本地示例」，底栏显示设置和额度。只打字不创建任务。按 Enter 会创建自由讨论并发送，Shift+Enter 换行。左上角展开任务栏或按 Ctrl+N 会把草稿带入自由讨论，切换模型、粘贴图片或关闭自动协作也会带上草稿，都不会发送。进入项目或示例时，原文单独留在自由讨论。
 
-深色对话区和稍亮的侧栏拉开层次，淡紫标出主操作，蓝色标出键盘焦点和辅助操作。分区与文字层级借鉴 [Linear 的设计调整](https://linear.app/now/behind-the-latest-design-refresh)，色彩用途参考 [Radix 的颜色分级](https://www.radix-ui.com/colors/docs/palette-composition/understanding-the-scale)。
+左栏比对话区暗一阶，输入框比正文背景亮一阶。三列标题对齐，淡紫标出发送，蓝色标出审查和键盘焦点。分区与文字层级借鉴 [Linear 的界面重构](https://linear.app/now/how-we-redesigned-the-linear-ui)，色彩用途参考 [Radix 的颜色分级](https://www.radix-ui.com/colors/docs/palette-composition/understanding-the-scale)。
 
 未发送的[项目对话](previews/windows/project.png)默认在中央开始。项目名在输入框上方，分支选择、权限和工作目录在下方。需要区分同名目录时显示最短的区分路径，悬停可核对完整目录。参考 [Orca 首次工作流程](https://github.com/stablyai/orca/blob/main/docs/site/content/docs/first-session.mdx)和 [Conductor 的任务工作区](https://www.conductor.build/docs)。编辑草稿时让起步提示退出，普通输入保留原占位。小窗粘贴图片或附加多份资料时收紧缩略图和编辑区。进入已经有任务说明或结果的项目，直接显示内容。
 
@@ -14,7 +14,7 @@
 
 ## 左栏与并行任务
 
-[项目和讨论](previews/windows/navigation.png)共用一列。顶部保留「直接讨论」和「打开项目」，中间只滚动任务列表。导入项目后，铅笔打开新建任务表单，搜索与切换任务时保持可用。多任务时预留筛选位置，任务开始或结束不会把用户正在看的行推走。淡紫色短线标记当前任务，浅蓝底标记按回车将打开的任务。后台完成后按任务标识追踪候选，目标消失就[提示重新选择](previews/windows/sidebar-reselect.png)。点击搜索框内的 × 清空关键词，维持筛选、草稿和搜索焦点。布局参考 [Windows 导航视图](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/navigationview)，当前项和焦点的区分参考 [W3C 键盘交互指南](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/)。
+[项目和讨论](previews/windows/navigation.png)共用一列。左侧「新建讨论」打开自由讨论。「打开项目」在导入第一个目录后移到品牌旁，原位显示「新建任务」，打开项目与分支选择表单。具体项目名右边的 ＋ 在悬停、键盘聚焦时出现，触屏常显。自由讨论分组不重复放 ＋。只有任务列表滚动。多任务时预留筛选位置，任务开始或结束不会把用户正在看的行推走。当前任务用一层淡紫灰底色。搜索时加一条短线区分当前任务和浅蓝色的回车目标。后台完成后按任务标识追踪候选，目标消失就[提示重新选择](previews/windows/sidebar-reselect.png)。点击搜索框内的 × 清空关键词，维持筛选、草稿和搜索焦点。布局参考 [Windows 导航视图](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/navigationview)，当前项和焦点的区分参考 [W3C 键盘交互指南](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/)。
 
 参考 [Linear 的导航调整](https://linear.app/changelog/2026-03-12-ui-refresh)、[Zed 的项目分组](https://zed.dev/docs/ai/parallel-agents)和 [Orca 用户对分组状态的反馈](https://github.com/stablyai/orca/issues/23549)，项目与自由讨论分别用文件夹和对话图标。[执行、测试和草稿](previews/windows/running.png)共用任务左侧的固定位置。未读用蓝点，失败与待核对保留文字。普通行只显示标题，[相似标题](previews/windows/task-titles.png)优先显示差异或搜索命中，完全重名时补充分支或模型。悬停可看完整信息。筛选和搜索时展开结果，结束后恢复原有折叠状态。
 
@@ -40,10 +40,10 @@
 
 ## 从发送到回复
 
-提问、评审和开发都在同一个输入框完成。Enter 发送，Shift + Enter 换行，输入法组词时不发送。首条消息前，输入框居中，发送后靠下。左侧 + 用于添加图片和文本引用，支持粘贴或拖入图片。模型、权限、协作选项和上下文依次排列。可用宽度变小时切换为短标签。发送和停止共用最右边的位置。蓝色「发送审查」与淡紫色发送箭头留出间隔。引用审查意见时收起审查按钮，保留单模型提示。输入框在任务完成后仍然可用。
+提问、评审和开发都在同一个输入框完成。Enter 发送，Shift + Enter 换行，输入法组词时不发送。首条消息前，输入框居中，发送后靠下。左侧 + 用于添加图片和文本引用，支持粘贴或拖入图片。模型、权限、协作选项和上下文依次排列。可用宽度变小时切换为短标签。发送和停止共用最右边的位置。蓝色「发送审查」与淡紫色发送箭头间隔 16 像素。审查使用当前选择的模型和输入框中的审查重点，放在同一行。文件数、测试和提交单独在上一行。悬停或用 Tab 聚焦可[核对收件人和审查范围](previews/windows/quick-review-hint.png)。浮层在输入区上方，Esc 关闭。没有合适人选时，「配置审查」只打开设置。引用审查意见时收起审查按钮，保留单模型提示。输入框在任务完成后仍然可用。
 
 - **新建任务**　选项目后可直接创建，名称留空就用第一条消息命名。Git 项目默认使用独立工作分支。基准和新分支名收在可展开的一行里。说明原目录未提交的内容不会带入，提醒只打开可信项目。
-- **快捷对话**　任务标题旁的 + 或 Ctrl+N（macOS 用 ⌘N）在同项目打开空白对话。提问和意图不明时默认只读，明确要求开发或选本轮可写时才创建独立工作树。已有分支沿用原工作树。没有可用 Git 基准时标明只读，可附图或引用文件提问。
+- **快捷对话**　标题栏的「＋ 项目对话」（很窄时显示 ＋）或 Ctrl+N（macOS 用 ⌘N）在同项目打开空白对话。提问和意图不明时默认只读，明确要求开发或选本轮可写时才创建独立工作树。已有分支沿用原工作树。没有可用 Git 基准时标明只读，可附图或引用文件提问。
 - **本轮要求**　工作台提示模型按用户原话判断。提问或评审时先读后答，明确要求改动时再编辑，不确定时先问。需要明确限制 CLI 的写权限时，可以发送「只读，检查这个函数的边界情况」。
 
 | 时机 | 中栏对话与操作 | 右栏与详情 |
@@ -123,7 +123,7 @@ Ctrl+N 在同项目开启快捷对话或开始自由讨论，Ctrl+Shift+N 打开
 
 点压缩包或安装包先看路径、大小和时间。可选「核对 SHA-256」，计算中可取消。单独一行显示与同目录同名校验文件的比对结果，悬停可看文件名和原因。[一致](previews/windows/package-verified.png)用蓝色，保留旧文件提示。[不一致](previews/windows/package-mismatch.png)用红色和文字说明。缺少校验文件时也能复制本地实算值。
 
-点输入栏型号原位展开菜单，左侧选择厂商或协作方式，右侧选择型号。选中项下只显示支持的强度和速度，选好回到列表。保留跨厂商搜索和底部额度，切换不清空草稿。右下角额度面板可查看每家账号的有效窗口与重置时间。
+点输入栏型号原位展开菜单，左侧选择厂商或协作方式，右侧选择型号。选中项下只显示支持的强度和速度，选好回到列表。保留跨厂商搜索和底部额度，切换不清空草稿。右下角额度面板可查看每家账号的有效窗口与重置时间。常显栏的百分数和小环对应同一个有效窗口。缓存、手动记录和过期读数都不画环。小窗呈现四组时优先保留每组的文字。
 
 [验收标准](task-lifecycle-spec.md) · [开发指南](developing.md) · [使用说明](../README.md)
 

@@ -6,9 +6,9 @@ article.turn:first-of-type {
   margin-top: 16px;
 }
 .turn .question {
-  padding: 10px 15px;
-  background: #27272b;
-  border-radius: 17px;
+  padding: 11px 16px;
+  background: #28282e;
+  border-radius: 19px;
   max-width: 86%;
   font-size: 15px;
   line-height: 1.64;
@@ -53,12 +53,13 @@ article.turn:first-of-type {
   }
 }
 .message .by {
-  margin: 0 0 5px;
+  gap: 9px;
+  margin: 0 0 7px;
   min-height: 24px;
 }
 .message .by img {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
 }
 .by small {
   color: #9797a0;

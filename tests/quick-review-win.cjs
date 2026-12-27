@@ -82,6 +82,7 @@ async function run() {
   }
   const box = p.locator('.compose textarea')
   const send = p.locator('.tools .send-review')
+  const hint = p.locator('.tools .review-help')
   const picker = p.locator('.model-picker')
   const choose = async (name) => {
     await p.locator('.tools .model').click()
@@ -174,8 +175,27 @@ async function run() {
     console.log('Workspace layout', JSON.stringify(layout))
     assert(layout.permission && layout.clear)
     assert(layout.left <= 1 && layout.right <= 1)
-    assert(layout.bar <= 36 && layout.editor <= 96)
-    assert(layout.stream >= 280)
+    // Tall windows have a 55px text area. Keep compact windows under the
+    // original cap, and check the reading area at both heights.
+    const compact = layout.height <= 720
+    assert(layout.bar <= 36 && layout.editor <= (compact ? 96 : 106))
+    assert(layout.stream >= Math.max(280, layout.height - (compact ? 232 : 245)))
+    assert(
+      await p.locator('.tools').evaluate((tools) => {
+        const bounds = (s) => tools.querySelector(s).getBoundingClientRect()
+        const model = bounds('.model')
+        const review = bounds('.send-review')
+        const send = bounds('.send')
+        return (
+          model.height >= 32 &&
+          review.height >= 31 &&
+          send.height >= 32 &&
+          model.right < review.left &&
+          review.right + 15.99 <= send.left &&
+          Math.abs(review.y - model.y) <= 1
+        )
+      }),
+    )
     const count = p.locator('main .change-count')
     const expanded = await p.locator('.side .review-panel').isVisible()
     assert.equal(await count.getAttribute('aria-expanded'), String(expanded))
@@ -230,9 +250,12 @@ async function run() {
     assert.equal(await box.inputValue(), '')
     assert.equal(await p.locator('.direct-recipients,.pair-recipients').count(), 0)
     assert.equal(read('calls'), 'claude\n')
-    assert.match(await send.getAttribute('title'), /Google.*Gemini/)
+    assert.match(await hint.textContent(), /Google.*Gemini/)
     await workspace()
     await shot('small')
+    assert.equal(await send.getAttribute('aria-describedby'), await hint.getAttribute('id'))
+    assert.equal(await send.locator('img').getAttribute('alt'), 'Google')
+    assert.match(await hint.textContent(), /只读审查当前改动.*不附历史回复.*可在输入框/s)
     const agency = p.getByRole('button', { name: '自动协作', exact: true })
     await p.getByTitle('切换模型', { exact: true }).focus()
     await p.keyboard.press('Tab')
@@ -241,6 +264,14 @@ async function run() {
     assert(await agency.evaluate((el) => el.matches(':focus-visible')))
     await p.keyboard.press('Tab')
     assert.equal(await p.locator('.context-size:focus').count(), 1)
+    await p.keyboard.press('Tab')
+    assert(await send.evaluate((el) => el === document.activeElement))
+    await hint.waitFor({ timeout: 2200 })
+    await shot('review-key')
+    await p.keyboard.press('Escape')
+    await hint.waitFor({ state: 'hidden', timeout: 2200 })
+    assert(await send.evaluate((el) => el === document.activeElement))
+    assert.equal(read('calls'), 'claude\n')
     await p.getByTitle('查看全部改动').click()
     await p.locator('.side .filetitle').waitFor()
     await workspace()
@@ -249,6 +280,27 @@ async function run() {
     await box.fill(reviewDraft)
     await p.locator('.send:enabled').waitFor()
     await shot('review-draft')
+    await send.hover()
+    await hint.waitFor({ timeout: 2200 })
+    assert.match(await hint.textContent(), /草稿将作为审查重点/)
+    await shot('review-hint')
+    const fits = await hint.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const main = el.closest('main').getBoundingClientRect()
+      const compose = el.closest('.compose').getBoundingClientRect()
+      return (
+        r.top >= main.top &&
+        r.left >= main.left &&
+        r.right <= main.right &&
+        r.bottom <= compose.top &&
+        el.scrollWidth <= el.clientWidth + 1
+      )
+    })
+    assert(fits)
+    await p.mouse.move(0, 0)
+    await hint.waitFor({ state: 'hidden', timeout: 2200 })
+    assert.equal(await box.inputValue(), reviewDraft)
+    assert.equal(read('calls'), 'claude\n')
     const count = p.locator('.change-count')
     await count.press('Enter')
     await p.locator('.side').waitFor({ state: 'detached' })
@@ -263,7 +315,7 @@ async function run() {
     await p.locator('.side .filetitle').waitFor()
     assert.equal(await count.getAttribute('aria-expanded'), 'true')
     assert.equal(await box.inputValue(), reviewDraft)
-    assert.match(await send.getAttribute('title'), /Google.*Gemini/)
+    assert.match(await hint.textContent(), /Google.*Gemini/)
     assert.equal(read('calls'), 'claude\n')
     await verifyAccess()
     const side = p.locator('.side')
