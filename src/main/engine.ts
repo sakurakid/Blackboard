@@ -22,7 +22,14 @@ import {
 import { pathKey } from '../reviewers'
 import { recipientRevision } from './pair'
 import { reviewTree } from './review-stamp'
-import { projectEvidence, reviewRequests, selectedAnswer, thread, threadView } from './thread'
+import {
+  diffMaterial,
+  projectEvidence,
+  reviewRequests,
+  selectedAnswer,
+  thread,
+  threadView,
+} from './thread'
 import { History, durableRun } from './history'
 import {
   inspectStepDiffs,
@@ -765,28 +772,11 @@ export class Engine {
       const actual = d.changes.length
         ? d.changes
         : (d.committed ?? (t.previous ? committedChanges(p.path, { ...t, ...t.previous }) : []))
-      const material = actual.map((c) =>
-        /^(?:AGENTS|CLAUDE)\.md$/i.test(c.path)
-          ? { ...c, omitted: true, diff: c.path + ' · 项目说明变更，未自动附加内容' }
-          : c,
-      )
-      d.diffCount = material.length
-      if (material.some((c) => c.kind === '?')) d.diffNote = '含无法读取的文件，仅附路径'
-      else if (material.reduce((sum, c) => sum + Buffer.byteLength(c.diff), 0) > 120000)
-        d.diffNote = '差异超过 120 KB，仅附路径'
-      if (material.length)
-        d.diffSummary =
-          !include || d.diffNote
-            ? '仅附路径'
-            : material.some((c) => c.omitted)
-              ? '部分文件仅附摘要'
-              : '已附差异'
-      const diff =
-        include && !d.diffNote && material.length
-          ? (material.some((c) => c.omitted)
-              ? '本轮前的差异（只读，部分文件仅显示摘要）\n'
-              : '本轮前的完整差异（只读）\n') + material.map((c) => c.diff).join('\n')
-          : ''
+      const material = diffMaterial(actual, include)
+      d.diffCount = actual.length
+      if (material.summaries) d.diffSummaries = material.summaries
+      if (material.note) d.diffNote = material.note
+      if (material.label) d.diffSummary = material.label
       // A retry reuses the failed turn's route even when the user has since
       // typed another draft or cancelled the composer selection.
       const direct = excluding
@@ -811,7 +801,7 @@ export class Engine {
         reviewing || (quote && !discussing)
           ? reviewRequests(
               t,
-              new Set(material.map((c) => pathKey(c.path))),
+              new Set(actual.map((c) => pathKey(c.path))),
               !!d.customLog,
               !!quote,
             )
@@ -849,8 +839,8 @@ export class Engine {
                   t.restored.files.join('、')
                 : '',
               ...input,
-              material.length ? '变更路径\n' + material.map((x) => x.path).join('\n') : '',
-              diff,
+              actual.length ? '变更路径\n' + actual.map((x) => x.path).join('\n') : '',
+              material.text,
               projectEvidence(test, !!t.includeOutput, !!basis, state),
             ]
         )
@@ -1305,6 +1295,7 @@ export class Engine {
     return {
       context: detail.context,
       reviewBasis: detail.reviewBasis,
+      diffSummary: detail.diffSummary,
       ...(choice.focus && { reviewFocus: choice.focus }),
     }
   }

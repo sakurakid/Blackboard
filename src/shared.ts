@@ -411,6 +411,7 @@ export type Detail = {
     blocked?: string
   }
   diffCount?: number
+  diffSummaries?: number
   diffNote?: string
   diffSummary?: string
   committed?: Change[]
@@ -424,7 +425,7 @@ export type Detail = {
   warning: string
   dirty: boolean
 }
-export type ReviewPreview = Pick<Detail, 'context' | 'reviewBasis'> & { reviewFocus?: ReviewFocus }
+export type ReviewPreview = Pick<Detail, 'context' | 'reviewBasis' | 'diffSummary'> & { reviewFocus?: ReviewFocus }
 // A background row carries only the data used by navigation. A selection
 // always returns a complete task, including its own draft and run history.
 export type SidebarTask = TaskIdentity &

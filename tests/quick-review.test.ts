@@ -267,3 +267,48 @@ test('审查后再编辑并提交不显示提交前审查', async (ctx) => {
   assert(!t.commitReview)
   assert.equal(reviewStatus(t.runs[0], reviewSnapshot(t, d), d.reviewedBeforeCommit), 'stale')
 })
+
+test('单独送审区分原始要求和实际差异是否齐全，完整省略时不暗示已有行级差异', async (ctx) => {
+  const secret = 'ONLY-IN-WORKSPACE-'
+  const s = scenario(
+    ctx,
+    {
+      claude: [{ ...file('notes.md', secret.repeat(6500)), answer: 'ONLY-WRITER-CLAIM' }],
+      google: [{ answer: '收到原始要求和摘要' }],
+    },
+    'claude',
+  )
+  const { e, t, act, send, done, calls, stdin } = s
+  const { select, review } = controls(s)
+  // The default sample already contains an unrelated edit.
+  git(t.dir, 'restore', '--', 'rotation.ts')
+  t.ref = ''
+  const request = '编写 notes.md，整理版本变更清单'
+  act('single', 'yes')
+  send(request)
+  await done()
+  select('google')
+  const get = () => e.previewReview(t.id, review().directKey)
+  const initial = get()
+  assert.equal(initial.diffSummary, '仅附文件摘要')
+  assert.equal(initial.reviewBasis?.count, 1)
+  assert(!initial.reviewBasis?.partial && !initial.reviewBasis?.clipped)
+  assert(initial.context.includes(request))
+  assert.match(initial.context, /未附行级差异/)
+  assert.match(initial.context, /notes\.md · 大文件/)
+  assert.doesNotMatch(initial.context, /部分文件|完整差异|ONLY-IN-WORKSPACE|ONLY-WRITER-CLAIM/)
+  act('includeDiff', 'no')
+  assert.equal(get().diffSummary, '仅附路径')
+  assert.doesNotMatch(get().context, /已省略内联差异|ONLY-IN-WORKSPACE/)
+  act('includeDiff', 'yes')
+  assert.deepEqual(calls(), ['claude-0.txt'])
+  e.handle(review())
+  await done()
+  assert(stdin('google-0').includes(initial.context))
+  fs.writeFileSync(path.join(t.dir, 'short.md'), '本次可读的行\n')
+  const mixed = get()
+  assert.equal(mixed.diffSummary, '部分文件仅附摘要')
+  assert.match(mixed.context, /部分文件仅显示摘要/)
+  assert.match(mixed.context, /本次可读的行/)
+  assert.doesNotMatch(mixed.context, /ONLY-IN-WORKSPACE/)
+})

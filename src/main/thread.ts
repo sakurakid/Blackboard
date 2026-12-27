@@ -14,6 +14,45 @@ import {
   type TestResult,
 } from '../shared'
 
+// Review requests and patches have separate coverage. Keep the sender's
+// summary and the exact text sent to each reviewer in sync.
+export function diffMaterial(
+  changes: { path: string; diff: string; omitted?: boolean; kind?: string }[],
+  include: boolean,
+  paired = false,
+) {
+  const count = changes.length
+  let summaries = 0
+  const parts = changes.map(({ path, diff, omitted }) => {
+    let note = ''
+    if (/(?:^|\/)(?:AGENTS|CLAUDE)\.md$/i.test(path)) note = '项目说明变更，仅附路径'
+    else if (/\.(png|jpe?g|webp|gif)$/i.test(path)) note = '图片变更，未附图片内容'
+    else if (omitted) note = diff
+    else if (paired && !diff.startsWith('diff --git ')) note = '仅附摘要'
+    if (!note) return diff
+    summaries++
+    return path + ' · ' + note
+  })
+  let note: string | undefined
+  if (changes.some((c) => c.kind === '?')) note = '含无法读取的文件，仅附路径'
+  else if (parts.reduce((n, x) => n + Buffer.byteLength(x), count - 1) > 120000)
+    note = '差异超过 120 KB，仅附路径'
+  if (!include || note || !count)
+    return { summaries, note, label: count ? '仅附路径' : undefined, text: '' }
+
+  const label =
+    summaries === count ? '仅附文件摘要' : summaries ? '部分文件仅附摘要' : '已附差异'
+  const heading =
+    summaries === count
+      ? '变更文件摘要（未附行级差异，请核对原文件后再判断）'
+      : summaries
+        ? (paired ? '本轮执行前后的' : '本轮前的') + '差异（只读，部分文件仅显示摘要）'
+        : paired
+          ? '本轮执行前后的差异（只读）'
+          : '本轮前的完整差异（只读）'
+  return { summaries, label, note, text: heading + '\n' + parts.join('\n') }
+}
+
 export function thread(t: Pick<Task, 'runs'>, legacy = false) {
   return t.runs
     .filter((r) => r.state === '已完成')

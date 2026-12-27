@@ -622,3 +622,17 @@ test('执行开始前即有未提交改动，只送本轮新增的行，作者�
   assert.equal(t.runs.at(-1)?.state, '已完成')
   assert.equal(new Engine(root).db.tasks[0].runs.at(-1)?.state, '已完成')
 })
+
+test('自动复核也会区分文件摘要和实际差异，不把项目说明交给下一个模型', async (ctx) => {
+  const { e, t, send, done, stdin } = scenario(ctx, {
+    codex: [file('AGENTS.md', 'LOCAL-ONLY-RULES')],
+    claude: [{ answer: '请核对原文' }],
+  })
+  select(e, t)
+  send('编写 AGENTS.md 的项目说明')
+  await done()
+  assert.equal(t.runs[1]?.state, '已完成', t.runs[0]?.reviewGap)
+  assert.match(stdin('claude-0'), /AGENTS\.md · 项目说明变更/)
+  assert.match(stdin('claude-0'), /未附行级差异/)
+  assert.doesNotMatch(stdin('claude-0'), /LOCAL-ONLY-RULES/)
+})

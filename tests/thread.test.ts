@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Run, Task, Provider } from '../src/shared'
-import { thread, threadView } from '../src/main/thread'
+import { diffMaterial, thread, threadView } from '../src/main/thread'
 
 const providers: Provider[] = ['codex', 'google', 'claude']
 function compare(message: string, answers: string[]) {
@@ -117,4 +117,34 @@ test('手改记录保持原文和旧版截尾规则，不按模型重新分配�
   assert.equal(view(group).comparison, undefined)
   const ordinary = [{ ...group[0], dispatch: undefined, answer: '普通回复' }]
   assert.equal(view(ordinary).tail, thread({ runs: ordinary }))
+})
+
+test('摘要逐个标明路径，项目说明和图片不透露正文，手动与接力复核沿用同一规则', () => {
+  const rules = { path: 'src/AGENTS.md', diff: 'diff --git PRIVATE-RULES' }
+  const image = { path: 'doc/example.PNG', diff: 'diff --git PRIVATE-DATA' }
+  for (const paired of [true, false]) {
+    const result = diffMaterial([rules, image], true, paired)
+    assert.equal(result.label, '仅附文件摘要')
+    assert.equal(result.summaries, 2)
+    assert.match(result.text, /未附行级差异/)
+    assert.match(result.text, /src\/AGENTS.md · 项目说明变更/)
+    assert.match(result.text, /doc\/example.PNG · 图片变更/)
+    assert.doesNotMatch(result.text, /PRIVATE/)
+    assert.equal(diffMaterial([rules, image], false, paired).text, '')
+  }
+})
+
+test('仅附路径不拼入差异，合计预算含文件间换行', () => {
+  const a = { path: 'a', diff: '中'.repeat(39999) }
+  const b = { path: 'b', diff: 'ok' }
+  assert.equal(diffMaterial([a, b], true).label, '已附差异')
+  for (const changed of [
+    { ...b, diff: '你' },
+    { ...b, kind: '?' },
+  ]) {
+    const r = diffMaterial([a, changed], true)
+    assert.equal(r.label, '仅附路径')
+    assert(r.note)
+    assert.equal(r.text, '')
+  }
 })

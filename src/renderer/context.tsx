@@ -136,6 +136,7 @@ function Materials({
   const initial = useRef(info.route)
   const stale = initial.current !== info.route
   const count = db.detail?.diffCount || 0
+  const summaries = db.detail?.diffSummaries || 0
   const included =
     !pending &&
     !stale &&
@@ -304,7 +305,13 @@ function Materials({
                     })
                   }
                 />
-                {pairing ? '附带文件差异' : '附带差异 · ' + count + ' 个文件'}
+                {pairing
+                  ? '附带文件差异'
+                  : summaries === count
+                    ? '附带文件摘要 · ' + count + ' 个文件'
+                    : summaries
+                      ? '附带差异 ' + (count - summaries) + ' 份、摘要 ' + summaries + ' 份'
+                      : '附带差异 · ' + count + ' 个文件'}
               </label>
             ))}
           {(pairing ||

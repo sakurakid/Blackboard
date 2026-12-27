@@ -261,6 +261,61 @@ module.exports = async function reviewFocus({
   await hidden()
   await project(undefined)
   assert.equal(read('calls'), calls + 'agy\n')
+  // Keep a large change off the wire. Check that the option, preview and
+  // send affordance agree without starting another CLI or changing the draft.
+  const snap = await p.evaluate(
+    (id) =>
+      window.desk.invoke({
+        action: 'new',
+        id,
+        value: '核对升级手册',
+        base: 'refs/heads/main',
+        branch: 'review/files',
+      }),
+    pid,
+  )
+  const task = snap.tasks.find((x) => x.id === snap.current)
+  assert(task.branch && task.id !== id)
+  fs.writeFileSync(path.join(task.dir, '手册.md'), '仅限工作树的正文\n'.repeat(6000), {
+    flag: 'wx',
+  })
+  const hint = p.locator('.tools .review-help')
+  const check = async (label, short) => {
+    await p.reload()
+    await p.locator('#task-' + task.id + '.active').waitFor()
+    await quick.focus()
+    await hint.waitFor()
+    assert((await hint.textContent()).includes(short))
+    await context.click()
+    await panel.getByText('看审查资料', { exact: true }).click()
+    await panel
+      .getByText(/未附原始要求/)
+      .first()
+      .waitFor()
+    const option = panel.getByRole('checkbox', { name: label, exact: true })
+    await option.waitFor()
+    assert(await option.isChecked())
+    await fit(panel)
+    await shot(short === '仅附文件摘要' ? 'summary-only' : 'summary-mixed')
+    await panel.locator('.context-raw summary').click()
+    const raw = panel.locator('.context-raw')
+    await raw
+      .getByText(/手册\.md/)
+      .first()
+      .waitFor()
+    assert.doesNotMatch(await raw.innerText(), /仅限工作树的正文/)
+    assert.match(
+      await raw.innerText(),
+      short === '仅附文件摘要' ? /未附行级差异/ : /部分文件仅显示摘要/,
+    )
+    await close()
+    assert.equal(await box.inputValue(), task.draft || '')
+  }
+  await check('附带文件摘要 · 1 个文件', '仅附文件摘要')
+  fs.writeFileSync(path.join(task.dir, '兼容性.md'), '升级前请先备份\n', { flag: 'wx' })
+  await check('附带差异 1 份、摘要 1 份', '部分文件仅附摘要')
+  assert.equal(read('calls'), calls + 'agy\n')
+  console.log('Whole and partial omissions match the pre-send hint and review material')
   console.log(
     'Project focus: keyboard, IME, guard, save/cancel/reload, private regular send, omit/reset, changed choice and original retry OK',
   )

@@ -6,7 +6,7 @@ import { references } from '../shared'
 import { turnModel, type ModelSelection } from '../turn-options'
 import type { Engine } from './engine'
 import { sources } from './suggestions'
-import { projectEvidence, selectedAnswer } from './thread'
+import { diffMaterial, projectEvidence, selectedAnswer } from './thread'
 import { hash } from './workspace'
 
 // The choice belongs to this request. A provider name alone cannot lock the
@@ -101,17 +101,7 @@ export function reviewHandoff(engine: Engine, t: Task, initial: Detail, target: 
     const touched = writer.files.filter((f) => starting.has(pathKey(f)))
     const tests = writer.files.filter((f) => testPath.test(f))
     const patches = engine.runDiffs(t, writer.id, writer)
-    const parts = patches.map(({ path, diff }) =>
-      /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/i.test(path)
-        ? path + ' · 项目说明变更，仅附路径'
-        : diff.startsWith('diff --git ')
-          ? diff
-          : path + ' · 仅附摘要',
-    )
-    const patch =
-      include && parts.reduce((n, x) => n + Buffer.byteLength(x), 0) <= 120000
-        ? '本轮执行前后的差异（只读）\n' + parts.join('\n')
-        : '差异仅附路径，请按需读取当前文件。'
+    const patch = diffMaterial(patches, include, true).text || '差异仅附路径，请按需读取当前文件。'
     const context = redact(
       [
         resources,
