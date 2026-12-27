@@ -1,13 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { redact } from '../redact'
 import type { Project, Task } from '../shared'
 import { assertIdleGit, executeGit, git, gitAsync, guard, isPlainPath } from './workspace'
 
 const branch = (t: Task) => 'refs/heads/' + t.branch
 const tip = (t: Task) => t.commit || t.head
 const same = (a: string, b: string) => path.isAbsolute(b) && !path.relative(a, b)
-const changed = '工作树有未保存的改动、未跟踪或忽略文件，已保留现场'
 
 function managed(root: string, p: Project, t: Task) {
   return (
@@ -109,9 +109,50 @@ function checkTrackedFiles(dir: string) {
     throw Error('文件使用 Git 内容过滤器，无法安全核对，已保留现场')
 }
 
+// Windows Git reports an exclusively held file as modified, with exit 0.
+// Probe only the first affected regular file, without reading its contents.
+function unreadable(dir: string, name: string) {
+  if (process.platform !== 'win32') return false
+  const file = path.join(dir, name)
+  try {
+    if (fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() && isPlainPath(file))
+      fs.closeSync(fs.openSync(file, 'r'))
+    return false
+  } catch {
+    return true
+  }
+}
+
+// Porcelain v1 with renames disabled gives one NUL-delimited path per entry.
+// A directory may represent many files, so count entries rather than files.
+function requireClean(dir: string, output: string, pathsOnly = false) {
+  if (!output) return
+  const entries = output.split('\0').filter(Boolean)
+  const first =
+    entries.find((s) => !s.startsWith('!! ') && !s.startsWith('?? ')) ||
+    entries.find((s) => s.startsWith('?? ')) ||
+    entries[0]
+  const name = pathsOnly ? first : first?.slice(3)
+  if (!name || /[\\:]|(?:^|\/)\.\.?(?:\/|$)|^\//.test(name))
+    throw Error('工作树有未确认的改动，已保留现场，请核对工作目录')
+  const reason =
+    !pathsOnly && first.startsWith('!! ')
+      ? '忽略文件'
+      : !pathsOnly && first.startsWith('?? ')
+        ? '未跟踪文件'
+        : unreadable(dir, name)
+          ? '文件无法读取，可能被占用'
+          : '未提交的改动'
+  const text = redact(name).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}「」]/gu, '�')
+  const example = text.length > 66 ? text.slice(0, 17) + '…' + text.slice(-45) : text
+  const count = entries.length > 1 ? '等 ' + entries.length + ' 处' : ''
+  throw Error(reason + '「' + example + '」' + count + '，已保留现场。请核对工作目录。')
+}
+
 const status = [
   'status',
-  '--porcelain',
+  '--porcelain=v1',
+  '--no-renames',
   '-z',
   '--ignored',
   '-unormal',
@@ -123,13 +164,14 @@ const status = [
 export async function cleanup(root: string, p: Project, t: Task, beforeRemove?: () => void) {
   checkOwner(root, p, t)
   checkTrackedFiles(t.dir)
-  if (await gitAsync(t.dir, status)) throw Error(changed)
+  requireClean(t.dir, await gitAsync(t.dir, status))
   const index = path.join(root, 'index-' + randomUUID())
   const env = { GIT_INDEX_FILE: index, GIT_NO_REPLACE_OBJECTS: '1' }
   const head = tip(t)
   try {
     await gitAsync(t.dir, ['read-tree', head], env)
-    if (
+    requireClean(
+      t.dir,
       await gitAsync(
         t.dir,
         [
@@ -144,9 +186,9 @@ export async function cleanup(root: string, p: Project, t: Task, beforeRemove?: 
           '--',
         ],
         env,
-      )
+      ),
+      true,
     )
-      throw Error(changed)
   } finally {
     fs.rmSync(index, { force: true })
     fs.rmSync(index + '.lock', { force: true })
@@ -154,7 +196,8 @@ export async function cleanup(root: string, p: Project, t: Task, beforeRemove?: 
   // A slow read may overlap a branch change, a new ignored file or a stop.
   checkOwner(root, p, t)
   checkTrackedFiles(t.dir)
-  if (tip(t) !== head || git(t.dir, ...status)) throw Error(changed)
+  if (tip(t) !== head) throw Error('工作树提交已变化，已保留现场')
+  requireClean(t.dir, git(t.dir, ...status))
   beforeRemove?.()
   await gitAsync(p.path, ['worktree', 'remove', '--', t.dir])
   t.closed = true

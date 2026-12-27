@@ -206,7 +206,7 @@ const { _electron } = require('playwright-core'),
       assert.equal(await p.locator('.compose textarea').inputValue(), '保持这份草稿')
       await title('任务详情')
       await click('保留分支并清理')
-      await click('确认结束')
+      await p.locator('dialog').getByRole('button', { name: '清理工作树' }).click()
       await p.locator('.tree .task').filter({ hasText: '修复 429' }).first().click()
       await title('查看全部改动')
       await p.locator('.filetitle').waitFor()

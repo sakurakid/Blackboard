@@ -340,10 +340,12 @@ export function MergeStatus({
   task,
   retry,
   inspect,
+  cleanup,
 }: {
   task: Task
   retry?: React.MouseEventHandler<HTMLButtonElement>
   inspect?: () => void
+  cleanup?: () => void
 }) {
   const info = mergeInfo(task)
   if (!info) return null
@@ -389,6 +391,13 @@ export function MergeStatus({
               : files.length + ' 个冲突文件'}
           </small>
         )}
+        {done && task.closed ? (
+          <small>工作树已清理</small>
+        ) : done && cleanup ? (
+          <button className="cleanup-link" onClick={cleanup}>
+            清理工作树
+          </button>
+        ) : null}
         {!done && !busy && retry && <button onClick={retry}>重试合并</button>}
       </div>
       {message && message !== '已停止合并' && <p>{message}</p>}

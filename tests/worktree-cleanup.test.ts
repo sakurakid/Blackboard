@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
+import { closeVersion } from '../src/shared'
 import { Engine } from '../src/main/engine'
 import { cleanup, removalConfirmed } from '../src/main/worktree-cleanup'
 import { git, resume } from '../src/main/workspace'
@@ -25,7 +26,7 @@ function fixture(ctx: TestContext) {
   run('restore', '--', 'rotation.ts')
   const file = path.join(dir, 'rotation.ts')
   const metadata = run('rev-parse', '--absolute-git-dir')
-  const close = () => e.request({ action: 'close', id })
+  const close = () => e.request({ action: 'close', id, version: closeVersion(t) })
   const saved = () =>
     JSON.parse(fs.readFileSync(e.file, 'utf8')).tasks.find((v: { id: string }) => v.id === id)
   const intact = () => {
@@ -54,7 +55,7 @@ test('相同时间和大小的隐藏改写不得清理，保留原索引、分�
   fs.utimesSync(file, time, time)
   assert.equal(run('status', '--porcelain', '--ignored', '-uall'), '')
   assert.equal(run('ls-files', '-v'), 'H rotation.ts')
-  await assert.rejects(close(), /未保存/)
+  await assert.rejects(close(), /未提交的改动「rotation.ts」/)
   assert.deepEqual(fs.readFileSync(index), before)
   assert.equal(fs.readFileSync(file, 'utf8'), value)
   intact()
@@ -108,13 +109,14 @@ test('临时索引核对后才写入的忽略文件仍须拦截，取消不删�
       fs.writeFileSync(local, 'unsaved')
   })
   try {
-    await assert.rejects(close(), /忽略文件/)
+    await assert.rejects(close(), /忽略文件「editor.cache」/)
   } finally {
     hook.mock.restore()
   }
   assert.equal(fs.readFileSync(local, 'utf8'), 'unsaved')
   fs.unlinkSync(local)
   const other = e.newTask(p.id, '同时写文档', '', '')
+  e.handle({ action: 'select', id })
   const running = close()
   assert(e.stops.has(id))
   await assert.rejects(close(), /正在执行/)
@@ -269,4 +271,66 @@ test('仅重试最终记录写入，已移除的路径即使重新出现也不�
   assert(!e.saveIssue)
   assert(!saved().cleaning && saved().closed)
   assert.equal(fs.readFileSync(local, 'utf8'), 'new file at old path')
+})
+
+test('清理确认绑定任务和分支，等待核对时切到另一任务也会保留目录', async (ctx) => {
+  const { e, p, t, id, file, close, saved, intact } = fixture(ctx)
+  await assert.rejects(e.request({ action: 'close', id }), /重新确认/)
+  for (const changed of [
+    { branch: 'other' },
+    { dir: p.path },
+    { commit: '1'.repeat(40) },
+    {
+      integration: { source: t.head, state: '已合并' as const, commit: t.head, target: 'main' },
+    },
+  ]) {
+    const version = closeVersion({ ...t, ...changed })
+    await assert.rejects(e.request({ action: 'close', id, version }), /重新确认/)
+  }
+  assert(!saved().cleaning)
+  intact()
+  const other = e.newTask(p.id, '只读任务', '', '')
+  await assert.rejects(close(), /重新确认/)
+  e.handle({ action: 'select', id })
+  const started = close()
+  e.handle({ action: 'select', id: other.id })
+  await assert.rejects(started, /重新确认/)
+  assert(fs.existsSync(file))
+  assert(!saved().cleaning)
+  intact()
+  await e.request({ action: 'close', id: other.id, version: closeVersion(other) })
+  assert(other.closed)
+  assert(fs.existsSync(p.path))
+  assert(fs.existsSync(file))
+})
+
+test('清理只提示一条相对路径，先报已跟踪的改动，忽略项隐藏凭据和控制字符', async (ctx) => {
+  const { p, file, run, dir, close, intact } = fixture(ctx)
+  fs.appendFileSync(path.join(p.path, '.git/info/exclude'), '\n*.cache\n')
+  const visible = path.join(dir, '用户备忘.txt')
+  const secret = path.join(dir, '令牌\u202e token=mock-credential.cache')
+  fs.writeFileSync(secret, 'private')
+  fs.writeFileSync(visible, 'draft')
+  fs.appendFileSync(file, '// later\n')
+  await assert.rejects(close(), /未提交的改动「rotation.ts」等 3 处/)
+  run('restore', '--', 'rotation.ts')
+  await assert.rejects(close(), /未跟踪文件「用户备忘.txt」等 2 处/)
+  assert.equal(fs.readFileSync(visible, 'utf8'), 'draft')
+  fs.unlinkSync(visible)
+  await assert.rejects(close(), (error: Error) => {
+    assert.match(error.message, /忽略文件「令牌.*token=\[已隐藏\]」/)
+    assert(!error.message.includes(dir))
+    assert.doesNotMatch(error.message, /mock-credential|\u202e|private/)
+    return true
+  })
+  assert.equal(fs.readFileSync(secret, 'utf8'), 'private')
+  const long = path.join(dir, '本地' + '文件'.repeat(39) + '草稿.cache')
+  fs.renameSync(secret, long)
+  await assert.rejects(close(), (error: Error) => {
+    assert.match(error.message, /「本地.*….*草稿.cache」/)
+    assert(error.message.length < 105)
+    return true
+  })
+  assert.equal(fs.readFileSync(long, 'utf8'), 'private')
+  intact()
 })

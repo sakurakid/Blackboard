@@ -313,6 +313,8 @@ export type Task = Draft & {
 export type TaskIdentity = Pick<Task, 'id' | 'title' | 'archived'>
 export const taskListVersion = ({ id, title, archived }: TaskIdentity) =>
   JSON.stringify([id, title, !!archived])
+export const closeVersion = (t: Task) =>
+  JSON.stringify([t.id, t.pid, t.dir, t.branch, t.head, t.commit, t.integration?.commit])
 export const references = (t: Draft) => t.refs ?? (t.ref ? [t.ref] : [])
 export type State = {
   startDraft?: string

@@ -7,7 +7,7 @@ import { apply, git, commit, changes, resume, beginChanges } from '../src/main/w
 import { suggestion } from './legacy-proposal'
 import { quotaCache, codexWindows } from '../src/main/accounts'
 import { capture, svg } from '../src/main/images'
-import type { Run } from '../src/shared'
+import { closeVersion, type Run } from '../src/shared'
 
 function fixture() {
   const base = path.resolve('.local-data/checks')
@@ -71,7 +71,7 @@ test('已提交与已清理均可继续对话，恢复原分支可再次提交�
   const first = t.commit!
   e.handle({ action: 'draft', id, value: '继续' })
   assert.match(e.detail(t).context, /src\/a.md/)
-  await e.request({ action: 'close', id })
+  await e.request({ action: 'close', id, version: closeVersion(t) })
   assert.match(e.detail(t).context, /src\/a.md/)
   assert(!fs.existsSync(t.dir))
   resume(p, t)
@@ -82,7 +82,7 @@ test('已提交与已清理均可继续对话，恢复原分支可再次提交�
   assert.match(e.detail(t).context, /src\/a.md/)
   save('src/b.md')
   assert.equal(git(t.dir, 'rev-parse', 'HEAD^').trim(), first)
-  await e.request({ action: 'close', id })
+  await e.request({ action: 'close', id, version: closeVersion(t) })
   git(p.path, 'branch', '-f', t.branch, first)
   assert.throws(() => resume(p, t), /移动/)
 })

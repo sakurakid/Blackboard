@@ -104,6 +104,22 @@ main header .branch-link svg.lucide:last-child {
   background: transparent;
   font-size: 13px;
 }
+.merge-status .cleanup-link {
+  min-height: 28px;
+  padding: 3px 6px;
+  background: transparent;
+  color: var(--blue);
+}
+.merge-status .cleanup-link:hover:not(:disabled) {
+  background: transparent;
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cleanup-prompt code {
+  color: var(--text);
+  user-select: text;
+}
 .delivery-preview {
   width: min(392px, calc(100vw - 28px));
   padding: 10px 14px 14px;

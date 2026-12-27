@@ -49,6 +49,7 @@ import {
   date,
   testIssueLabel,
   turnRoot,
+  closeVersion,
   taskListVersion,
   taskFlags,
   needsAttention,
@@ -385,13 +386,18 @@ export class Engine {
     activity(t, t.branch ? '已清理目录并保留分支' : '结束只读任务')
     this.interruptedReplies.clear(t.id)
   }
-  private async closeTask(id?: string) {
+  private async closeTask(id?: string, version?: string) {
     const t = this.db.tasks.find((x) => x.id === id)
     const p = this.db.projects.find((x) => x.id === t?.pid)
     if (!t || !p || t.closed || p.discussion) throw Error('请先选择未结束的项目任务')
     if (this.stops.has(t.id)) throw Error('正在执行，可先写草稿')
     if (t.heldDraft) throw Error('请先发送取回的提问或返回草稿')
     if (t.proposal) throw Error('请先处理待确认的建议')
+    const confirm = () => {
+      if (t.id !== this.db.current || version !== closeVersion(t))
+        throw Error('任务或分支已变化，请重新确认')
+    }
+    confirm()
     if (!t.branch) {
       this.finishClose(t)
       this.save()
@@ -416,6 +422,7 @@ export class Engine {
       await cleanup(this.root, p, t, () => {
         if (stopped) throw Error('已取消清理，保留现场')
         this.checkStorage('close')
+        confirm()
       })
       this.finishClose(t)
     } finally {
@@ -431,7 +438,7 @@ export class Engine {
   async request(input: unknown) {
     const c = schema.parse(input)
     this.checkStorage(c.action)
-    if (c.action === 'close') return this.closeTask(c.id)
+    if (c.action === 'close') return this.closeTask(c.id, c.version)
     if (c.action === 'pendingText')
       return this.saveIssue && this.db.startDraft
         ? '首页草稿\n' + this.db.startDraft

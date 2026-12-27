@@ -5,7 +5,7 @@ import test, { type TestContext } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { Engine } from '../src/main/engine'
 import { git } from '../src/main/workspace'
-import { status } from '../src/shared'
+import { closeVersion, status } from '../src/shared'
 
 const oldFile = 'export const sum = (a, b) => a + b\n'
 const newFile = 'export const sum = (a, b = 0) => a + b\n'
@@ -227,7 +227,7 @@ test('目标未检出且双方各自有提交，原目录在另一分支并带�
 test('已检出的基准有独立提交，清理任务工作树后仍能合并并保留双方结果', async (ctx) => {
   const { engine, run, repo, t, source, target, advance, merge, done } = await setup(ctx)
   const base = advance('doc.md', 'base\n')
-  await engine.request({ action: 'close', id: t.id })
+  await engine.request({ action: 'close', id: t.id, version: closeVersion(t) })
   assert(!fs.existsSync(t.dir))
   merge()
   const job = await done()
@@ -428,7 +428,10 @@ test('隐藏的手工改动既不能被合回覆盖也不能被工作树清理�
   assert.equal(fs.readFileSync(local, 'utf8'), 'keep\n')
   git(t.dir, 'update-index', '--skip-worktree', 'sum.mjs')
   const hidden = write(t.dir, 'sum.mjs', 'local work\n')
-  await assert.rejects(engine.request({ action: 'close', id: t.id }), /保留现场/)
+  await assert.rejects(
+    engine.request({ action: 'close', id: t.id, version: closeVersion(t) }),
+    /保留现场/,
+  )
   assert.equal(fs.readFileSync(hidden, 'utf8'), 'local work\n')
 })
 

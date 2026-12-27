@@ -9,6 +9,7 @@ import { Engine } from '../src/main/engine'
 import { hash, git } from '../src/main/workspace'
 import { args, usage } from '../src/main/providers'
 import {
+  closeVersion,
   selectedTask,
   type Task,
   type Profile,
@@ -50,7 +51,7 @@ function send(q: string) {
 test('真实 Git 工作树与主目录分离，拒绝清理脏工作树', async () => {
   assert.equal(e.detail(t).changes[0].plus, 3)
   assert.equal(git(p.path, 'status', '--porcelain'), '')
-  await assert.rejects(e.request({ action: 'close', id }), /未保存/)
+  await assert.rejects(e.request({ action: 'close', id, version: closeVersion(t) }), /未提交/)
   assert(fs.existsSync(file))
 })
 test('接力前显示真实上下文，确认后冻结账号与型号', async () => {
@@ -218,7 +219,7 @@ test('重启保留已看标记，拒绝过期审阅，保留分支后清理，�
   assert.equal(after.changes.length, 0)
   assert.equal(after.committed?.[0].path, 'rotation.ts')
   assert.match(after.committed![0].diff, /changed again/)
-  await e.request({ action: 'close', id })
+  await e.request({ action: 'close', id, version: closeVersion(t) })
   assert.deepEqual(e.detail(t).committed, after.committed)
   assert(!fs.existsSync(t.dir))
   assert.equal(git(p.path, 'rev-parse', 'HEAD'), base)
@@ -229,7 +230,7 @@ test('从远端跟踪引用创建，非 Git 只读，跨项目草稿隔离', asy
   git(p.path, 'update-ref', 'refs/remotes/origin/dev', 'HEAD')
   const rt = e.newTask(p.id, '远端', 'refs/remotes/origin/dev', 'test/from-remote')
   assert.equal(rt.head, git(p.path, 'rev-parse', 'HEAD').trim())
-  await e.request({ action: 'close', id: rt.id })
+  await e.request({ action: 'close', id: rt.id, version: closeVersion(rt) })
   const folder = path.join(dir, '含 空格的文档')
   fs.mkdirSync(folder)
   e.handle({ action: 'add', value: folder })
@@ -277,5 +278,5 @@ test('从讨论转为修改保留同一任务，能审阅并提交新增文件',
   action({ action: 'check', version: d.version })
   action({ action: 'commit', version: d.version })
   assert(note.commit)
-  await e.request({ action: 'close', id: note.id })
+  await e.request({ action: 'close', id: note.id, version: closeVersion(note) })
 })

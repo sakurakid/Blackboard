@@ -255,6 +255,15 @@ article.turn:first-of-type {
   margin: -16px 0 30px;
   gap: 12px;
 }
+.reading .receipt:first-child {
+  margin-top: 8px;
+}
+.reading .receipt:has(+ .merge-status) {
+  margin-bottom: 14px;
+}
+.reading .receipt + .merge-status {
+  margin-top: 0;
+}
 .reading .receipt button {
   font-size: 12px;
   color: #a9a9b2;

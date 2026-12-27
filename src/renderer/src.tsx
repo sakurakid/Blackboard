@@ -113,6 +113,7 @@ import {
   X,
 } from 'lucide-react'
 import {
+  closeVersion,
   taskListVersion,
   lastError,
   merging,
@@ -146,11 +147,13 @@ function Modal({
   children,
   close,
   wide = false,
+  pending = false,
 }: {
   title: string
   children: React.ReactNode
   close: () => void
   wide?: boolean
+  pending?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -158,10 +161,15 @@ function Modal({
     ref.current?.querySelector<HTMLElement>('[data-initial-focus]')?.focus()
   }, [])
   return (
-    <dialog ref={ref} className={wide ? 'wide' : ''} onCancel={close}>
+    <dialog
+      ref={ref}
+      aria-label={title}
+      className={wide ? 'wide' : ''}
+      onCancel={(event) => (pending ? event.preventDefault() : close())}
+    >
       <header className="row">
         <h3 className="grow">{title}</h3>
-        <button onClick={close} aria-label="关闭">
+        <button onClick={close} disabled={pending} aria-label="关闭">
           <X />
         </button>
       </header>
@@ -295,6 +303,7 @@ function pendingSubmission(id: string) {
 function App() {
   const returnRequest = useRef<Command | null>(null)
   const commitVersion = useRef('')
+  const closing = useRef('')
   const [noteBook] = useState(() => new ReviewNotes())
   const [view, setView] = useState<WorkspaceView>(),
     [error, setError] = useState(''),
@@ -472,7 +481,7 @@ function App() {
       if (c.action === 'direct') setUnsent('')
       if (
         c.firstKey ||
-        ['mark', 'archive', 'rename', 'select', 'review', 'sample', 'new', 'talk'].includes(
+        ['mark', 'archive', 'rename', 'select', 'review', 'sample', 'new', 'talk', 'close'].includes(
           c.action,
         )
       )
@@ -1620,6 +1629,17 @@ function App() {
     setPop({ el, kind })
     void act({ action: 'refresh', id: p.id })
   }
+  function askClose() {
+    if (!t || busy) return
+    hide()
+    closing.current = closeVersion(t)
+    setError('')
+    show('close')
+  }
+  const canClose = !!t && !discussing && !t.closed && !held && !running
+  const canCleanMerged = !!(
+    integrated && canClose && t?.branch && !mergeWarning && !busy && !db.saveIssue
+  )
   const canUndo = !!t?.undo && !running && !t.commit && !t.proposal && !t.closed && !d?.warning
   function askUndo(e: React.MouseEvent<HTMLButtonElement>, file?: string) {
     if (!t?.undo) return
@@ -1832,6 +1852,8 @@ function App() {
     !d.customLog
   )
   const projectStart = starting && !discussing
+  const showIntro = t && !t.runs.length && !starting &&
+    (t.board || t.sample || !(t.commit || t.test || t.integration || t.proposal))
   const directory = t && p && !discussing && (
     <button
       disabled={t.closed}
@@ -2524,7 +2546,7 @@ function App() {
                     <h1>想聊点什么？</h1>
                   </div>
                 )}
-                {!t.runs.length && !starting && (
+                {showIntro && (
                   <div className="intro">
                     {t.sample ? (
                       <small className="row intro-heading">
@@ -2673,6 +2695,7 @@ function App() {
                 <MergeStatus
                   task={t}
                   inspect={comparable ? () => showRevision(false) : undefined}
+                  cleanup={canCleanMerged ? askClose : undefined}
                   retry={
                     canMerge && !running && !mergeWarning
                       ? (e) => openBranch(e.currentTarget, 'merge')
@@ -3355,13 +3378,8 @@ function App() {
                 {t.archived ? <ArchiveRestore /> : <Archive />}
                 {t.archived ? '取消归档' : '归档任务'}
               </button>
-              {!discussing && !t.closed && !held && !running && (
-                <button
-                  onClick={() => {
-                    hide()
-                    show('close')
-                  }}
-                >
+              {canClose && (
+                <button onClick={askClose} disabled={busy}>
                   {t.branch ? '保留分支并清理' : '结束任务'}
                 </button>
               )}
@@ -3401,6 +3419,7 @@ function App() {
       {modal && (
         <Modal
           wide={modal === 'diff' || modal === 'apply'}
+          pending={busyAction === 'close'}
           title={
             (
               {
@@ -3412,7 +3431,7 @@ function App() {
                 diff: f?.path,
                 test: result ? '提交前的项目测试' : '项目测试',
                 commit: '提交到本地分支',
-                close: '结束任务',
+                close: t?.branch ? '清理工作树？' : '结束任务',
                 returnDraft: '返回暂存的草稿？',
               } as Record<string, string>
             )[modal] || '发送时的上下文'
@@ -3630,17 +3649,24 @@ function App() {
                           不会自动合入或推送。
                         </p>
                       </>
+                    ) : t.branch ? (
+                      <div className="cleanup-prompt">
+                        <p>
+                          仅移除 <code>{t.branch}</code> 的工作目录，保留本地分支、对话和草稿。
+                        </p>
+                        <p>有未提交或被忽略的文件时会停止。分支没变，下次继续时会恢复目录。</p>
+                      </div>
                     ) : (
-                      <p>
-                        {t.branch
-                          ? '只移除干净的任务工作树，保留本地分支 ' +
-                            t.branch +
-                            '。存在未提交文件时停止。'
-                          : '结束当前只读任务，原目录和对话记录将保留。'}
-                      </p>
+                      <p>结束当前只读任务，原目录和对话记录将保留。</p>
                     )}
                     <div className="end">
-                      <button onClick={close}>取消</button>
+                      <button
+                        onClick={close}
+                        disabled={busyAction === 'close'}
+                        data-initial-focus={modal === 'close' ? '' : undefined}
+                      >
+                        取消
+                      </button>
                       <button
                         className="primary"
                         disabled={busy}
@@ -3653,13 +3679,17 @@ function App() {
                                 ? d.proposalKey
                                 : modal === 'deliver'
                                   ? commitVersion.current
-                                  : d.version,
+                                  : closing.current,
                             )
                           )
                             close()
                         }}
                       >
-                        {{ deliver: '确认提交', apply: '确认写入', close: '确认结束' }[modal]}
+                        {modal === 'close' && t.branch
+                          ? busyAction === 'close'
+                            ? '正在清理…'
+                            : '清理工作树'
+                          : { deliver: '确认提交', apply: '确认写入', close: '确认结束' }[modal]}
                       </button>
                     </div>
                   </>
