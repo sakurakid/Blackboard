@@ -85,7 +85,6 @@ import {
   checkedChanges,
   committedChanges,
   checkWhitespace,
-  cleanup,
   commit,
   git,
   guard,
@@ -99,6 +98,7 @@ import {
   worktree,
   checkoutExisting,
 } from './workspace'
+import { cleanup, removalConfirmed } from './worktree-cleanup'
 import { Accounts, ensureNative } from './accounts'
 import { probe, probeAsync, redact } from './providers'
 const schema = z.object({
@@ -199,6 +199,12 @@ export class Engine {
     }
     if (native) this.accounts = new Accounts(this.db, this.root, this.notify)
     for (const t of this.db.tasks) {
+      if (t.cleaning) {
+        delete t.cleaning
+        const p = this.db.projects.find((x) => x.id === t.pid)
+        if (p && removalConfirmed(this.root, p, t)) this.finishClose(t)
+        else activity(t, '上次清理未能确认，请核对工作目录')
+      }
       if (merging(t) && t.integration) {
         t.integration.state = '已中断'
         t.integration.message = '合并期间连接中断。请核对本地分支与提交，确认结果后再操作。'
@@ -371,11 +377,61 @@ export class Engine {
       throw Error('本地记录尚未保存')
     }
   }
-  // Desktop IPC can yield while CLI discovery / network I/O is in flight.
-  // Keep dispatch and version-sensitive Git operations synchronous and fresh.
+  private finishClose(t: Task) {
+    t.closed = true
+    delete t.undo
+    t.refs = []
+    t.ref = ''
+    activity(t, t.branch ? '已清理目录并保留分支' : '结束只读任务')
+    this.interruptedReplies.clear(t.id)
+  }
+  private async closeTask(id?: string) {
+    const t = this.db.tasks.find((x) => x.id === id)
+    const p = this.db.projects.find((x) => x.id === t?.pid)
+    if (!t || !p || t.closed || p.discussion) throw Error('请先选择未结束的项目任务')
+    if (this.stops.has(t.id)) throw Error('正在执行，可先写草稿')
+    if (t.heldDraft) throw Error('请先发送取回的提问或返回草稿')
+    if (t.proposal) throw Error('请先处理待确认的建议')
+    if (!t.branch) {
+      this.finishClose(t)
+      this.save()
+      return this.snapshot()
+    }
+
+    // Record intent first. An interrupted close is reconciled by observation,
+    // never by reissuing a destructive command on startup or retry-save.
+    let stopped = false
+    this.stops.set(t.id, () => {
+      stopped = true
+    })
+    t.cleaning = true
+    try {
+      this.save()
+    } catch (error) {
+      this.stops.delete(t.id)
+      delete t.cleaning
+      throw Error('未开始清理，' + saveReason(error) + '。', { cause: error })
+    }
+    try {
+      await cleanup(this.root, p, t, () => {
+        if (stopped) throw Error('已取消清理，保留现场')
+        this.checkStorage('close')
+      })
+      this.finishClose(t)
+    } finally {
+      delete t.cleaning
+      this.stops.delete(t.id)
+      this.pending.stage(t)
+      if (!this.saveIssue && !this.flushPending()) this.notify()
+    }
+    return this.snapshot()
+  }
+  // A desktop request may yield for slow I/O. Revalidate the specific task or
+  // repository before applying the result of an asynchronous check.
   async request(input: unknown) {
     const c = schema.parse(input)
     this.checkStorage(c.action)
+    if (c.action === 'close') return this.closeTask(c.id)
     if (c.action === 'pendingText')
       return this.saveIssue && this.db.startDraft
         ? '首页草稿\n' + this.db.startDraft
@@ -1637,7 +1693,7 @@ export class Engine {
           version !== taskListVersion(t)
         )
           throw Error('任务名称或归档状态已变化，请重新打开菜单')
-        if (t.heldDraft && ['retry', 'review', 'direct', 'single', 'close'].includes(a))
+        if (t.heldDraft && ['retry', 'review', 'direct', 'single'].includes(a))
           throw Error('请先发送取回的提问或返回草稿')
         switch (a) {
           case 'archive':
@@ -2023,14 +2079,6 @@ export class Engine {
             break
           case 'merge':
             return startMerge(this, p, t, version, base)
-          case 'close':
-            if (t.proposal) throw Error('请先处理待确认的建议')
-            cleanup(p, t)
-            delete t.undo
-            t.refs = []
-            t.ref = ''
-            activity(t, t.branch ? '已清理目录并保留分支' : '结束只读任务')
-            break
           case 'deliver':
           case 'mark':
           case 'check':
@@ -2079,8 +2127,7 @@ export class Engine {
     }
     const result = this.snapshot()
     if (!this.saveIssue) this.save()
-    if (t && ((a === 'archive' && t.archived) || a === 'close'))
-      this.interruptedReplies.clear(t.id)
+    if (t && a === 'archive' && t.archived) this.interruptedReplies.clear(t.id)
     return result
   }
 }

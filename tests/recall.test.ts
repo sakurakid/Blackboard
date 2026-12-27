@@ -68,7 +68,7 @@ test('取回带图的失败提问只切换草稿，换模型后只发原问题�
   assert.throws(() => act('single', 'no'), /返回草稿/)
   assert.throws(() => act('access', 'write'), /只读/)
   assert.throws(() => act('direct', 'partner'), /返回草稿/)
-  assert.throws(() => act('close'), /返回草稿/)
+  await assert.rejects(e.request({ action: 'close', id: t.id }), /返回草稿/)
   assert.equal(e.snapshot().reviewKey, undefined)
   const durable = savedText(e.file, 'offline')
   assert(durable.text.includes(note) && durable.text.includes(ask))

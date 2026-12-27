@@ -9,7 +9,6 @@ import {
   checkedChanges,
   executeGit,
   checkoutExisting,
-  cleanup,
   commit,
   git,
   guard,
@@ -17,6 +16,7 @@ import {
   project,
   resume,
 } from '../src/main/workspace'
+import { cleanup } from '../src/main/worktree-cleanup'
 
 function setup(ctx: TestContext) {
   const base = path.resolve('.local-data/checks')
@@ -63,7 +63,7 @@ function setup(ctx: TestContext) {
   return { root, repo, p, task, file, main, tip, run }
 }
 
-test('本地已有分支直接在独立目录继续，提交、清理和重新打开均不动原仓库的暂存和未暂存改动', (ctx) => {
+test('本地已有分支直接在独立目录继续，提交、清理和重新打开均不动原仓库的暂存和未暂存改动', async (ctx) => {
   const { root, p, task, file, main, tip, run } = setup(ctx)
   fs.writeFileSync(file, 'staged\n')
   run('add', 'app.js')
@@ -81,17 +81,17 @@ test('本地已有分支直接在独立目录继续，提交、清理和重新�
     /已在其他工作目录/,
   )
   fs.writeFileSync(path.join(t.dir, 'app.js'), 'follow-up\n')
-  assert.throws(() => cleanup(p, t), /保留现场/)
+  await assert.rejects(cleanup(root, p, t), /保留现场/)
   commit(t, changes(t), true)
   assert.equal(run('rev-parse', 'refs/heads/feature/支付'), t.commit)
   assert.equal(run('rev-parse', t.commit + '^'), tip)
-  cleanup(p, t)
+  await cleanup(root, p, t)
   assert.equal(t.closed, true)
   assert(!fs.existsSync(t.dir))
   resume(p, t)
   assert.equal(t.closed, false)
   assert.equal(fs.readFileSync(path.join(t.dir, 'app.js'), 'utf8'), 'follow-up\n')
-  cleanup(p, t)
+  await cleanup(root, p, t)
   run('update-ref', 'refs/heads/feature/支付', tip, t.commit!)
   assert.throws(() => resume(p, t), /分支已移动/)
   assert(!fs.existsSync(t.dir))
@@ -138,7 +138,7 @@ test('名为 HEAD 的标签干扰分支识别时保留工作树，不接受缺�
   assert.equal(fs.readFileSync(path.join(t.dir, 'app.js'), 'utf8'), 'feature\n')
 })
 
-test('远端跟踪分支建立同名本地分支并关联上游，重选不覆盖已经存在的本地分支', (ctx) => {
+test('远端跟踪分支建立同名本地分支并关联上游，重选不覆盖已经存在的本地分支', async (ctx) => {
   const { root, p, task, repo, main, tip, run } = setup(ctx)
   run('remote', 'add', 'origin', repo)
   const source = 'refs/remotes/origin/feature/service'
@@ -150,7 +150,7 @@ test('远端跟踪分支建立同名本地分支并关联上游，重选不覆�
   assert.equal(t.head, tip)
   assert(p.refs.includes('refs/heads/feature/service'))
   assert.equal(git(t.dir, 'rev-parse', '--symbolic-full-name', '@{upstream}').trim(), source)
-  cleanup(p, t)
+  await cleanup(root, p, t)
   run('update-ref', source, main)
   assert.throws(() => checkoutExisting(root, p, task(), source), /同名本地分支/)
   assert.equal(run('rev-parse', 'refs/heads/feature/service'), tip)

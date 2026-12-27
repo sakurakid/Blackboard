@@ -47,10 +47,10 @@ function send(q: string) {
   act('draft', q)
   act('send', '', hash(e.detail(t).context))
 }
-test('真实 Git 工作树与主目录分离，拒绝清理脏工作树', () => {
+test('真实 Git 工作树与主目录分离，拒绝清理脏工作树', async () => {
   assert.equal(e.detail(t).changes[0].plus, 3)
   assert.equal(git(p.path, 'status', '--porcelain'), '')
-  assert.throws(() => act('close'), /未保存/)
+  await assert.rejects(e.request({ action: 'close', id }), /未保存/)
   assert(fs.existsSync(file))
 })
 test('接力前显示真实上下文，确认后冻结账号与型号', async () => {
@@ -191,7 +191,7 @@ test('主动停止 CLI 子树，重启保留草稿及中断标记', async () => 
   assert.equal(recovered.db.tasks[0].runs.at(-1)?.state, '已中断')
   assert.equal(recovered.db.tasks[0].draft, '保留草稿')
 })
-test('重启保留已看标记，拒绝过期审阅，保留分支后清理，主分支不变', () => {
+test('重启保留已看标记，拒绝过期审阅，保留分支后清理，主分支不变', async () => {
   const base = git(p.path, 'rev-parse', 'HEAD')
   git(p.path, 'config', 'user.name', 'Blackboard')
   git(p.path, 'config', 'user.email', 'example@localhost')
@@ -218,18 +218,18 @@ test('重启保留已看标记，拒绝过期审阅，保留分支后清理，�
   assert.equal(after.changes.length, 0)
   assert.equal(after.committed?.[0].path, 'rotation.ts')
   assert.match(after.committed![0].diff, /changed again/)
-  act('close')
+  await e.request({ action: 'close', id })
   assert.deepEqual(e.detail(t).committed, after.committed)
   assert(!fs.existsSync(t.dir))
   assert.equal(git(p.path, 'rev-parse', 'HEAD'), base)
   assert.equal(git(p.path, 'rev-parse', t.branch).trim(), t.commit)
 })
-test('从远端跟踪引用创建，非 Git 只读，跨项目草稿隔离', () => {
+test('从远端跟踪引用创建，非 Git 只读，跨项目草稿隔离', async () => {
   act('draft', '保留草稿')
   git(p.path, 'update-ref', 'refs/remotes/origin/dev', 'HEAD')
   const rt = e.newTask(p.id, '远端', 'refs/remotes/origin/dev', 'test/from-remote')
   assert.equal(rt.head, git(p.path, 'rev-parse', 'HEAD').trim())
-  e.handle({ action: 'close', id: rt.id })
+  await e.request({ action: 'close', id: rt.id })
   const folder = path.join(dir, '含 空格的文档')
   fs.mkdirSync(folder)
   e.handle({ action: 'add', value: folder })
@@ -260,7 +260,7 @@ test('CLI 限额窗口转换为剩余值，真实 0 不丢失', () => {
   )
 })
 
-test('从讨论转为修改保留同一任务，能审阅并提交新增文件', () => {
+test('从讨论转为修改保留同一任务，能审阅并提交新增文件', async () => {
   const note = e.newTask(p.id, '继续处理', '', '')
   const action = (c: Command) => e.handle({ ...c, id: note.id })
   action({ action: 'draft', value: '继续' })
@@ -277,5 +277,5 @@ test('从讨论转为修改保留同一任务，能审阅并提交新增文件',
   action({ action: 'check', version: d.version })
   action({ action: 'commit', version: d.version })
   assert(note.commit)
-  action({ action: 'close' })
+  await e.request({ action: 'close', id: note.id })
 })

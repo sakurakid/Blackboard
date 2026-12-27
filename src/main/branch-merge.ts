@@ -15,7 +15,16 @@ import {
   type Task,
   type TestResult,
 } from '../shared'
-import { executeGit, git, guard, isPlainPath, paths, read, validatePath } from './workspace'
+import {
+  assertIdleGit,
+  executeGit,
+  git,
+  guard,
+  isPlainPath,
+  paths,
+  read,
+  validatePath,
+} from './workspace'
 import { conflictInputs, verifyRecovery } from './merge'
 import { redact, run } from './providers'
 import { selection } from './turn'
@@ -49,19 +58,7 @@ function tip(dir: string, name: string) {
 function checkIdle(dir: string, requireClean = true) {
   if (requireClean && paths(dir).length) throw Error('工作目录有未提交改动，合并已停止')
   const metadata = git(dir, 'rev-parse', '--absolute-git-dir').trim()
-  for (const marker of [
-    'MERGE_HEAD',
-    'REBASE_HEAD',
-    'CHERRY_PICK_HEAD',
-    'REVERT_HEAD',
-    'BISECT_LOG',
-    'sequencer',
-    'rebase-apply',
-    'rebase-merge',
-    'index.lock',
-  ]) {
-    if (fs.existsSync(path.join(metadata, marker))) throw Error('仓库有未结束的 Git 操作，请先完成')
-  }
+  assertIdleGit(metadata)
 }
 
 // A rebase or bisect detaches HEAD while still reserving a branch.

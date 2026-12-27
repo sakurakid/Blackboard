@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { Engine } from '../src/main/engine'
-import { apply, git, commit, changes, cleanup, resume, beginChanges } from '../src/main/workspace'
+import { apply, git, commit, changes, resume, beginChanges } from '../src/main/workspace'
 import { suggestion } from './legacy-proposal'
 import { quotaCache, codexWindows } from '../src/main/accounts'
 import { capture, svg } from '../src/main/images'
@@ -56,7 +56,7 @@ test('从空目录开始，拒绝冲突、隐藏目录、链接和未引用的�
   assert(!fs.existsSync(path.join(t.dir, 'src')))
   assert.equal(fs.readFileSync(path.join(t.dir, 'b.txt'), 'utf8'), 'mine')
 })
-test('已提交与已清理均可继续对话，恢复原分支可再次提交，分支移动后拒绝恢复', () => {
+test('已提交与已清理均可继续对话，恢复原分支可再次提交，分支移动后拒绝恢复', async () => {
   const { t, p, proposal, e } = fixture()
   const id = t.id
   function save(file: string) {
@@ -71,7 +71,7 @@ test('已提交与已清理均可继续对话，恢复原分支可再次提交�
   const first = t.commit!
   e.handle({ action: 'draft', id, value: '继续' })
   assert.match(e.detail(t).context, /src\/a.md/)
-  e.handle({ action: 'close', id })
+  await e.request({ action: 'close', id })
   assert.match(e.detail(t).context, /src\/a.md/)
   assert(!fs.existsSync(t.dir))
   resume(p, t)
@@ -82,7 +82,7 @@ test('已提交与已清理均可继续对话，恢复原分支可再次提交�
   assert.match(e.detail(t).context, /src\/a.md/)
   save('src/b.md')
   assert.equal(git(t.dir, 'rev-parse', 'HEAD^').trim(), first)
-  cleanup(p, t)
+  await e.request({ action: 'close', id })
   git(p.path, 'branch', '-f', t.branch, first)
   assert.throws(() => resume(p, t), /移动/)
 })

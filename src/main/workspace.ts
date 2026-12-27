@@ -97,16 +97,16 @@ function gitError(e: unknown, check = false) {
         .slice(-450),
   )
 }
-export async function gitFetch(dir: string) {
+export async function gitAsync(dir: string, args: string[], extra: NodeJS.ProcessEnv = {}) {
   try {
-    await promisify(execFile)(
-      'git',
-      gitArgs(dir, ['fetch', '--no-recurse-submodules']),
-      gitOptions({}),
-    )
+    const { stdout } = await promisify(execFile)('git', gitArgs(dir, args), gitOptions(extra))
+    return stdout
   } catch (e) {
     throw gitError(e)
   }
+}
+export async function gitFetch(dir: string) {
+  await gitAsync(dir, ['fetch', '--no-recurse-submodules'])
 }
 export function executeGit(dir: string, extra: NodeJS.ProcessEnv, args: string[], input?: string) {
   try {
@@ -816,18 +816,22 @@ export function apply(t: Task) {
   }
   t.proposal = undefined
 }
-export function cleanup(p: Project, t: Task) {
-  if (t.branch) {
-    if (
-      t.closed ||
-      git(t.dir, 'branch', '--show-current').trim() !== t.branch ||
-      ref(t.dir) !== (t.commit || t.head) ||
-      !safeToRemove(t.dir)
-    )
-      throw Error('目录存在未保存内容、忽略文件或外部提交，保留现场')
-    git(p.path, 'worktree', 'remove', t.dir)
+export function assertIdleGit(metadata: string) {
+  for (const marker of [
+    'MERGE_HEAD',
+    'REBASE_HEAD',
+    'CHERRY_PICK_HEAD',
+    'REVERT_HEAD',
+    'BISECT_LOG',
+    'BISECT_START',
+    'HEAD.lock',
+    'sequencer',
+    'rebase-apply',
+    'rebase-merge',
+    'index.lock',
+  ]) {
+    if (fs.existsSync(path.join(metadata, marker))) throw Error('仓库有未结束的 Git 操作，请先完成')
   }
-  t.closed = true
 }
 export function checkWhitespace(t: Task, files: Change[], root: string) {
   // An ordinary git diff misses untracked files. Check the candidate in an isolated index.

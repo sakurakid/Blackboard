@@ -300,6 +300,7 @@ export type Task = Draft & {
   changeCount?: number
   original: string[]
   closed: boolean
+  cleaning?: true
   verified?: string
   previous?: { head: string; commit: string }
   commitRunId?: string
