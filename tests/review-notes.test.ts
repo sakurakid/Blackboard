@@ -48,12 +48,14 @@ test('批注以任务和路径隔离，旧版本不能覆盖当前意见或误�
   assert.equal(book.lastFile('b'), b.file)
   assert(book.write(a, '原话'))
   assert.equal(book.lastFile('a'), a.file)
-  assert.equal(book.find('a', a.file), a)
-  assert.equal(book.find('a', other.file), other)
-  assert.equal(book.find('b', b.file), b)
+  assert.equal(book.latest('a', a.file, a.version), a)
+  assert.equal(book.latest('a', other.file, other.version), other)
+  assert.equal(book.latest('b', b.file, b.version), b)
   const stale = make('a', a.file, 'v2')
-  assert(!book.write(stale, '不能覆盖'))
-  assert(!book.write({ ...a, line: { ...a.line, index: 52 } }, '不能挤掉原批注'))
+  assert(book.write(stale, '新版本保留独立批注'))
+  assert(!book.write({ ...a, line: { ...a.line } }, '不能覆盖'))
+  assert.equal(book.latest('a', a.file, a.version), a)
+  assert.equal(book.latest('a', a.file, stale.version), stale)
   book.discard(stale)
   assert.equal(book.read(a), '原话')
   book.discard(a)
@@ -63,6 +65,41 @@ test('批注以任务和路径隔离，旧版本不能覆盖当前意见或误�
   assert.equal(book.read(stale), '新版本')
   assert.equal(book.read(b), '其他任务')
   assert.equal(book.read(other), '同名文件')
+})
+
+test('同文件多条按差异位置整理，旧版与新版同号可分别编辑、移入或丢弃', () => {
+  const book = new ReviewNotes()
+  const a = make(),
+    b = make(),
+    c = make(),
+    old = make('a', a.file, 'v0')
+  b.line = { index: 45, number: 11, label: '第 11 行' }
+  c.line = { index: 78, number: 44, label: '第 44 行' }
+  assert(book.write(c, '第三条'))
+  assert(book.write(b, '第二条'))
+  assert(book.write(old, '旧内容'))
+  assert(book.write(a, '第一条'))
+  const file = { path: a.file, key: a.version, kind: 'M' as const }
+  const grouped = groupNotes(book.snapshot(), [file])
+  assert.deepEqual(grouped.ready, [a, b, c])
+  assert.deepEqual(grouped.old, [old])
+  assert.equal(book.latest(a.task, a.file, a.version), a)
+  const pending = book.capture('a', grouped.ready)!
+  assert.equal(
+    pending.instruction,
+    '请修改 src/hello.ts:11（旧版已删除行），第一条\n请修改 src/hello.ts:11，第二条\n请修改 src/hello.ts:44，第三条',
+  )
+  const before = book.snapshot()
+  book.write(b, '第二条已改')
+  assert.equal(book.snapshot(), before)
+  assert(!pending.current())
+  assert.equal(book.latest(a.task, a.file, a.version), b)
+  book.discard(b)
+  assert.equal(book.read(a), '第一条')
+  assert.equal(book.read(c), '第三条')
+  assert.equal(book.read(old), '旧内容')
+  assert.equal(book.latest(a.task, a.file, a.version), a)
+  assert.deepEqual(groupNotes(book.snapshot(), [file]).ready, [a, c])
 })
 
 test('满额时保留全部已有意见，允许继续编辑或主动释放位置', () => {

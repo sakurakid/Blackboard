@@ -21,13 +21,15 @@ export function matchesNote(note: Note, file: FileVersion) {
     file.path === note.file && file.key === note.version && !file.omitted && file.kind !== '?'
   )
 }
+export const diffOrder = (a: Note, b: Note) => a.line.index - b.line.index
+
 export function groupNotes(notes: readonly Note[], files: readonly FileVersion[]) {
   const ready: Note[] = []
   const old = new Set(notes)
   if (notes.length) {
     for (const file of files) {
-      const note = notes.find((item) => matchesNote(item, file))
-      if (note && old.delete(note)) ready.push(note)
+      for (const note of notes.filter((item) => matchesNote(item, file)).sort(diffOrder))
+        if (old.delete(note)) ready.push(note)
     }
   }
   return { ready, old: [...old] }
@@ -45,8 +47,11 @@ export class ReviewNotes {
   }
   snapshot = () => this.list
 
-  find(task: string, file: string) {
-    return this.list.find((item) => item.task === task && item.file === file)
+  latest(task: string, file: string, version: string) {
+    let latest: Note | undefined
+    for (const item of this.text.keys())
+      if (item.task === task && item.file === file && item.version === version) latest = item
+    return latest
   }
   lastFile(task: string) {
     let file: string | undefined
@@ -69,7 +74,18 @@ export class ReviewNotes {
     }
     if (text.length > noteLength) return false
     const fresh = !this.text.has(note)
-    if (fresh && (this.text.size >= noteLimit || this.find(note.task, note.file))) return false
+    if (
+      fresh &&
+      (this.text.size >= noteLimit ||
+        this.list.some(
+          (item) =>
+            item.task === note.task &&
+            item.file === note.file &&
+            item.version === note.version &&
+            item.line.index === note.line.index,
+        ))
+    )
+      return false
     // Use insertion order for returning to the last edited file, without
     // rebuilding the visible list or retaining a separate navigation cache.
     if (!fresh) this.text.delete(note)

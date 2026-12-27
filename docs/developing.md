@@ -49,6 +49,12 @@ npm run smoke:win -- --only sidebar-win --150 --capture
 npm run bench:review -- --smoke --files --125
 ```
 
+### 同一文件多条批注
+
+[暂存逻辑](../src/renderer/review-notes.ts)按任务、文件、版本和差异位置区分批注，新增与删除的同号行可以分别记录。单条和批量操作都核对当前版本，旧版变更不妨碍在新版标注。每个窗口至多暂存 64 条，每条至多 3,000 个字符。文字变化只更新正在编辑的输入框，新增或删除一条才刷新位置标记。批量操作按文件清单和各文件中出现的先后顺序整理。
+
+[单元测试](../tests/review-notes.test.ts)覆盖多版本、同号行、整批核对与容量。[Windows 回归](../tests/review-win.cjs)检查单条加入、按位置循环、文件变化后新旧批注互不覆盖、批量期间切换任务、宽屏与中文输入。768 行删除加 768 行新增的测试中，三组批注输入事件到布局读取的 P95 都是 0.4 毫秒，模拟组字 P95 为 0.3 毫秒。
+
 ### 三个项目连续工作
 
 [项目负载测试](../tests/project-load-win.cjs)可用编译后的应用在 Windows 隔离桌面运行。先执行 `npm run build`，再用 `npm run bench:projects -- --source --soak-smoke` 快速检查流程。换成 `--source --soak` 时，两个阶段各持续 450 秒，最后停止任务再观察 30 秒。没有 `--source` 时仍读取已有的 Windows 分发版。对比性能时请核对日志中的构建类型。

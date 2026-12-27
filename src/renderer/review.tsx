@@ -1,7 +1,14 @@
 import React, { useState } from 'react'
-import { Check, ChevronUp, FileCode2, X } from 'lucide-react'
+import { Check, ChevronRight, ChevronUp, FileCode2, X } from 'lucide-react'
 import type { Change } from '../shared'
-import { noteLength, noteLimit, type Note, type Line, type ReviewNotes } from './review-notes'
+import {
+  diffOrder,
+  noteLength,
+  noteLimit,
+  type Note,
+  type Line,
+  type ReviewNotes,
+} from './review-notes'
 
 export function FileLabel({ path }: { path: string }) {
   const split = path.lastIndexOf('/')
@@ -129,6 +136,15 @@ type Props = {
 // The composer changes on every keystroke. Its latest append handler must
 // remain current even when the file and all rendered rows stay the same.
 export function Diff({ append, ...props }: Props) {
+  const { task, file, version } = props
+  const entries = props.book?.snapshot()
+  const saved = React.useMemo(
+    () =>
+      (entries || [])
+        .filter((n) => n.task === task && n.file === file && n.version === version)
+        .sort(diffOrder),
+    [entries, task, file, version],
+  )
   const latest = React.useRef(append)
   React.useLayoutEffect(() => {
     latest.current = append
@@ -142,7 +158,7 @@ export function Diff({ append, ...props }: Props) {
     <DiffLines
       key={append ? 'editable' : 'readonly'}
       {...props}
-      saved={props.task && props.file ? props.book?.find(props.task, props.file) : undefined}
+      saved={saved}
       append={append ? appendCurrent : undefined}
     />
   )
@@ -162,7 +178,7 @@ export function AddNotes({
     <button
       className="add-notes"
       aria-label={'将 ' + notes.length + ' 条批注加入草稿'}
-      title="按文件顺序追加到当前草稿，保留旧批注，不会发送"
+      title="按文件和行号顺序追加到当前草稿，保留旧批注，不会发送"
       disabled={checking}
       onClick={async (e) => {
         const button = e.currentTarget
@@ -199,7 +215,7 @@ export function OlderNotes({ notes, book }: { notes: readonly Note[]; book: Revi
     <details className="older-notes">
       <summary>文件已变化 · 查看 {notes.length} 条旧批注</summary>
       {notes.map((note) => (
-        <section key={note.file}>
+        <section key={JSON.stringify([note.file, note.version, note.line.index])}>
           <div className="row">
             <span className="ellipsis grow" title={note.file}>
               {note.file}
@@ -226,6 +242,7 @@ export function OlderNotes({ notes, book }: { notes: readonly Note[]; book: Revi
 
 function LineEditor({
   note,
+  jump,
   multiple,
   book,
   append,
@@ -235,6 +252,7 @@ function LineEditor({
   close,
 }: {
   note: Note
+  jump?: React.ReactNode
   multiple?: boolean
   book: ReviewNotes
   append: Append
@@ -278,6 +296,7 @@ function LineEditor({
     <section className="line-editor">
       <div className="row">
         <small className="grow">{line.label}</small>
+        {jump}
         <button title="收起批注 · Esc" onClick={close}>
           <ChevronUp />
         </button>
@@ -336,10 +355,12 @@ const DiffLines = React.memo(function DiffLines({
   task,
   version,
   saved,
-}: Props & { saved?: Note }) {
-  const restore = saved?.version === version ? saved : undefined
+}: Props & { saved: Note[] }) {
+  const restore = task && file && version ? book?.latest(task, file, version) : undefined
   const [note, setNote] = useState<Note | undefined>(() => (append ? restore : undefined))
   const line = note?.line
+  const at = note ? saved.indexOf(note) : -1
+  const noted = new Map(saved.map((n) => [n.line.index, n]))
   const [error, setError] = useState('')
   const input = React.useRef<HTMLTextAreaElement>(null)
   function close() {
@@ -349,17 +370,16 @@ const DiffLines = React.memo(function DiffLines({
   // An external batch can consume this editor while it is open. A user
   // clearing the field, however, should be able to keep typing on this line.
   React.useLayoutEffect(() => {
-    if (!saved && input.current?.value.trim()) close()
-  }, [saved])
+    if (note && !saved.includes(note) && input.current?.value.trim()) close()
+  }, [saved, note])
   function open(target: Line) {
     if (!book || !task || !file || !version) return
-    const pending = book.find(task, file)
-    if (pending && pending.version !== version) return
+    const pending = noted.get(target.index)
     if (!pending && book.snapshot().length >= noteLimit) {
       setError('已暂存 ' + noteLimit + ' 条批注，请先加入草稿或放弃一条')
       return
     }
-    setError(pending && pending.line.index !== target.index ? '请先加入草稿或取消这条批注' : '')
+    setError('')
     setNote(pending ?? { task, file, version, line: target })
     requestAnimationFrame(() => input.current?.focus())
   }
@@ -418,18 +438,22 @@ const DiffLines = React.memo(function DiffLines({
           if (!added) old++
           const label = (del ? '旧版第 ' : '第 ') + n + ' 行' + (del ? '（已删除）' : '')
           const selected = line?.index === i
+          const hasNote = noted.has(i)
+          const action = (hasNote ? '编辑批注 · ' : '批注') + label
           return (
             <React.Fragment key={i}>
               <div
                 className={
-                  (del ? 'removed' : added ? 'added' : '') + (selected ? ' selected-line' : '')
+                  (del ? 'removed' : added ? 'added' : '') +
+                  (selected ? ' selected-line' : '') +
+                  (hasNote ? ' noted-line' : '')
                 }
               >
                 {append ? (
                   <button
                     className="line-number"
-                    title={'批注' + label}
-                    aria-label={'批注' + label}
+                    title={action}
+                    aria-label={action}
                     aria-expanded={selected}
                     onClick={() => {
                       if (selected && !input.current?.value) close()
@@ -455,6 +479,21 @@ const DiffLines = React.memo(function DiffLines({
                 <LineEditor
                   input={input}
                   note={note}
+                  jump={
+                    saved.length > 1 &&
+                    at >= 0 && (
+                      <button
+                        className="note-jump"
+                        title="下一条批注"
+                        aria-label={
+                          '下一条批注，当前第 ' + (at + 1) + ' 条，共 ' + saved.length + ' 条'
+                        }
+                        onClick={() => open(saved[(at + 1) % saved.length].line)}
+                      >
+                        {at + 1}/{saved.length} <ChevronRight />
+                      </button>
+                    )
+                  }
                   multiple={multiple}
                   book={book}
                   append={append}

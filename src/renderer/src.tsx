@@ -866,7 +866,6 @@ function App() {
     () => groupNotes(taskNotes, files),
     [taskNotes, files],
   )
-  const staleNote = olderNotes.some((note) => note.file === f?.path)
   const idx = files.indexOf(f)
   const stepFile = (offset: number) => {
     if (files.length) chooseFile(files[(idx + files.length + offset) % files.length].path)
@@ -1622,7 +1621,7 @@ function App() {
       task={t?.id}
       version={f.key}
       multiple={readyNotes.length >= 2}
-      append={!staleNote && f.kind !== '?' ? appendNotes : undefined}
+      append={f.kind !== '?' ? appendNotes : undefined}
     />
   )
   const changes = (

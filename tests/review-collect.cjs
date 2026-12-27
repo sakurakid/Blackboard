@@ -50,8 +50,13 @@ async function collect({ p, task, primary, other, original: initial, shot, state
   // Switch while the file recheck is awaiting IPC. The current draft and
   // both unsent notes must remain with the original task.
   const another = (await state()).tasks.find((item) => item.id !== task.id)
-  await batch.evaluate((button, id) => {
+  await batch.evaluate(async (button, id) => {
     button.click()
+    if (innerWidth < 1100) {
+      // The left and right panels share space at high display scales.
+      document.querySelector('[title="展开任务栏"]').click()
+      await Promise.resolve()
+    }
     document.getElementById('task-' + id).click()
   }, another.id)
   await p.locator('#task-' + another.id + '.active').waitFor()

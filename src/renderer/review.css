@@ -160,8 +160,8 @@
   flex: none;
   display: block;
   text-align: right;
-  padding: 0 9px 0 3px;
-  min-width: 37px;
+  padding: 0 9px 0 13px;
+  min-width: calc(3ch + 22px);
   min-height: 0;
   border-radius: 0;
   position: relative;
@@ -170,10 +170,10 @@
   background: transparent;
 }
 /* Create one affordance on the active row, not an SVG subtree on every line. */
-.can-note > div:is(:hover, :focus-within, .selected-line) .line-number {
+.can-note > div:not(.noted-line):is(:hover, :focus-within, .selected-line) .line-number {
   color: transparent;
 }
-.can-note > div:is(:hover, :focus-within, .selected-line) .line-number::after {
+.can-note > div:not(.noted-line):is(:hover, :focus-within, .selected-line) .line-number::after {
   content: '+';
   position: absolute;
   right: 6px;
@@ -188,6 +188,29 @@
   background: #377ad7;
   color: white;
   border-radius: 4px;
+}
+.diff .noted-line .line-number {
+  color: var(--accent);
+}
+.noted-line .line-number::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 5px;
+  transform: translateY(-50%);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.line-editor .note-jump {
+  color: var(--accent);
+  background: var(--selected);
+  font-variant-numeric: tabular-nums;
+  gap: 2px;
+}
+.line-editor .note-jump svg {
+  width: 13px;
 }
 .diff .selected-line {
   box-shadow: inset 3px 0 #76adfb;
