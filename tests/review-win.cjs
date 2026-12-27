@@ -118,6 +118,7 @@ async function run() {
     }
     const file = (name) => p.locator('.file').filter({ hasText: name })
     await file(primary).click()
+    assert.equal(await p.getByTitle('查找改动文件').count(), 0)
     const diff = p.locator('.side .diff')
     const added = diff.locator('.added .line-number')
     const deleted = diff.locator('.removed .line-number')

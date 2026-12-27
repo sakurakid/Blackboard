@@ -1,5 +1,14 @@
 import React, { useState } from 'react'
-import { Check, ChevronRight, ChevronUp, FileCode2, X } from 'lucide-react'
+import {
+  Check,
+  ChevronRight,
+  ChevronUp,
+  CornerDownLeft,
+  FileCode2,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react'
 import type { Change } from '../shared'
 import {
   diffOrder,
@@ -44,23 +53,143 @@ export function ChangeKind({ file }: { file: Change }) {
   )
 }
 
-export const ChangeList = React.memo(function ChangeList({
-  files,
-  active,
-  seen,
-  notes,
-  select,
-}: {
+type FilesProps = {
   files: Change[]
   active: string
   seen?: string[]
   notes?: readonly Note[]
   select: (path: string) => void
+}
+
+// A path lookup jumps to one file. Keep the actual selection, notes, review
+// state and delivery scope on the full list until the user chooses a result.
+export function ChangeBrowser({
+  heading,
+  refresh,
+  children,
+  files,
+  active,
+  select,
+  ...marks
+}: FilesProps & {
+  heading: React.ReactNode
+  refresh: () => void
+  children: React.ReactNode
 }) {
+  const id = React.useId()
+  const toggle = React.useRef<HTMLButtonElement>(null)
+  const [find, setFind] = useState<{ text: string; path?: string }>()
+  const canFind = files.length > 5
+  const search = canFind ? find : undefined
+  const query = search?.text.trim().replaceAll('\\', '/').toLowerCase()
+  const rows = query ? files.filter((f) => f.path.toLowerCase().includes(query)) : files
+  const cursor = Math.max(
+    0,
+    rows.findIndex((f) => f.path === search?.path),
+  )
+  const focus = React.useRef<'toggle' | 'row'>(undefined)
+  React.useLayoutEffect(() => {
+    if (!canFind) setFind(undefined)
+    if (search || !focus.current) return
+    const target =
+      focus.current === 'toggle'
+        ? toggle.current
+        : document.getElementById(id)?.querySelector<HTMLButtonElement>('.file.active')
+    focus.current = undefined
+    target?.focus({ preventScroll: true })
+  }, [canFind, search, id])
+  function close(path?: string) {
+    if (path) select(path)
+    focus.current = path ? 'row' : 'toggle'
+    setFind(undefined)
+  }
+  return (
+    <>
+      <div className="row path">
+        {search ? (
+          <>
+            <Search className="search-icon" />
+            <input
+              autoFocus
+              className="grow find-change"
+              role="combobox"
+              aria-label="查找改动文件"
+              aria-controls={id}
+              aria-expanded="true"
+              aria-autocomplete="list"
+              aria-activedescendant={rows.length ? id + '-' + cursor : undefined}
+              placeholder="文件名或路径"
+              value={search.text}
+              onChange={(e) => setFind({ text: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === 'Escape') e.stopPropagation()
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                if (e.key === 'Enter' || e.key === 'Escape') {
+                  e.preventDefault()
+                  if (e.key === 'Escape') close()
+                  else if (!e.repeat && rows.length) close(rows[cursor].path)
+                } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && rows.length) {
+                  e.preventDefault()
+                  const next =
+                    (cursor + (e.key === 'ArrowUp' ? -1 : 1) + rows.length) % rows.length
+                  setFind({ ...search, path: rows[next].path })
+                }
+              }}
+            />
+            <small role="status" title="只查找文件，不改变提交范围">
+              {rows.length}/{files.length}
+            </small>
+            <button title="关闭文件查找 (Esc)" onClick={() => close()}>
+              <X />
+            </button>
+          </>
+        ) : (
+          <>
+            {heading}
+            {canFind && (
+              <button
+                ref={toggle}
+                title="查找改动文件"
+                onClick={() => setFind({ text: '', path: active })}
+              >
+                <Search />
+              </button>
+            )}
+          </>
+        )}
+        <button onClick={refresh} title="刷新改动">
+          <RefreshCw />
+        </button>
+      </div>
+      {children}
+      {files.length > 1 && (
+        <ChangeList
+          {...marks}
+          id={id}
+          cursor={search ? cursor : undefined}
+          files={rows}
+          active={active}
+          select={search ? close : select}
+        />
+      )}
+    </>
+  )
+}
+
+const ChangeList = React.memo(function ChangeList({
+  files,
+  active,
+  seen,
+  notes,
+  select,
+  id,
+  cursor,
+}: FilesProps & { id: string; cursor?: number }) {
+  const picking = cursor !== undefined
   const list = React.useRef<HTMLDivElement>(null)
   const reviewed = new Set(seen)
   const noted = new Set(notes?.map((note) => note.file))
-  const current = files.findIndex((x) => x.path === active)
+  const current = cursor ?? files.findIndex((x) => x.path === active)
   React.useLayoutEffect(() => {
     const node = list.current?.querySelector<HTMLElement>('.file.active')
     if (!node) return
@@ -68,15 +197,23 @@ export const ChangeList = React.memo(function ChangeList({
     reveal()
     window.addEventListener('resize', reveal)
     return () => window.removeEventListener('resize', reveal)
-  }, [active, current])
+  }, [active, current, picking])
   return (
     <div
+      id={id}
       ref={list}
       className="change-list"
-      role="group"
+      role={picking ? 'listbox' : 'group'}
       aria-label="变更文件"
       onKeyDown={(e) => {
-        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing)
+        if (
+          picking ||
+          e.altKey ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.shiftKey ||
+          e.nativeEvent.isComposing
+        )
           return
         const row = (
           {
@@ -94,12 +231,16 @@ export const ChangeList = React.memo(function ChangeList({
           [row]?.focus({ preventScroll: true })
       }}
     >
+      {!files.length && <p className="no-file-match">没有匹配的文件</p>}
       {files.map((x, i) => (
         <button
           className={'file ' + (i === current ? 'active' : '')}
           key={x.path}
-          aria-current={i === current ? 'true' : undefined}
-          tabIndex={i === current ? 0 : -1}
+          id={picking ? id + '-' + i : undefined}
+          role={picking ? 'option' : undefined}
+          aria-selected={picking ? i === current : undefined}
+          aria-current={x.path === active ? 'true' : undefined}
+          tabIndex={!picking && i === current ? 0 : -1}
           onClick={() => select(x.path)}
         >
           {reviewed.has(x.key) ? (
@@ -120,6 +261,7 @@ export const ChangeList = React.memo(function ChangeList({
             </>
           )}
           <ChangeKind file={x} />
+          {picking && i === current && <CornerDownLeft className="open-match" />}
         </button>
       ))}
     </div>

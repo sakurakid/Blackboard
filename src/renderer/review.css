@@ -97,12 +97,32 @@
   background: #383244;
   color: #e0d6ff;
 }
+.path .find-change {
+  padding: 2px 7px;
+  line-height: 18px;
+}
+.path .search-icon {
+  color: var(--accent);
+}
+.path [role='status'] {
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+.no-file-match {
+  margin: 16px;
+  color: var(--dim);
+  text-align: center;
+}
 .change-list {
   flex: none;
   max-height: clamp(108px, 22vh, 216px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-block: 2px;
+}
+/* Keep the preview under the same pointer position as the list narrows. */
+.change-list[role='listbox'] {
+  height: clamp(108px, 22vh, 216px);
 }
 /* With a tall Windows title bar, the minimum window can leave only 503
    CSS pixels. Keep two whole file rows and room to read the patch. */
@@ -113,6 +133,11 @@
 }
 .change-list .file.active {
   background: var(--selected);
+}
+.change-list .open-match {
+  color: var(--accent);
+}
+.change-list .file[aria-current='true'] {
   box-shadow: inset 2px 0 var(--accent);
 }
 .change-list .file:focus-visible {

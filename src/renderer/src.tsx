@@ -40,7 +40,7 @@ import { Mark, ProjectGreeting, Starters, Welcome } from './start'
 import {
   Diff,
   FileLabel,
-  ChangeList,
+  ChangeBrowser,
   changeNames,
   ChangeKind,
   FileNote,
@@ -3224,90 +3224,91 @@ function App() {
           <div className={'sidebody' + (activeTab === '改动' && f ? ' review-panel' : '')}>
             {activeTab === '改动' ? (
               <>
-                <div className="row path">
-                  {mergedView ? <GitMerge /> : <GitBranch />}
-                  <span
-                    className="grow ellipsis"
-                    title={mergedView ? integrated?.target : t.dir}
-                  >
-                    {mergedView
-                      ? integrated?.target + ' ← ' + t.branch
-                      : (t.branch || '当前目录') + (t.branch ? ' ← ' + short(t.base) : '')}
-                  </span>
-                  {stats}
-                  <button
-                    onClick={() => {
-                      setError('')
-                      void refresh()
-                    }}
-                    title="刷新改动"
-                  >
-                    <RefreshCw />
-                  </button>
-                </div>
-                <div className="row caption">
-                  <span className="grow ellipsis" title={history ? revision : undefined}>
-                    {history
-                      ? (mergedView ? '已合并 · ' : integrated ? '任务提交 · ' : '已提交 · ') +
-                        revision?.slice(0, 8) +
-                        ' · 只读'
-                      : t.commit
-                        ? '提交后新增的工作树改动 · 未提交'
-                        : t.branch
-                          ? '工作树改动'
-                          : '目录现有改动 · 只读'}
-                  </span>
-                  {!!reviewed?.length && (
-                    <span className="review-count">已看 {reviewed.length}</span>
+                <ChangeBrowser
+                  key={t.id + (mergedView ? ':merged' : '')}
+                  files={files}
+                  active={f?.path ?? ''}
+                  seen={reviewed}
+                  notes={mergedView ? undefined : taskNotes}
+                  select={chooseFile}
+                  refresh={() => {
+                    setError('')
+                    void refresh()
+                  }}
+                  heading={
+                    <>
+                      {mergedView ? <GitMerge /> : <GitBranch />}
+                      <span
+                        className="grow ellipsis"
+                        title={mergedView ? integrated?.target : t.dir}
+                      >
+                        {mergedView
+                          ? integrated?.target + ' ← ' + t.branch
+                          : (t.branch || '当前目录') + (t.branch ? ' ← ' + short(t.base) : '')}
+                      </span>
+                      {stats}
+                    </>
+                  }
+                >
+                  <div className="row caption">
+                    <span className="grow ellipsis" title={history ? revision : undefined}>
+                      {history
+                        ? (mergedView
+                            ? '已合并 · '
+                            : integrated
+                              ? '任务提交 · '
+                              : '已提交 · ') +
+                          revision?.slice(0, 8) +
+                          ' · 只读'
+                        : t.commit
+                          ? '提交后新增的工作树改动 · 未提交'
+                          : t.branch
+                            ? '工作树改动'
+                            : '目录现有改动 · 只读'}
+                    </span>
+                    {!!reviewed?.length && (
+                      <span className="review-count">已看 {reviewed.length}</span>
+                    )}
+                    {comparable && (
+                      <button
+                        className="compare-revision"
+                        onClick={() => showRevision(mergedView)}
+                      >
+                        {mergedView ? '看提交' : '看合并'}
+                      </button>
+                    )}
+                    {canUndo && (
+                      <button
+                        className="undo-turn row"
+                        title="只撤回最近一次实际写入的改动"
+                        onClick={(e) => askUndo(e)}
+                      >
+                        <Undo2 />
+                        {t.undo?.group === (r?.dispatch?.id || r?.id)
+                          ? '撤回本轮'
+                          : '撤回上次写入'}
+                      </button>
+                    )}
+                    {appendNotes && readyNotes.length >= 2 && (
+                      <AddNotes
+                        key={t.id}
+                        notes={readyNotes}
+                        append={appendNotes}
+                        notify={(message) => {
+                          if (
+                            currentId.current === t.id &&
+                            generation === session.current.generation
+                          )
+                            setError(message)
+                        }}
+                      />
+                    )}
+                  </div>
+                  {d.warning && <p className="gold">{d.warning}</p>}
+                  {!mergedView && olderNotes.length > 0 && (
+                    <OlderNotes key={t.id} notes={olderNotes} book={noteBook} />
                   )}
-                  {comparable && (
-                    <button
-                      className="compare-revision"
-                      onClick={() => showRevision(mergedView)}
-                    >
-                      {mergedView ? '看提交' : '看合并'}
-                    </button>
-                  )}
-                  {canUndo && (
-                    <button
-                      className="undo-turn row"
-                      title="只撤回最近一次实际写入的改动"
-                      onClick={(e) => askUndo(e)}
-                    >
-                      <Undo2 />
-                      {t.undo?.group === (r?.dispatch?.id || r?.id)
-                        ? '撤回本轮'
-                        : '撤回上次写入'}
-                    </button>
-                  )}
-                  {appendNotes && readyNotes.length >= 2 && (
-                    <AddNotes
-                      key={t.id}
-                      notes={readyNotes}
-                      append={appendNotes}
-                      notify={(message) => {
-                        if (
-                          currentId.current === t.id &&
-                          generation === session.current.generation
-                        )
-                          setError(message)
-                      }}
-                    />
-                  )}
-                </div>
-                {d.warning && <p className="gold">{d.warning}</p>}
-                {!mergedView && olderNotes.length > 0 && (
-                  <OlderNotes key={t.id} notes={olderNotes} book={noteBook} />
-                )}
-                {f && files.length > 1 && (
-                  <ChangeList
-                    files={files}
-                    active={f.path}
-                    seen={reviewed}
-                    notes={mergedView ? undefined : taskNotes}
-                    select={chooseFile}
-                  />
-                )}
+                </ChangeBrowser>
                 {!f ? (
                   <div className="center quiet">
                     <FileDiff size={26} />
