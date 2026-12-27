@@ -78,6 +78,15 @@ console.log(JSON.stringify({type:"turn.completed"}))
     const click = (label, scope = p) => scope.getByText(label, { exact: true }).first().click()
     const dialog = p.locator('dialog:not(.lightbox)')
     const wait = () => dialog.waitFor({ state: 'detached' })
+    const shot = async (name) => {
+      const dir = path.resolve('.local-data/screens')
+      fs.mkdirSync(dir, { recursive: true })
+      await p.screenshot({
+        path: path.join(dir, name + '.png'),
+        scale: 'css',
+        animations: 'disabled',
+      })
+    }
     const state = () => p.evaluate(() => window.desk.invoke({ action: 'get' }))
     const pick = (files) =>
       app.evaluate(({ dialog }, files) => {
@@ -170,7 +179,18 @@ console.log(JSON.stringify({type:"turn.completed"}))
     await click('确认提交', dialog)
     await wait()
     assert.equal(git('rev-parse', 'main'), head)
-    assert.equal((await state()).detail.committed.length, 2)
+    const delivered = await state()
+    assert.equal(delivered.detail.committed.length, 2)
+    await require('./delivery-summary-win.cjs').summary({
+      p,
+      shot,
+      name: 'delivery-summary',
+      expected:
+        '本地提交 ' +
+        delivered.tasks[0].commit.slice(0, 8) +
+        ' · 2 个文件\n提交前 · node --test 通过 1/1',
+      checkFailure: true,
+    })
     assert.equal(await p.locator('.mark-file, .file [aria-label="已看"]').count(), 0)
     assert.equal(
       await p
@@ -224,15 +244,6 @@ console.log(JSON.stringify({type:"turn.completed"}))
     assert.equal(git('rev-parse', 'main'), head)
     // This turn updates a file created one turn earlier. Its cumulative Git status
     // is A, but undo must restore that earlier text, not remove the file.
-    const shot = async (name) => {
-      const dir = path.resolve('.local-data/screens')
-      fs.mkdirSync(dir, { recursive: true })
-      await p.screenshot({
-        path: path.join(dir, name + '.png'),
-        scale: 'css',
-        animations: 'disabled',
-      })
-    }
     await box.fill('更新说明并清理旧文件')
     await box.press('Enter')
     await p.getByText('已更新说明和发布清单', { exact: true }).waitFor()
@@ -305,6 +316,7 @@ console.log(JSON.stringify({type:"turn.completed"}))
       'Checked undo effects, kept prior edits and draft, cleared old result, tested again',
     )
     await require('./delivery-layout.cjs')({ app, p, dir: t.dir, box, shot, draft, run })
+    await require('./delivery-summary-win.cjs').merged({ p, project, git, pid: t.pid, shot })
     assert.deepEqual(errors, [])
     console.log('Multi-file desktop workflow OK')
   } finally {

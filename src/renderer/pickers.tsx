@@ -72,6 +72,7 @@ export function Floating({
   useLayoutEffect(() => {
     const panel = ref.current!
     const context = anchor.matches('.context-size')
+    const delivery = anchor.matches('.summary-link')
     const side = anchor.matches('.undo-turn, .undo-file') && anchor.closest('.side')
     const update = () => {
       if (!anchor.isConnected) {
@@ -136,6 +137,8 @@ export function Floating({
     const observer = new ResizeObserver(update)
     observer.observe(panel)
     update()
+    if (delivery && anchor.matches(':focus-visible'))
+      panel.querySelector('button')?.focus({ preventScroll: true })
     if (context && anchor.matches(':focus-visible'))
       panel
         .querySelector<HTMLElement>('input:not(:disabled), summary')
@@ -150,7 +153,7 @@ export function Floating({
         close()
         returnFocus.focus()
       }
-      if ((context || side) && e.key === 'Tab') {
+      if ((context || side || delivery) && e.key === 'Tab') {
         const focusable = [
           ...panel.querySelectorAll<HTMLElement>(
             'button,input,summary,pre[tabindex],ul[tabindex]',
@@ -215,7 +218,9 @@ export function Floating({
             ? '本轮上下文'
             : anchor.matches('.undo-turn, .undo-file')
               ? '撤回改动'
-              : undefined)
+              : anchor.matches('.summary-link')
+                ? '交付摘要'
+                : undefined)
       }
       ref={ref}
     >

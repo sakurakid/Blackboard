@@ -20,7 +20,15 @@ import './outputs.css'
 const markdown = optionalModule(() => import('./markdown'))
 const formulas = optionalModule(() => import('./math'))
 
-export function CopyText({ title, text }: { title: string; text: string | (() => string) }) {
+export function CopyText({
+  title,
+  text,
+  showLabel,
+}: {
+  title: string
+  text: string | (() => string)
+  showLabel?: boolean
+}) {
   const [status, set] = useState<'已复制' | '复制失败' | ''>('')
   React.useEffect(() => {
     if (!status) return
@@ -31,7 +39,7 @@ export function CopyText({ title, text }: { title: string; text: string | (() =>
   return (
     <button
       type="button"
-      className={status === '复制失败' ? 'copy-failed' : undefined}
+      className={status === '复制失败' && !showLabel ? 'copy-failed' : undefined}
       title={label}
       aria-label={label}
       aria-live="polite"
@@ -45,6 +53,7 @@ export function CopyText({ title, text }: { title: string; text: string | (() =>
       }}
     >
       {status === '已复制' ? <Check /> : <Copy />}
+      {showLabel && label}
     </button>
   )
 }

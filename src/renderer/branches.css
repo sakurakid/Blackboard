@@ -104,6 +104,26 @@ main header .branch-link svg.lucide:last-child {
   background: transparent;
   font-size: 13px;
 }
+.delivery-preview {
+  width: min(392px, calc(100vw - 28px));
+  padding: 10px 14px 14px;
+}
+.delivery-preview button {
+  color: #cec6ff;
+  background: #b9afff14;
+  font-size: 12px;
+  min-width: 84px;
+}
+.delivery-preview pre {
+  font: inherit;
+  line-height: 1.85;
+  margin: 8px 0 0;
+  user-select: text;
+}
+.delivery-preview small {
+  display: block;
+  margin-top: 6px;
+}
 .compare-revision {
   padding: 3px 8px;
   background: #292929;

@@ -10,6 +10,8 @@ import {
 } from 'lucide-react'
 import { merging, names, type Project, type Task } from '../shared'
 import type { Act } from './pickers'
+import { CopyText } from './outputs'
+import { deliverySummary } from './delivery-summary'
 import './branches.css'
 
 export const short = (ref: string) => ref.replace(/^refs\/(heads|remotes)\//, '')
@@ -300,6 +302,36 @@ export function MergePrompt({
           确认合并
         </button>
       </div>
+    </div>
+  )
+}
+
+export function DeliveryPreview({
+  task,
+  files,
+  dirty,
+  close,
+}: {
+  task?: Task
+  files: number
+  dirty?: boolean
+  close: () => void
+}) {
+  const receipt = task && deliverySummary(task, files)
+  const [original] = useState(receipt?.key)
+  const stale = !receipt || receipt.key !== original
+  React.useLayoutEffect(() => {
+    if (stale) close()
+  }, [stale, close])
+  if (stale) return null
+  return (
+    <div className="delivery-preview">
+      <div className="row">
+        <b className="grow">交付摘要</b>
+        <CopyText title="复制摘要" text={receipt.text} showLabel />
+      </div>
+      <pre tabIndex={0}>{receipt.text}</pre>
+      {dirty && <small>未包含提交后的工作树改动</small>}
     </div>
   )
 }

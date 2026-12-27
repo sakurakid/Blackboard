@@ -49,6 +49,10 @@ npm run smoke:win -- --only sidebar-win --150 --capture
 npm run bench:review -- --smoke --files --125
 ```
 
+### 核对本地交付摘要
+
+[摘要](../src/renderer/delivery-summary.ts)只读取本地提交和对应的验证记录。已知命令和用例计数按固定格式输出，无法识别的合并验证不沿用源提交的结果。[单元测试](../tests/delivery-summary.test.ts)检查未实测、过期、人工确认和短号相同的不同版本。[Windows 开发流程](../tests/delivery-summary-win.cjs)在临时仓库中让基准分支单独增加一个用例，验证提交前的 1/1 和合并验证的 2/2 分行显示。测试使用模拟剪贴板，检查拒绝后的重试、过期预览的关闭及新增工作树改动的提示。
+
 ### 给连续多行写一条意见
 
 参考 [GitHub 行区间评审](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/reviewing-proposed-changes-in-a-pull-request?tool=webui)。第一次点击决定起点，Shift 点行号可反向选取和调整范围。重新打开已有区间时以首行为起点。删除行只与同一段的删除行连选，新增行可与连续的新版上下文连选。跨段、交叠或混合新旧行均保留原位置与文字。[Windows 区间回归](../tests/review-ranges.cjs)包含键盘调整、点中间行重开、跨文件恢复和单条与批量入稿的准确行号。

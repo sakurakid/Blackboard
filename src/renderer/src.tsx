@@ -1,4 +1,12 @@
-import { BranchForm, MergePrompt, MergeStatus, short, localName, mergeInfo } from './branches'
+import {
+  BranchForm,
+  DeliveryPreview,
+  MergePrompt,
+  MergeStatus,
+  short,
+  localName,
+  mergeInfo,
+} from './branches'
 import { compareLabel, directKey, reviewPrompt, reviewSnapshot, reviewStatus } from '../direct'
 import { nextAttention, refreshPass, visit, type AttentionPass } from './attention'
 import { AttentionBar } from './attention-bar'
@@ -773,6 +781,9 @@ function App() {
             : ''
   const passed = t?.test?.state === '通过'
   const result = mergeInfo(t)
+  const canSummarize = !!(
+    t?.commit && d?.committed?.length && !db?.saveIssue && !integrating && !busy
+  )
   const integrated = result?.state === '已合并' ? result : undefined
   const needsDeps = t?.test?.state === '失败' && !!t.test.missingDependency
   const testCommand = d?.testPlan?.command || t?.test?.command
@@ -2595,6 +2606,17 @@ function App() {
                             <CircleCheck className="green" />
                             本地提交 · {t.commit.slice(0, 8)}
                           </button>
+                          <button
+                            className="summary-link"
+                            disabled={!canSummarize}
+                            aria-expanded={pop?.kind === 'delivery'}
+                            aria-haspopup="dialog"
+                            title="预览交付摘要"
+                            onClick={picker('delivery')}
+                          >
+                            <Copy />
+                            摘要
+                          </button>
                           {!pageInFooter && openPage}
                           {!pageInFooter && !triage && openPackage}
                           {testButton}
@@ -3214,7 +3236,14 @@ function App() {
       )}
       {pop && !pop.row && (
         <Floating key={pop.kind} anchor={pop.el} close={hide}>
-          {pop.kind === 'convert' ? (
+          {pop.kind === 'delivery' ? (
+            <DeliveryPreview
+              task={canSummarize ? t : undefined}
+              files={d?.committed?.length ?? 0}
+              dirty={d?.dirty}
+              close={hide}
+            />
+          ) : pop.kind === 'convert' ? (
             canChoose &&
             t &&
             p && <BranchForm key={t.id} task={t} project={p} act={act} finish={hide} />
