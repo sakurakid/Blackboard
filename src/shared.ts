@@ -354,6 +354,7 @@ export type Detail = {
   contextKey?: string
   proposalKey?: string
   page?: string
+  testKey?: string
   testPlan?: {
     command: string
     script?: string
@@ -444,6 +445,7 @@ export type Command = {
   recipients?: Provider[]
   directKey?: string
   firstKey?: string
+  testKey?: string
   step?: string
   intent?: OutputIntent
   action: string

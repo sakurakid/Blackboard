@@ -888,6 +888,40 @@ button.test-link.green {
 button.test-link.red {
   color: var(--red);
 }
+/* Leave the command, reason for rejection and actions in view as logs grow. */
+dialog[open]:has(.test-detail),
+.dialog-body:has(> .test-detail),
+.test-detail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+dialog:has(.test-detail) > header,
+.dialog-body:has(> .test-detail) > .error,
+.test-detail > .row,
+.test-detail > .end {
+  flex: none;
+}
+.dialog-body:has(> .test-detail) > .error {
+  margin-bottom: 12px;
+}
+.test-detail > .end {
+  flex-wrap: wrap;
+}
+.test-scroll {
+  overflow: auto;
+  overflow-wrap: anywhere;
+  min-height: 0;
+  margin-top: 5px;
+}
+.test-scroll > :last-child {
+  margin-bottom: 0;
+}
+.test-scroll .document {
+  max-height: none;
+  overflow: visible;
+}
 .test-detail pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

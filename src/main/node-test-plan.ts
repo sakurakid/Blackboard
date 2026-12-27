@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Detail } from '../shared'
 import { redact } from './providers'
-import { hash, readProjectText } from './workspace'
+import { hash, projectFileKey, readProjectText } from './workspace'
 
 type Plan = NonNullable<Detail['testPlan']>
 const locks = [
@@ -61,6 +61,18 @@ export function nodeTestPlan(dir: string): Plan | undefined {
     return blocked('无法确定包管理器，请核对根目录的 packageManager 或锁文件。')
   if (chosen === 'pnpm' && manifest.pnpm?.executionEnv?.nodeVersion)
     return blocked('项目要求切换 Node.js 版本，小黑板不会自动下载运行环境。')
+  // A root lock can be ignored by Git. Bind the confirmation to its bytes
+  // even if the manager, file name, size and modification time are unchanged.
+  const files: string[] = present.map(([name]) => name)
+  if (chosen === 'pnpm' && fs.existsSync(path.join(dir, 'pnpm-workspace.yaml')))
+    files.push('pnpm-workspace.yaml')
+  let key: string
+  try {
+    const inputs = files.map((name) => [name, projectFileKey(dir, name)])
+    key = hash(JSON.stringify([raw, inputs]))
+  } catch {
+    return blocked('无法核对锁文件或工作区配置。请检查文件是否为 5 MB 以内的普通文件。')
+  }
   const version = match ? match[2] : undefined
   const source = match
     ? 'packageManager · ' + chosen + '@' + version
@@ -71,7 +83,7 @@ export function nodeTestPlan(dir: string): Plan | undefined {
     command: chosen === 'pnpm' ? 'pnpm test' : 'npm test',
     script,
     // Compare the original manifest even if redaction made two scripts look alike.
-    manager: { source, version, key: hash(JSON.stringify([raw, present])) },
+    manager: { source, version, key },
   }
 }
 

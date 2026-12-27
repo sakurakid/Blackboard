@@ -128,6 +128,7 @@ const schema = z.object({
     })
     .optional(),
   firstKey: z.string().max(80).optional(),
+  testKey: z.string().max(80).optional(),
   value: z.string().max(4000000).default(''),
   provider: z.enum(providers).optional(),
   model: z.string().optional(),
@@ -719,6 +720,7 @@ export class Engine {
           t.dir,
           d.changes.map((file) => file.path),
         )
+        if (d.testPlan) d.testKey = testPlanKey(d.testPlan)
         if (d.testPlan?.command === 'npm test' && !this.stops.has(t.id))
           d.canBorrow = canBorrow(p.path, t.dir)
         if (
@@ -728,7 +730,7 @@ export class Engine {
             d.testPlan?.command !== t.test.command ||
             !d.testPlan ||
             ((t.test.planKey || t.test.state === '通过' || t.test.state === '人工确认') &&
-              t.test.planKey !== testPlanKey(d.testPlan)))
+              t.test.planKey !== d.testKey))
         )
           t.test.state = '已过期'
       }
@@ -1512,6 +1514,7 @@ export class Engine {
     t: Task,
     version?: string,
     borrow = false,
+    expectedKey?: string,
     publishTurn?: () => boolean,
     followUp?: (test: TestResult, detail: Detail) => boolean,
   ) {
@@ -1524,9 +1527,10 @@ export class Engine {
       d.warning ||
       !d.testPlan ||
       d.version !== version ||
+      (expectedKey !== undefined && d.testKey !== expectedKey) ||
       d.changes.some((x) => x.kind === '?')
     )
-      throw Error('测试环境或改动已变化，请刷新后再试')
+      throw Error('测试配置或文件已变化，未启动测试。请核对后再试。')
     const plan = d.testPlan
     const result: TestResult = {
       command: plan.command,
@@ -1624,6 +1628,7 @@ export class Engine {
       directKey: expectedDirect,
       reviewDecision,
       firstKey,
+      testKey,
       source: selection,
       id,
       value: v,
@@ -2090,7 +2095,9 @@ export class Engine {
             t.includeOutput = v === 'yes'
             break
           case 'test':
-            return this.startTests(t, version, v === 'dependencies')
+            if (desktop && (!testKey || t.id !== db.current))
+              throw Error('任务或测试计划已变化，请重新核对')
+            return this.startTests(t, version, v === 'dependencies', testKey)
           case 'rename':
             if (!v.trim() || v.trim().length > 120) throw Error('任务名称应为 1–120 字')
             t.title = v.trim()

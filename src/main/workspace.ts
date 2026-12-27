@@ -426,6 +426,10 @@ function readText(dir: string, rel: string, limit: number) {
   if (text.includes('\0') || !Buffer.from(text).equals(bytes)) throw Error('只支持 UTF-8 文本')
   return { text, size: bytes.length, mode: stat.mode }
 }
+export function projectFileKey(dir: string, rel: string) {
+  const { file, stat } = checkedFile(dir, rel, changeLimit)
+  return hash(readBytes(file, stat, changeLimit))
+}
 export function readProjectText(dir: string, rel: string) {
   return readText(dir, rel, changeLimit).text
 }

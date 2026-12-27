@@ -113,7 +113,49 @@ module.exports = async function checkDelivery({ app, p, dir, box, shot, draft, r
   fs.writeFileSync(sum, "import test from 'node:test';test.skip('sum',()=>{})\n")
   await refresh.click()
   await row.locator('.test-link').filter({ hasText: '需重测' }).waitFor()
-  await run('无有效用例')
+  // An in-flight read can contain the old batch file and the new sum diff.
+  // Wait for the line counts of *both* edits, not the first stale badge.
+  const batch = p.locator('.side .file').filter({ hasText: 'batch.test.cjs' })
+  const sumRow = p.locator('.side .file').filter({ hasText: 'sum.test.mjs' })
+  await batch.locator('.stats.green').filter({ hasText: /^\+1$/ }).waitFor()
+  await sumRow.locator('.stats.red').filter({ hasText: /^−1$/ }).waitFor()
+
+  // Now deliberately change a file *after* opening a long test report.
+  const dialog = p.locator('dialog[open]')
+  await row.locator('.test-link').click()
+  const retry = dialog.getByRole('button', { name: '重新测试' })
+  await retry.click({ trial: true })
+  fs.appendFileSync(plan, '// changed while open\n')
+  await retry.click()
+  await dialog
+    .getByRole('alert')
+    .getByText(/未启动测试/)
+    .waitFor()
+  await batch.locator('.stats.green').filter({ hasText: /^\+2$/ }).waitFor()
+  await dialog.getByText(/上次结果已过期/).waitFor()
+  assert(await retry.isEnabled())
+  assert(
+    await dialog.evaluate((modal) => {
+      const action = modal.querySelector('.end .primary')
+      const report = modal.querySelector('.test-scroll')
+      const visible = () => {
+        const r = action.getBoundingClientRect()
+        const el = document.elementFromPoint(r.left + 3, r.bottom - 4)
+        return action.contains(el) && r.bottom <= modal.getBoundingClientRect().bottom
+      }
+      if (!visible() || report.scrollHeight <= report.clientHeight) return false
+      report.scrollTop = report.scrollHeight
+      const ok =
+        report.scrollTop > 0 && visible() && modal.scrollHeight <= modal.clientHeight + 1
+      report.scrollTop = 0
+      return ok
+    }),
+    'Both the alert and the retry action must fit around the scrollable report',
+  )
+  await shot('delivery-stale')
+  await retry.click()
+  await dialog.waitFor({ state: 'detached' })
+  await p.locator('.triage-badge').filter({ hasText: '无有效用例' }).waitFor()
   assert.match(await row.locator('.fix-tests').innerText(), /排查/)
   assert.equal(await row.locator('.commit-work').count(), 0)
   assert.equal(await p.locator('.triage-summary').innerText(), '0/2')

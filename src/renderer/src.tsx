@@ -22,6 +22,7 @@ import { FocusEditor, FocusRetry, useReviewFocus } from './review-focus'
 import { HiddenNotice, HiddenProjects, ProjectActions, useProjectVisibility } from './project-actions'
 import { TaskSwitcher, hasPendingNote } from './task-switcher'
 import { useTaskList, useTaskCommands, ProjectTasks } from './project-tasks'
+import { requestTest, TestDetail } from './test-detail'
 import { selectRows, type RowSelection } from './task-selection'
 import { tabs, usePanels } from './panels'
 import { useReadingPosition } from './reading-position'
@@ -74,7 +75,6 @@ import {
   FlaskConical,
   ArrowUp,
   ArrowDown,
-  ArrowRight,
   BookOpen,
   ChevronDown,
   ChevronRight,
@@ -402,7 +402,9 @@ function App() {
       const row = c.action === 'select' && selection.current
       const { received, issue } = row
         ? await selectRows(c, row, () => selection.current === row, invoke)
-        : { received: await invoke(c), issue: undefined }
+        : c.action === 'test' || c.action === 'confirmTest'
+          ? await requestTest(c, invoke)
+          : { received: await invoke(c), issue: undefined }
       if (!received || issued !== session.current.generation) return
       if (!lock && !current(currentId.current)) {
         updates.request()
@@ -484,6 +486,7 @@ function App() {
       ) {
         setDraft((old) => old || chosen.draft || '')
       }
+      if (issue && !row) return
       return snapshot
     } catch (e) {
       if (issued !== session.current.generation || (!lock && !current(currentId.current)))
@@ -827,8 +830,6 @@ function App() {
   const junit = testCommand?.startsWith('JUnit 4 ')
   const testIssue = testIssueLabel(t?.test)
   const blockedTest = d?.testPlan?.blocked
-  const canRetest = !!d?.testPlan && !blockedTest && !t?.commit && !running &&
-    !(needsDeps && d.canBorrow)
   const testStatus =
     testIssue ||
     (blockedTest && !testing ? '测试未运行' : '') ||
@@ -949,7 +950,7 @@ function App() {
   }, [filePath, f?.path])
 
   const testChanges = files.filter((f) =>
-    /(?:^|\/)(?:package\.json|go\.mod|Cargo\.toml|pyproject\.toml|pytest\.ini|(?:vitest|jest|playwright)\.config\.\w+|(?:test|tests|__tests__|spec)\/.*|test_.*|.*\.(?:spec|test)\.\w+|.*_test\.\w+|.*Test\.java)$/i.test(
+    /(?:^|\/)(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-(?:lock|workspace)\.yaml|yarn\.lock|bun\.lockb?|pom\.xml|go\.mod|Cargo\.toml|pyproject\.toml|pytest\.ini|(?:vitest|jest|playwright)\.config\.\w+|(?:test|tests|__tests__|spec)\/.*|test_.*|.*\.(?:spec|test)\.\w+|.*_test\.\w+|.*Test\.java)$/i.test(
       f.path,
     ),
   )
@@ -3674,94 +3675,19 @@ function App() {
                     </div>
                   </>
                 ) : modal === 'test' ? (
-                  <div className="test-detail">
-                    <div className="row">
-                      <FlaskConical />
-                      <code className="grow">
-                        {junit ? 'JUnit 4 · 相关测试类' : testCommand}
-                      </code>
-                      {t.test && (
-                        <small
-                          className={passed ? 'green' : t.test.state === '失败' ? 'red' : ''}
-                        >
-                          {testLabel}
-                          {t.test.duration != null &&
-                            ' · ' + (t.test.duration / 1000).toFixed(1) + ' s'}
-                        </small>
-                      )}
-                    </div>
-                    {unmerged && (
-                      <p className="gold">测试只覆盖当前工作树，未包含尚未汇入的改动。</p>
-                    )}
-                    {testNotice}
-                    {t.test?.state === '仅命令成功' && (
-                      <p className="gold">
-                        未确认有用例通过。核对脚本与输出后，可人工确认本次本地提交。自动合并仍需可识别的测试结果。
-                      </p>
-                    )}
-                    {blockedTest && (t.test?.state !== '失败' || t.test.output !== blockedTest) && (
-                      <p className="gold">{blockedTest}</p>
-                    )}
-                    {d.testPlan?.manager && <p>{d.testPlan.manager.source}</p>}
-                    {d.testPlan?.script && <pre>{d.testPlan.script}</pre>}
-                    {junit && !d.testPlan && (
-                      <pre>{testCommand?.slice(8).split(' ').join('\n')}</pre>
-                    )}
-                    {t.test?.localDependencies && <p>本次测试使用项目依赖的临时副本。</p>}
-                    {d.canBorrow && !running && (
-                      <div className="borrow-test">
-                        <span>
-                          包清单与锁文件一致，可临时复制原项目的依赖。测试后自动清理副本。
-                        </span>
-                        <button
-                          className="fix-tests"
-                          disabled={busy}
-                          onClick={async () => {
-                            if (await action('test', 'dependencies', d.version)) close()
-                          }}
-                        >
-                          用本地依赖测试 <ArrowRight />
-                        </button>
-                      </div>
-                    )}
-                    {t.test?.state === '已过期' && (
-                      <p className="gold">上次结果已过期，请重新测试。</p>
-                    )}
-                    {t.test && (
-                      <pre className="document">
-                        {t.test.output || (testing ? '测试中…' : '无输出')}
-                        {t.test.exitCode != null ? '\n退出码 ' + t.test.exitCode : ''}
-                      </pre>
-                    )}
-                    {!t.commit && !t.test && !blockedTest && (
-                      <p>将执行工作树中的项目代码，请先核对命令和改动。</p>
-                    )}
-                    <div className="end">
-                      <button onClick={close}>关闭</button>
-                      {fixTests}
-                      {t.test?.state === '仅命令成功' && !t.commit && !running && (
-                        <button
-                          disabled={busy}
-                          onClick={async () => {
-                            if (await action('confirmTest', '', d.version)) close()
-                          }}
-                        >
-                          已核对，允许本地提交
-                        </button>
-                      )}
-                      {canRetest && (
-                        <button
-                          className="primary"
-                          disabled={busy}
-                          onClick={async () => {
-                            if (await action('test', '', d.version)) close()
-                          }}
-                        >
-                          {t.test ? '重新测试' : '开始测试'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                  <TestDetail
+                    task={t}
+                    detail={d}
+                    running={running}
+                    busy={busy}
+                    unmerged={unmerged}
+                    label={testLabel}
+                    notice={testNotice}
+                    fix={fixTests}
+                    act={act}
+                    clearError={() => setError('')}
+                    close={close}
+                  />
                 ) : modal === 'diff' ? (
                   review
                 ) : ['deliver', 'apply', 'close'].includes(modal) ? (

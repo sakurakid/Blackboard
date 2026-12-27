@@ -107,6 +107,26 @@ test('精确声明或同一家根锁选测试工具，无声明无锁保留旧 n
   assert.equal(manifest('pnpm@10.33.0', { scripts: {} }), undefined)
 })
 
+test('同名锁文件和 pnpm 工作区配置内容影响确认，无法核对时保留阻止原因', (ctx) => {
+  const { manifest, write, dir } = fixture(ctx)
+  const plan = () => testPlan(dir)!
+  const key = () => testPlanKey(plan())
+  manifest('pnpm@10.33.0')
+  const initial = key()
+  write('pnpm-workspace.yaml', 'packages: []')
+  const first = key()
+  assert.notEqual(first, initial)
+  write('pnpm-workspace.yaml', 'packages: {}')
+  assert.notEqual(key(), first)
+  const lock = write('pnpm-lock.yaml', 'private-value-is-not-a-label')
+  assert(!JSON.stringify(plan()).includes('private-value'))
+  fs.truncateSync(lock, 5_000_001)
+  assert.match(plan().blocked!, /5 MB/)
+  fs.unlinkSync(lock)
+  fs.mkdirSync(lock)
+  assert.match(plan().blocked!, /锁文件/)
+})
+
 test('冲突、未知工具和无效声明不能执行脚本、注入命令或退到其他测试', async (ctx) => {
   const { manifest, write, run, stub } = fixture(ctx)
   const calls = stub()

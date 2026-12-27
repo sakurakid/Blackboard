@@ -91,8 +91,8 @@ async function merged({ p, project, git, pid, shot }) {
   const task = created.tasks.find((t) => t.id === id)
   assert.equal(task.branch, 'feature/summary')
   fs.writeFileSync(path.join(task.dir, 'one.mjs'), 'export default 3\n')
-  const version = (await invoke({ action: 'get' })).detail.version
-  const started = await invoke({ action: 'test', id, version })
+  const { version, testKey } = (await invoke({ action: 'get' })).detail
+  const started = await invoke({ action: 'test', id, version, testKey })
   assert.equal(started.current, id)
   assert.equal(started.tasks.find((t) => t.id === id).test?.state, '测试中')
   await p.reload()

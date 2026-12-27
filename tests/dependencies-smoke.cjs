@@ -79,9 +79,12 @@ async function whileLocked(file, check) {
   fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify(pkg))
   fs.writeFileSync(
     path.join(repo, 'package-lock.json'),
-    JSON.stringify({ lockfileVersion: 3, packages: { '': pkg, 'node_modules/diff': { version } } }),
+    JSON.stringify({
+      lockfileVersion: 3,
+      packages: { '': pkg, 'node_modules/diff': { version } },
+    }),
   )
-  fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n.env*\n')
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n.env*\npnpm-lock.yaml\n')
   fs.writeFileSync(
     path.join(repo, 'compare.test.js'),
     "const diff=require('diff');require('node:test')('compare',()=>require('node:assert').equal(diff.diffChars('a','ab')[1].value,'b'))\n",
@@ -111,7 +114,37 @@ async function whileLocked(file, check) {
     const task = (await state()).tasks[0]
     stateFile = path.resolve(task.dir, '../../../state.json')
     await page.locator('.test-link').click()
-    await dialog.locator('.primary').click()
+    // An ignored root lock changes the plan but never the Git revision.
+    const extra = path.join(task.dir, 'pnpm-lock.yaml')
+    const initial = await state()
+    const start = dialog.getByRole('button', { name: '开始测试' })
+    await start.click({ trial: true })
+    fs.writeFileSync(extra, 'lockfileVersion: 9.0\n', { flag: 'wx' })
+    await start.click()
+    await dialog
+      .getByRole('alert')
+      .getByText(/未启动测试/)
+      .waitFor()
+    await dialog.getByText(/包管理器配置冲突/).waitFor()
+    assert.equal(await dialog.locator('.borrow-test, .primary').count(), 0)
+    const rejected = await state()
+    assert.equal(initial.detail.version, rejected.detail.version)
+    assert.equal(rejected.tasks[0].test, undefined)
+    assert.deepEqual(rejected.tasks[0].events, initial.tasks[0].events)
+    await page.screenshot({ path: path.join(evidence, 'dependency-changed.png'), scale: 'css' })
+    const again = dialog.getByRole('button', { name: '重新检测' })
+    const oldTarget = await again.boundingBox()
+    await again.click()
+    await dialog.getByRole('status').filter({ hasText: '仍无法运行' }).waitFor()
+    assert.equal(await dialog.locator('.primary').count(), 0)
+    fs.unlinkSync(extra)
+    await again.click()
+    await start.waitFor()
+    const newTarget = await start.boundingBox()
+    assert(oldTarget && newTarget && oldTarget.x + oldTarget.width < newTarget.x)
+    assert.equal(await dialog.getByRole('alert').count(), 0)
+    assert.equal((await state()).tasks[0].test, undefined)
+    await start.click()
     await dialog.waitFor({ state: 'detached' })
     await page
       .getByText(/测试失败|未运行 · 缺少依赖/)
@@ -186,7 +219,9 @@ async function whileLocked(file, check) {
     await page.locator('.compose textarea').fill('退出时仍然保留这份草稿')
   } catch (e) {
     console.error(repo)
-    await app.windows()[0].screenshot({ path: path.join(evidence, 'failure.png'), scale: 'css' })
+    await app
+      .windows()[0]
+      .screenshot({ path: path.join(evidence, 'failure.png'), scale: 'css' })
     throw e
   } finally {
     await app.close()
