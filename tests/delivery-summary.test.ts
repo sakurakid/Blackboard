@@ -85,6 +85,31 @@ test('交付摘要分清提交前的实测、本地合并验证和未测试，�
   assert.match(summary({ ...verified, command: 'npm test --exclude' }), /项目测试 通过 4\/6$/)
 })
 
+test('Maven 交付摘要分别显示两次实测，附加参数和矛盾计数不作为合并依据', () => {
+  const command = 'mvn -o -B test'
+  const receipt = (name: string, counts = '2/3') =>
+    summary(
+      { ...verified, command: name },
+      { ...integration, test: name + ' · 通过 ' + counts },
+    )
+  assert.equal(
+    receipt(command),
+    '本地提交 aaaaaaaa · 3 个文件\n提交前 · mvn -o -B test 通过 4/6\n本地合并 cccccccc · mvn -o -B test 通过 2/3',
+  )
+  assert.match(
+    receipt(command + ' -Dexclude=true'),
+    /提交前 · 项目测试 通过 4\/6\n本地合并 cccccccc · 项目测试未核实$/,
+  )
+  assert.match(receipt(command, '3/2'), /本地合并 cccccccc · 项目测试未核实$/)
+  assert.match(
+    summary(
+      { ...verified, command, evidence: { version: 1, counts: '3/2' } },
+      { ...integration, test: command + ' · 通过 2/3' },
+    ),
+    /提交前 · 项目测试未核实\n本地合并 cccccccc · mvn -o -B test 通过 2\/3$/,
+  )
+})
+
 test('过期、人工确认与未知记录不能被摘要升级成测试通过', () => {
   assert.match(summary({ ...verified, state: '人工确认' }), /人工确认，未核实用例通过$/)
   assert.match(summary({ ...verified, state: '仅命令成功' }), /仅命令成功，未核实用例通过$/)

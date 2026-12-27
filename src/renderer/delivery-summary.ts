@@ -8,6 +8,7 @@ const commands = new Set([
   'pnpm test',
   'go test -json -count=1 ./...',
   'cargo test',
+  'mvn -o -B test',
   'python3 -m pytest',
   'python -m pytest',
   'JVM 单测',
