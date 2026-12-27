@@ -170,10 +170,10 @@
   background: transparent;
 }
 /* Create one affordance on the active row, not an SVG subtree on every line. */
-.can-note > div:not(.noted-line):is(:hover, :focus-within, .selected-line) .line-number {
+.can-note > div:not(.noted-line, .noted-range):is(:hover, :focus-within, .selected-line) .line-number {
   color: transparent;
 }
-.can-note > div:not(.noted-line):is(:hover, :focus-within, .selected-line) .line-number::after {
+.can-note > div:not(.noted-line, .noted-range):is(:hover, :focus-within, .selected-line) .line-number::after {
   content: '+';
   position: absolute;
   right: 6px;
@@ -189,7 +189,10 @@
   color: white;
   border-radius: 4px;
 }
-.diff .noted-line .line-number {
+.diff .noted-range:not(.selected-line) {
+  box-shadow: inset 2px 0 var(--accent);
+}
+.diff :is(.noted-line, .noted-range) .line-number {
   color: var(--accent);
 }
 .noted-line .line-number::before {

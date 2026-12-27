@@ -240,6 +240,19 @@ async function run() {
     assert.equal(await diff.locator('.noted-line').count(), 0)
     assert.equal((await state()).tasks[0].runs.length, 0)
     await box.fill(expected)
+    await require('./review-ranges.cjs').ranges({
+      p,
+      diff,
+      added,
+      deleted,
+      note,
+      box,
+      file,
+      primary,
+      other,
+      expected,
+      shot,
+    })
     await deleted.nth(4).click()
     await note.fill('兼容旧版')
     await p.locator('.side header button').filter({ hasText: '黑板' }).click()

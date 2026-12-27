@@ -49,6 +49,10 @@ npm run smoke:win -- --only sidebar-win --150 --capture
 npm run bench:review -- --smoke --files --125
 ```
 
+### 给连续多行写一条意见
+
+参考 [GitHub 行区间评审](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/reviewing-proposed-changes-in-a-pull-request?tool=webui)。第一次点击决定起点，Shift 点行号可反向选取和调整范围。重新打开已有区间时以首行为起点。删除行只与同一段的删除行连选，新增行可与连续的新版上下文连选。跨段、交叠或混合新旧行均保留原位置与文字。[Windows 区间回归](../tests/review-ranges.cjs)包含键盘调整、点中间行重开、跨文件恢复和单条与批量入稿的准确行号。
+
 ### 同一文件多条批注
 
 [暂存逻辑](../src/renderer/review-notes.ts)按任务、文件、版本和差异位置区分批注，新增与删除的同号行可以分别记录。单条和批量操作都核对当前版本，旧版变更不妨碍在新版标注。每个窗口至多暂存 64 条，每条至多 3,000 个字符。文字变化只更新正在编辑的输入框，新增或删除一条才刷新位置标记。批量操作按文件清单和各文件中出现的先后顺序整理。

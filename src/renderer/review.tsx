@@ -3,6 +3,9 @@ import { Check, ChevronRight, ChevronUp, FileCode2, X } from 'lucide-react'
 import type { Change } from '../shared'
 import {
   diffOrder,
+  lineLabel,
+  lastIndex,
+  span,
   noteLength,
   noteLimit,
   type Note,
@@ -220,7 +223,7 @@ export function OlderNotes({ notes, book }: { notes: readonly Note[]; book: Revi
             <span className="ellipsis grow" title={note.file}>
               {note.file}
             </span>
-            <small>{note.line.label}</small>
+            <small>{lineLabel(note.line)}</small>
           </div>
           <textarea readOnly rows={2} value={book.read(note)} aria-label="旧批注内容" />
           <div className="row">
@@ -295,7 +298,7 @@ function LineEditor({
   return (
     <section className="line-editor">
       <div className="row">
-        <small className="grow">{line.label}</small>
+        <small className="grow">{lineLabel(line)}</small>
         {jump}
         <button title="收起批注 · Esc" onClick={close}>
           <ChevronUp />
@@ -335,7 +338,8 @@ function LineEditor({
       />
       <div className="row">
         <small className="grow" role="status">
-          {error || '关窗前请加入草稿 · 不会发送'}
+          {error ||
+            (text.trim() ? '关窗前请加入草稿 · 不会发送' : '按住 Shift 点另一行可选多行')}
         </small>
         <button className="primary" disabled={!text.trim() || checking} onClick={add}>
           {checking ? '核对中…' : multiple ? '本条加入草稿' : '加入草稿'}
@@ -360,7 +364,13 @@ const DiffLines = React.memo(function DiffLines({
   const [note, setNote] = useState<Note | undefined>(() => (append ? restore : undefined))
   const line = note?.line
   const at = note ? saved.indexOf(note) : -1
-  const noted = new Map(saved.map((n) => [n.line.index, n]))
+  const anchor = React.useRef(restore?.line)
+  const noted = React.useMemo(() => {
+    const map = new Map<number, Note>()
+    for (const item of saved)
+      for (let i = item.line.index; i <= lastIndex(item.line); i++) map.set(i, item)
+    return map
+  }, [saved])
   const [error, setError] = useState('')
   const input = React.useRef<HTMLTextAreaElement>(null)
   function close() {
@@ -372,15 +382,27 @@ const DiffLines = React.memo(function DiffLines({
   React.useLayoutEffect(() => {
     if (note && !saved.includes(note) && input.current?.value.trim()) close()
   }, [saved, note])
-  function open(target: Line) {
+  function open(target: Line, extend = false) {
     if (!book || !task || !file || !version) return
-    const pending = noted.get(target.index)
-    if (!pending && book.snapshot().length >= noteLimit) {
-      setError('已暂存 ' + noteLimit + ' 条批注，请先加入草稿或放弃一条')
-      return
+    if (extend && note) {
+      const line = span(diff, anchor.current ?? note.line, target)
+      const next = typeof line === 'string' ? undefined : book.resize(note, line)
+      if (!next) {
+        setError(typeof line === 'string' ? line : '范围内已有其他批注，请分开选择')
+        input.current?.focus()
+        return
+      }
+      setNote(next)
+    } else {
+      const pending = noted.get(target.index)
+      if (!pending && book.snapshot().length >= noteLimit) {
+        setError('已暂存 ' + noteLimit + ' 条批注，请先加入草稿或放弃一条')
+        return
+      }
+      anchor.current = pending?.line ?? target
+      setNote(pending ?? { task, file, version, line: target })
     }
     setError('')
-    setNote(pending ?? { task, file, version, line: target })
     requestAnimationFrame(() => input.current?.focus())
   }
   if (omitted)
@@ -396,7 +418,7 @@ const DiffLines = React.memo(function DiffLines({
     <>
       {!note && restore && append && (
         <button className="resume-note" onClick={() => open(restore.line)}>
-          继续批注 · {restore.line.label}
+          继续批注 · {lineLabel(restore.line)}
         </button>
       )}
       {!note && error && (
@@ -436,28 +458,37 @@ const DiffLines = React.memo(function DiffLines({
           const n = del ? old : current
           if (!del) current++
           if (!added) old++
-          const label = (del ? '旧版第 ' : '第 ') + n + ' 行' + (del ? '（已删除）' : '')
-          const selected = line?.index === i
-          const hasNote = noted.has(i)
-          const action = (hasNote ? '编辑批注 · ' : '批注') + label
+          const target = { index: i, number: n, deleted: del }
+          const owner = noted.get(i)
+          const selected = !!line && i >= line.index && i <= lastIndex(line)
+          const action = owner
+            ? '编辑批注 · ' + lineLabel(owner.line)
+            : '批注' + lineLabel(target)
           return (
             <React.Fragment key={i}>
               <div
                 className={
                   (del ? 'removed' : added ? 'added' : '') +
                   (selected ? ' selected-line' : '') +
-                  (hasNote ? ' noted-line' : '')
+                  (owner ? (owner.line.index === i ? ' noted-line' : ' noted-range') : '')
                 }
               >
                 {append ? (
                   <button
                     className="line-number"
-                    title={action}
+                    title={action + ' · 按住 Shift 点另一行，选择连续多行'}
                     aria-label={action}
                     aria-expanded={selected}
-                    onClick={() => {
-                      if (selected && !input.current?.value) close()
-                      else open({ index: i, label, number: n })
+                    onClick={(e) => {
+                      if (!e.shiftKey && selected && !line?.end && !input.current?.value)
+                        close()
+                      else open(target, e.shiftKey)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.shiftKey && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        e.preventDefault()
+                        if (!e.repeat) open(target, true)
+                      }
                     }}
                   >
                     {n}
@@ -475,7 +506,7 @@ const DiffLines = React.memo(function DiffLines({
                     .map((part, j) => (j % 2 ? <em key={j}>{part}</em> : part))}
                 </code>
               </div>
-              {selected && note && append && book && (
+              {note && lastIndex(note.line) === i && append && book && (
                 <LineEditor
                   input={input}
                   note={note}

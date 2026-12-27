@@ -2,7 +2,34 @@ import type { Change } from '../shared'
 
 // Unsubmitted comments are scoped to this window. Never attach them to an
 // engine snapshot or send them to a model until the user adds one to a draft.
-export type Line = { index: number; label: string; number: number }
+// index is the position in this exact diff, number/end are inclusive source
+// coordinates. Ranges cannot cross gaps, so only the last source line is needed.
+export type Line = { index: number; number: number; deleted: boolean; end?: number }
+export const lastIndex = (line: Line) => line.index + (line.end ?? line.number) - line.number
+
+export function lineLabel({ deleted, number, end }: Line) {
+  const range = end === undefined ? number : number + '–' + end
+  return (deleted ? '旧版第 ' : '第 ') + range + ' 行' + (deleted ? '（已删除）' : '')
+}
+
+// Check the intervening rows as well as the two ends. Two new lines may
+// enclose a deleted line, even when their source line numbers are consecutive.
+export function span(diff: string, anchor: Line, target: Line): Line | string {
+  const rows = diff.split('\n')
+  const [first, last] = anchor.index <= target.index ? [anchor, target] : [target, anchor]
+  for (let i = first.index; i <= last.index; i++) {
+    const kind = rows[i]?.[0]
+    if (kind !== '-' && kind !== '+' && kind !== ' ') return '请在同一段差异里选行'
+    if ((kind === '-') !== first.deleted) return '删除行和新版内容请分开批注'
+  }
+  if (last.number - first.number !== last.index - first.index) return '行号已变化，请重新选择'
+  return {
+    index: first.index,
+    number: first.number,
+    deleted: first.deleted,
+    end: first.index === last.index ? undefined : last.number,
+  }
+}
 export type Note = {
   task: string
   file: string
@@ -67,6 +94,29 @@ export class ReviewNotes {
     this.list = [...this.text.keys()]
     for (const listener of this.listeners) listener()
   }
+  private overlaps(note: Note, line: Line) {
+    return this.list.some(
+      (item) =>
+        item !== note &&
+        item.task === note.task &&
+        item.file === note.file &&
+        item.version === note.version &&
+        item.line.index <= lastIndex(line) &&
+        line.index <= lastIndex(item.line),
+    )
+  }
+  resize(note: Note, line: Line) {
+    if (this.overlaps(note, line)) return
+    const next = { ...note, line }
+    const value = this.text.get(note)
+    if (value !== undefined) {
+      this.text.delete(note)
+      this.text.set(next, value)
+      this.revision++
+      this.publish()
+    }
+    return next
+  }
   write(note: Note, text: string) {
     if (!text.trim()) {
       this.discard(note)
@@ -74,18 +124,7 @@ export class ReviewNotes {
     }
     if (text.length > noteLength) return false
     const fresh = !this.text.has(note)
-    if (
-      fresh &&
-      (this.text.size >= noteLimit ||
-        this.list.some(
-          (item) =>
-            item.task === note.task &&
-            item.file === note.file &&
-            item.version === note.version &&
-            item.line.index === note.line.index,
-        ))
-    )
-      return false
+    if (fresh && (this.text.size >= noteLimit || this.overlaps(note, note.line))) return false
     // Use insertion order for returning to the last edited file, without
     // rebuilding the visible list or retaining a separate navigation cache.
     if (!fresh) this.text.delete(note)
@@ -101,8 +140,9 @@ export class ReviewNotes {
     for (const note of notes) {
       const text = this.read(note).trim()
       if (note.task !== task || !text) return
-      const deleted = note.line.label.startsWith('旧版') ? '（旧版已删除行）' : ''
-      lines.push('请修改 ' + note.file + ':' + note.line.number + deleted + '，' + text)
+      const deleted = note.line.deleted ? '（旧版已删除行）' : ''
+      const end = note.line.end === undefined ? '' : '-' + note.line.end
+      lines.push('请修改 ' + note.file + ':' + note.line.number + end + deleted + '，' + text)
     }
     return { instruction: lines.join('\n'), current: () => this.revision === revision }
   }

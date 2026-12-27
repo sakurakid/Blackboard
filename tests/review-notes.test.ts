@@ -2,6 +2,10 @@ import { strict as assert } from 'node:assert'
 import test from 'node:test'
 import {
   groupNotes,
+  span,
+  lineLabel,
+  lastIndex,
+  type Line,
   noteLength,
   noteLimit,
   ReviewNotes,
@@ -12,7 +16,7 @@ const make = (task = 'a', file = 'src/hello.ts', version = 'v1'): Note => ({
   task,
   file,
   version,
-  line: { number: 11, index: 32, label: '旧版第 11 行（已删除）' },
+  line: { number: 11, index: 32, deleted: true },
 })
 
 test('编辑文字不触发文件列表刷新，空白不占用位置', () => {
@@ -73,8 +77,8 @@ test('同文件多条按差异位置整理，旧版与新版同号可分别编�
     b = make(),
     c = make(),
     old = make('a', a.file, 'v0')
-  b.line = { index: 45, number: 11, label: '第 11 行' }
-  c.line = { index: 78, number: 44, label: '第 44 行' }
+  b.line = { index: 45, number: 11, deleted: false }
+  c.line = { index: 78, number: 44, deleted: false }
   assert(book.write(c, '第三条'))
   assert(book.write(b, '第二条'))
   assert(book.write(old, '旧内容'))
@@ -122,7 +126,7 @@ test('批注按文件顺序整理，保留删除行和多行内容，改名、�
   const book = new ReviewNotes()
   const a = make(),
     b = make('a', 'test/hello.ts')
-  b.line = { index: 5, label: '第 3 行', number: 3 }
+  b.line = { index: 5, deleted: false, number: 3 }
   const changed = make('a', '更新.md')
   const renamed = make('a', '旧名.md')
   const missing = make('a', '找不到.ts')
@@ -175,4 +179,81 @@ test('核对批注期间即使编辑后改回原文也需用户再确认，输�
   book.discard(a)
   assert(!next.current())
   assert.equal(book.read(b), '下一条')
+})
+
+test('选区按当前差异位置归一，普通上下文可与新增行同选，中间不跨删除行和省略段', () => {
+  const diff = [
+    '@@ -21,3 +21,4 @@',
+    ' a',
+    '-b',
+    '-c',
+    '+d',
+    '+e',
+    ' f',
+    '@@ -40 +40 @@',
+    ' g',
+  ].join('\n')
+  const point = (index: number, number: number, deleted = false): Line => ({
+    index,
+    number,
+    deleted,
+  })
+  const first = point(4, 22)
+  const last = point(6, 24)
+  const range = { ...first, end: 24 }
+  assert.deepEqual(span(diff, first, last), range)
+  assert.deepEqual(span(diff, last, first), range)
+  assert.equal(lastIndex(range), 6)
+  assert.equal(lineLabel(range), '第 22–24 行')
+  assert.equal(lineLabel(point(2, 22, true)), '旧版第 22 行（已删除）')
+  assert.deepEqual(span(diff, range, first), { ...first, end: undefined })
+  assert.deepEqual(span(diff, point(3, 23, true), point(2, 22, true)), {
+    ...point(2, 22, true),
+    end: 23,
+  })
+  assert.match(String(span(diff, point(1, 21), first)), /分开批注/)
+  assert.match(String(span(diff, point(2, 22, true), last)), /分开批注/)
+  assert.match(String(span(diff, point(8, 40), last)), /同一段/)
+  assert.match(String(span(diff, first, point(6, 23))), /行号已变化/)
+})
+
+test('修改范围不覆盖其他意见，整批核对失效，满额仍可调整和保留正文', () => {
+  const book = new ReviewNotes()
+  const a = make(),
+    b = make()
+  b.line = { index: 36, number: 15, deleted: true, end: 17 }
+  assert(book.write(a, '第一处'))
+  assert(book.write(b, '第二处'))
+  assert(
+    !book.write({ ...a, line: { index: 37, number: 16, deleted: true } }, '落在第二条中间'),
+  )
+  assert(
+    !book.write(
+      { ...a, line: { index: 31, number: 10, deleted: true, end: 12 } },
+      '盖住已有范围',
+    ),
+  )
+  const saved = book.capture(a.task, [a, b])!
+  const untouched = book.snapshot()
+  assert(!book.resize(a, { ...a.line, end: 15 }))
+  assert.equal(book.snapshot(), untouched)
+  assert(saved.current())
+  assert.equal(book.read(a), '第一处')
+  assert.equal(book.read(b), '第二处')
+  for (let i = 0; i < noteLimit - 2; i++) assert(book.write(make('独立' + i), '临时'))
+  const check = book.capture(a.task, [a, b])!
+  const enlarged = book.resize(a, { ...a.line, end: 14 })!
+  assert(!check.current())
+  assert.equal(book.snapshot().length, noteLimit)
+  assert.equal(book.read(enlarged), '第一处')
+  assert.equal(book.read(a), '')
+  assert.equal(
+    book.capture(a.task, [enlarged, b])!.instruction,
+    '请修改 src/hello.ts:11-14（旧版已删除行），第一处\n请修改 src/hello.ts:15-17（旧版已删除行），第二处',
+  )
+  const reduced = book.resize(enlarged, a.line)!
+  assert.equal(
+    book.capture(a.task, [reduced])!.instruction,
+    '请修改 src/hello.ts:11（旧版已删除行），第一处',
+  )
 })
