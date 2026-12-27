@@ -200,10 +200,10 @@ async function exercise(count, pair = false) {
       await p.getByTitle('查看下轮上下文').click()
       const preview = p.locator('.context-panel')
       await preview.locator('.context-mode').filter({ hasText: kind }).waitFor()
-      if (kind === '只读审阅') {
+      if (kind === '只读审查') {
         const content = await preview.innerText()
         assert.match(content, /未附原始要求/)
-        assert.doesNotMatch(content, /独立审阅/)
+        assert.doesNotMatch(content, /独立审查/)
       }
       const rows = preview.locator('.context-recipient')
       assert.deepEqual(
@@ -583,7 +583,7 @@ async function exercise(count, pair = false) {
       assert.notEqual(await reviewer.inputValue(), original)
       // The sample edit was created locally and has no named AI writer.
       assert.equal(await p.locator('.review-source').innerText(), '改动来源未记录')
-      await checkContext('只读审阅', [await reviewer.inputValue()])
+      await checkContext('只读审查', [await reviewer.inputValue()])
       await checkNote()
       await earlyEnter(p.getByTitle('取消本轮指定'))
       await reviewer.waitFor({ state: 'hidden' })

@@ -18,6 +18,7 @@ import { ThreadFind, type FindHandle } from './thread-find'
 import { projectHints, projectLabel } from './project-labels'
 import { rememberTask, recentTasks } from './recent'
 import { TaskActions, type RowTarget } from './task-actions'
+import { FocusEditor, FocusRetry, useReviewFocus } from './review-focus'
 import { HiddenNotice, HiddenProjects, ProjectActions, useProjectVisibility } from './project-actions'
 import { TaskSwitcher, hasPendingNote } from './task-switcher'
 import { useTaskList, useTaskCommands, ProjectTasks } from './project-tasks'
@@ -272,15 +273,22 @@ function ReviewButton({
   hint,
   ...button
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  hint: string
+  hint?: string
 }) {
   const id = React.useId()
   return (
     <>
-      <button type="button" {...button} aria-describedby={id} {...{ interestfor: id }} />
-      <span role="tooltip" className="review-help" popover="hint" id={id}>
-        {hint}
-      </span>
+      <button
+        type="button"
+        {...button}
+        aria-describedby={hint ? id : undefined}
+        {...(hint && { interestfor: id })}
+      />
+      {hint && (
+        <span role="tooltip" className="review-help" popover="hint" id={id}>
+          {hint}
+        </span>
+      )}
     </>
   )
 }
@@ -303,7 +311,8 @@ function pendingSubmission(id: string) {
 }
 
 function App() {
-  const returnRequest = useRef<Command | null>(null)
+  const confirmRequest = useRef<Command | null>(null)
+  const focusOrigin = useRef<HTMLElement | null>(null)
   const commitVersion = useRef('')
   const closing = useRef('')
   const [noteBook] = useState(() => new ReviewNotes())
@@ -484,6 +493,7 @@ function App() {
       if (
         c.firstKey ||
         c.action === 'projectVisibility' ||
+        c.action === 'projectReviewFocus' ||
         ['mark', 'archive', 'rename', 'select', 'review', 'sample', 'new', 'talk', 'close'].includes(
           c.action,
         )
@@ -613,6 +623,15 @@ function App() {
     return () => window.removeEventListener('focus', read)
   }, [t?.id, t?.unread, modal, paused, atEnd, db?.saveIssue, offline, generation])
   const direct = t?.direct
+  const reviewFocus = useReviewFocus(p, t, generation)
+  const focusProject = modal === 'reviewFocus' ? db?.projects.find((x) => x.id === pid) : undefined
+  React.useLayoutEffect(() => {
+    if (modal || !focusOrigin.current) return
+    const origin = focusOrigin.current
+    focusOrigin.current = null
+    if (document.activeElement === document.body && origin.isConnected)
+      origin.focus({ preventScroll: true })
+  }, [modal])
   const dual = dualReview(direct)
   const choice = t || db?.firstChoice
   const recipient = !direct && choice?.provider
@@ -1040,13 +1059,19 @@ function App() {
   }
 
   const close = () => {
-    returnRequest.current = null
+    confirmRequest.current = null
     show('')
     setSettingsTool(undefined)
     setError('')
   }
   // A delayed selection must not dismiss the next menu.
   const hide = () => setPop((current) => (current === pop ? undefined : current))
+  const editFocus = (project: Project, origin: HTMLElement) => {
+    hide()
+    focusOrigin.current = origin
+    setPid(project.id)
+    show('reviewFocus')
+  }
   const picker = (kind: string) => (e: React.MouseEvent<HTMLButtonElement>) =>
     setPop(pop?.el === e.currentTarget ? undefined : { el: e.currentTarget, kind })
   const openRow = (el: HTMLElement, row: RowTarget) => {
@@ -1159,11 +1184,11 @@ function App() {
       version: draftKey(t),
     }
     if (!confirmed && t.heldDraft && !sameQuestion(t, draft, r)) {
-      returnRequest.current = { ...request, discardChanges: true }
+      confirmRequest.current = { ...request, discardChanges: true }
       show('returnDraft')
       return
     }
-    const command = confirmed ? returnRequest.current : request
+    const command = confirmed ? confirmRequest.current : request
     if (!command || command.id !== t.id) return
     const updated = await act(command)
     if (updated?.current !== t.id || currentId.current !== t.id) return
@@ -1206,6 +1231,7 @@ function App() {
       needsModel ||
       toolMissing ||
       missingRecipient ||
+      reviewFocus.needsCheck ||
       t?.proposal ||
       (review
         ? !t ||
@@ -1245,6 +1271,7 @@ function App() {
         value: draft,
         version,
         firstKey: first?.key,
+        reviewDecision: review || reviewFocus.selected ? reviewFocus.decision : undefined,
         directKey: review
           ? db?.reviewKey
           : quote
@@ -1975,11 +2002,14 @@ function App() {
       title={
         running
           ? stopLabel
-          : dual
-            ? options?.dualIssue || '两家分别收到相同材料和附图，独立只读审查，不互传意见，各自使用额度'
-            : quote && !draft.trim()
-              ? '请写下你的要求再发送引用'
-              : '发送'
+          : reviewFocus.needsCheck
+            ? '请先核对已更改的项目重点'
+            : dual
+              ? options?.dualIssue ||
+                '两家分别收到相同材料和附图，独立只读审查，不互传意见，各自使用额度'
+              : quote && !draft.trim()
+                ? '请写下你的要求再发送引用'
+                : '发送'
       }
       aria-label={running ? stopLabel : dual ? '发给 2 家' : '发送'}
       disabled={
@@ -1991,6 +2021,7 @@ function App() {
             signedOut ||
             needsModel ||
             missingRecipient ||
+            reviewFocus.needsCheck ||
             toolMissing ||
             !hasMessage))
       }
@@ -2741,6 +2772,12 @@ function App() {
                   lastError(t) && (
                     <Resume
                       key={r.dispatch.id}
+                      confirm={(command) => {
+                        confirmRequest.current = command
+                        if (document.activeElement instanceof HTMLButtonElement)
+                          focusOrigin.current = document.activeElement
+                        show('retryReview')
+                      }}
                       task={t}
                       db={db}
                       draft={draft}
@@ -3056,17 +3093,22 @@ function App() {
                       </>
                     )}
                   </div>
-                  <button
-                    className="context-size"
-                    title="查看下轮上下文"
-                    aria-label="上下文"
+                  <ReviewButton
+                    className={'context-size' + (reviewFocus.needsCheck ? ' focus-changed' : '')}
+                    hint={
+                      reviewFocus.selected && !reviewFocus.needsCheck && pop?.kind !== 'context'
+                        ? reviewFocus.hint
+                        : undefined
+                    }
+                    title={reviewFocus.selected && reviewFocus.hint ? undefined : '查看下轮上下文'}
+                    aria-label={reviewFocus.needsCheck ? '重点已变，核对上下文' : '上下文'}
                     aria-haspopup="dialog"
                     aria-expanded={pop?.kind === 'context'}
                     onClick={picker('context')}
                   >
                     <Layers />
-                    <span>上下文</span>
-                  </button>
+                    <span>{reviewFocus.needsCheck ? '重点已变 · 核对' : '上下文'}</span>
+                  </ReviewButton>
                   <span className="send-note grow" role="status">
                     {unsent === t.id &&
                       (busyAction === 'direct'
@@ -3091,7 +3133,13 @@ function App() {
                           (draft.trim() ? '草稿将作为审查重点。' : '可在输入框填写审查重点。') +
                             (t.attachments?.length ? '会附带图片。' : ''),
                           options.attribution + ' · ' + d.diffSummary,
-                        ].join('\n')}
+                          reviewFocus.hint &&
+                            (reviewFocus.omitted
+                              ? '审查时不附项目重点'
+                              : '审查时附带' + reviewFocus.hint),
+                        ]
+                          .filter(Boolean)
+                          .join('\n')}
                         onClick={() => void sendMessage(true)}
                       >
                         <Logo p={t.provider} />
@@ -3351,6 +3399,7 @@ function App() {
           anchor={pop.el}
           target={pop.row}
           project={targetFolder}
+          editFocus={editFocus}
           running={
             !!targetFolder && taskRows.some((item) => item.pid === targetFolder.id && inFlight(item))
           }
@@ -3509,6 +3558,8 @@ function App() {
               }
               reviewers={pop.kind === 'reviewer' ? options?.reviewCandidates : undefined}
               canChoose={!!t && !direct && !running && !busy}
+              focusChoice={reviewFocus}
+              editFocus={() => p && editFocus(p, pop.el)}
               close={(selected) => {
                 hide()
                 if (pop.kind === 'context') pop.el.focus({ preventScroll: true })
@@ -3530,12 +3581,14 @@ function App() {
       {modal && (
         <Modal
           wide={modal === 'diff' || modal === 'apply'}
-          pending={busyAction === 'close'}
+          pending={['close', 'projectReviewFocus', 'retry'].includes(busyAction)}
           title={
             (
               {
                 new: '新建任务',
                 prefs: '模型与账号',
+                reviewFocus: '审查重点',
+                retryReview: '按原材料重试？',
                 board: '编辑任务约束',
                 deliver: '提交到本地分支',
                 apply: '核对文件建议',
@@ -3550,7 +3603,24 @@ function App() {
           close={close}
         >
           {warning}
-          {modal === 'new' ? (
+          {modal === 'reviewFocus' && focusProject ? (
+            <FocusEditor
+              key={focusProject.id}
+              project={focusProject}
+              label={projectLabel(focusProject, hints)}
+              act={act}
+              busy={busy || !!db.saveIssue}
+              close={close}
+            />
+          ) : modal === 'retryReview' && t && confirmRequest.current ? (
+            <FocusRetry
+              task={t}
+              command={confirmRequest.current}
+              act={act}
+              busy={busy || !!db.saveIssue}
+              close={close}
+            />
+          ) : modal === 'new' ? (
             <Create
               hints={hints}
               initial={pid}

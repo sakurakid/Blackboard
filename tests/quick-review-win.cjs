@@ -322,6 +322,21 @@ async function run() {
     assert.equal(new Set(widths).size, 1, JSON.stringify(widths))
     assert.equal(await p.locator('.side').count(), 0)
     await resize(860, 600)
+    if (process.argv.includes('--focus')) {
+      await require('./review-focus-win.cjs')({
+        p,
+        dir,
+        box,
+        choose,
+        read,
+        shot,
+        id: task.id,
+        pid: task.pid,
+        sample: db.current,
+      })
+      assert.deepEqual(errors, [])
+      return
+    }
     if (dual) {
       await require('./dual-review-win.cjs')({
         p, box, invoke, read, resize, shot, id: task.id, sample: db.current,

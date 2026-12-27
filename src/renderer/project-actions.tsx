@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useState } from 'react'
-import { Eye, EyeOff, X } from 'lucide-react'
+import { Eye, EyeOff, ListChecks, X } from 'lucide-react'
 import { projectVisibilityKey, type Project, type Snapshot } from '../shared'
 import { Floating, type Act } from './pickers'
 import { projectLabel } from './project-labels'
@@ -53,6 +53,7 @@ export function ProjectActions({
   target,
   project,
   running,
+  editFocus,
   busy,
   close,
   change,
@@ -61,6 +62,7 @@ export function ProjectActions({
   target: RowTarget
   project?: Project
   running: boolean
+  editFocus: (project: Project, origin: HTMLElement) => void
   busy: boolean
   close: () => void
   change: ChangeVisibility
@@ -83,6 +85,17 @@ export function ProjectActions({
       <div className="task-commands project-commands" role="none">
         <button
           autoFocus
+          role="menuitem"
+          tabIndex={-1}
+          aria-disabled={busy}
+          onClick={() => {
+            if (!busy) editFocus(project, target.origin ?? anchor)
+          }}
+        >
+          <ListChecks />
+          审查重点…
+        </button>
+        <button
           role="menuitem"
           tabIndex={-1}
           aria-disabled={busy || blocked}

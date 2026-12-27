@@ -1,0 +1,101 @@
+.focus-editor > .row:first-child {
+  min-height: 32px;
+}
+.focus-editor > .row button,
+.focus-material button:not(.primary) {
+  padding: 4px 7px;
+  color: var(--blue);
+  font-size: 12.5px;
+}
+.focus-editor p {
+  margin: 4px 0 12px;
+  line-height: 1.6;
+}
+.focus-editor textarea {
+  resize: vertical;
+  min-height: 95px;
+  max-height: 38vh;
+  width: 100%;
+  display: block;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+#review-focus-info {
+  margin-top: 9px;
+  line-height: 1.5;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.focus-material {
+  border-top: 1px solid var(--stroke);
+  padding: 7px 0;
+  font-size: 12.5px;
+}
+.focus-material .row {
+  gap: 4px;
+  min-height: 28px;
+}
+.focus-material label {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  gap: 4px;
+  color: var(--soft);
+  cursor: pointer;
+}
+.focus-material input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+.focus-material .focus-confirm {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.focus-confirm .primary {
+  font-size: 12.5px;
+  padding: 5px 10px;
+}
+.focus-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: min(20vh, 92px);
+  overflow: auto;
+  line-height: 1.6;
+  color: var(--soft);
+  padding: 5px 4px 4px 0;
+  user-select: text;
+}
+@media (max-height: 640px) {
+  .context-panel:has(.context-raw[open]) .focus-text {
+    max-height: 48px;
+  }
+}
+.focus-retry small {
+  color: var(--dim);
+}
+.focus-retry .focus-text {
+  margin-top: 5px;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--selected);
+  max-height: min(32vh, 182px);
+  font-size: 13px;
+}
+.focus-retry p {
+  line-height: 1.65;
+  margin: 0 0 10px;
+}
+.focus-retry p:last-of-type {
+  margin: 10px 0 0;
+}
+.box .tools .context-size.focus-changed {
+  background: #e5ae6019;
+  color: var(--gold);
+}
+.box .tools .context-size.focus-changed > span {
+  display: inline;
+}

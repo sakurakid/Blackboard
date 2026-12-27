@@ -51,6 +51,7 @@ import {
   providerQuickChoice,
   type Choice,
 } from './model-choices'
+import type { FocusChoice } from './review-focus'
 import { NextContext } from './context'
 import './model-picker.css'
 export type Act = (c: Command) => Promise<Snapshot | undefined>
@@ -141,7 +142,7 @@ export function Floating({
       panel.querySelector('button')?.focus({ preventScroll: true })
     if (context && anchor.matches(':focus-visible'))
       panel
-        .querySelector<HTMLElement>('input:not(:disabled), summary')
+        .querySelector<HTMLElement>('.focus-confirm button, input:not(:disabled), summary')
         ?.focus({ preventScroll: true })
     const outside = (e: Event) => {
       if (!panel.contains(e.target as Node) && !anchor.contains(e.target as Node)) close()
@@ -156,7 +157,7 @@ export function Floating({
       if ((context || side || delivery) && e.key === 'Tab') {
         const focusable = [
           ...panel.querySelectorAll<HTMLElement>(
-            'button,input,summary,pre[tabindex],ul[tabindex]',
+            'button,input,summary,pre[tabindex],ul[tabindex],.focus-text[tabindex]',
           ),
         ].filter((x) => x.offsetWidth && !x.matches(':disabled'))
         if (document.activeElement === (e.shiftKey ? focusable[0] : focusable.at(-1))) {
@@ -168,7 +169,7 @@ export function Floating({
       }
       if (
         e.target instanceof HTMLElement &&
-        e.target.matches('input,textarea,select,.context-text,.undo-box ul')
+        e.target.matches('input,textarea,select,.context-text,.focus-text,.undo-box ul')
       )
         return
       const items = [...panel.querySelectorAll<HTMLElement>('button:not(:disabled)')].filter(
@@ -238,6 +239,8 @@ export function Picker({
   settings,
   canChoose,
   canReview,
+  focusChoice,
+  editFocus,
   reviewers,
 }: {
   db: Snapshot
@@ -249,6 +252,8 @@ export function Picker({
   settings: (provider?: Provider) => void
   canChoose: boolean
   canReview?: boolean
+  focusChoice: FocusChoice
+  editFocus: () => void
   reviewers?: Provider[]
 }) {
   const t = selectedTask(db)
@@ -1105,6 +1110,8 @@ export function Picker({
     return (
       <NextContext
         canReview={canReview}
+        focusChoice={focusChoice}
+        editFocus={editFocus}
         key={t.id}
         db={db}
         t={t}

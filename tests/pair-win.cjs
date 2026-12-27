@@ -78,6 +78,18 @@ if(index===0&&name==='claude'&&process.argv.includes('acceptEdits')){
     )
     await page.reload()
     await page.locator('#task-' + task.id + '.active').waitFor()
+    const focus =
+      process.argv.includes('--focus') &&
+      '检查旧配置的迁移及回滚。' + '检查跨版本兼容性。'.repeat(57)
+    if (focus) {
+      const heading = page.locator('#project-' + task.pid)
+      await heading.click({ button: 'right' })
+      await page.getByRole('menuitem', { name: '审查重点…' }).click()
+      const dialog = page.locator('dialog[open]')
+      await dialog.locator('textarea').fill(focus)
+      await dialog.getByRole('button', { name: '保存' }).click()
+      await dialog.waitFor({ state: 'hidden' })
+    }
     const text = page.locator('.compose textarea')
     const add = page.getByTitle('添加附件', { exact: true })
     const menu = page.locator('.attachment-menu')
@@ -144,7 +156,7 @@ if(index===0&&name==='claude'&&process.argv.includes('acceptEdits')){
     await verify('claude', 'codex')
     assert.equal(await text.inputValue(), request)
     await shot('choice')
-    await page.getByTitle('查看下轮上下文').click()
+    await page.locator('.tools .context-size').click()
     const panel = page.locator('.context-panel')
     await panel.getByText('执行和复核', { exact: true }).waitFor()
     assert.deepEqual(await panel.locator('.context-access').allInnerTexts(), [
@@ -178,6 +190,13 @@ if(index===0&&name==='claude'&&process.argv.includes('acceptEdits')){
       })
       assert.deepEqual(result, { cut: 0, overflow: 0 })
     }
+    if (focus) {
+      const section = panel.locator('.focus-material')
+      await section.getByText('附带项目重点 · 仅发给复核人').waitFor()
+      assert.equal(await section.locator('.focus-text').innerText(), focus)
+      assert(await section.getByRole('checkbox', { name: '本轮附带项目重点' }).isChecked())
+      await fit(section)
+    }
     const summary = panel.locator('.context-raw summary')
     await fit(summary)
     const left = (await panel.boundingBox()).x
@@ -187,6 +206,10 @@ if(index===0&&name==='claude'&&process.argv.includes('acceptEdits')){
     await page.waitForFunction(() =>
       document.querySelector('.context-panel .context-raw[open]'),
     )
+    if (focus)
+      assert(
+        !(await panel.locator('.context-text').innerText()).includes('检查旧配置的迁移及回滚'),
+      )
     await fit(panel.locator('.context-text'))
     assert(Math.abs((await panel.boundingBox()).x - left) < 1)
     await shot('material')
@@ -223,6 +246,14 @@ if(index===0&&name==='claude'&&process.argv.includes('acceptEdits')){
     assert.equal(state.runs[1].mode, '审阅')
     assert.deepEqual(calls(), ['claude', 'codex', 'codex'])
     const first = fs.readFileSync(path.join(dir, 'request-1'), 'utf8')
+    if (focus) {
+      assert(
+        !fs
+          .readFileSync(path.join(dir, 'request-0'), 'utf8')
+          .includes('检查旧配置的迁移及回滚'),
+      )
+      assert(first.includes(focus))
+    }
     assert(first.includes(request))
     assert(first.includes('在设置里选择升级'))
     assert(first.includes('未验证'))

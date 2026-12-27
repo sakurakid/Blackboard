@@ -1,3 +1,4 @@
+import { focusDecision, takesFocus } from '../review-focus'
 import { pairOptions, reviewOptions, reviewPairs } from '../reviewers'
 import {
   directKey,
@@ -22,6 +23,7 @@ import {
   taskListVersion,
   dualReview,
   reviewerName,
+  type Command,
   type TaskIdentity,
   providers,
   type Detail,
@@ -204,12 +206,14 @@ export function FollowUp({
 }
 
 export function Resume({
+  confirm,
   task,
   db,
   draft,
   act,
   busy,
 }: {
+  confirm: (c: Command) => void
   task: Task
   db: Snapshot
   draft: string
@@ -269,14 +273,29 @@ export function Resume({
         .filter((o) => o.replacements.length)
   const retry = async (run?: Run, provider?: Provider) => {
     open(null)
-    await act({
+    const command: Command = {
       action: 'retry',
       id: task.id,
       value: dispatch.id,
       version: db.detail?.contextKey,
       provider,
       step: run?.id,
-    })
+    }
+    if (takesFocus(dispatch.direct)) {
+      const project = db.projects.find((p) => p.id === task.pid)
+      if (project && project.reviewFocus?.id !== dispatch.direct?.focusId) {
+        command.reviewDecision = focusDecision(
+          project,
+          task.id,
+          dispatch.direct,
+          'retry',
+          dispatch.id,
+        )
+        confirm(command)
+        return
+      }
+    }
+    await act(command)
   }
   return (
     <div className="retry-actions row">

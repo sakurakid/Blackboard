@@ -7,6 +7,8 @@ import {
   type Task,
   type ReviewPreview,
 } from '../shared'
+import { reviewContext, takesFocus } from '../review-focus'
+import { FocusMaterial, type FocusChoice } from './review-focus'
 import { reviewRevision } from '../direct'
 import { contextInfo, previewText } from './context-info'
 import { Logo } from './quota'
@@ -18,6 +20,7 @@ export function ContextPreview({ text }: { text: string }) {
   const area = useRef<HTMLPreElement>(null)
   const anchors = [
     ['要求', '复核依据 · '],
+    ['重点', '项目审查重点（只读核对'],
     ['引用', '引用文件 '],
     ['差异', '本轮前的'],
     ['测试', '项目测试 '],
@@ -56,6 +59,8 @@ export function ContextPreview({ text }: { text: string }) {
 }
 
 type Props = {
+  focusChoice: FocusChoice
+  editFocus: () => void
   canReview?: boolean
   db: Snapshot
   t: Task
@@ -124,14 +129,24 @@ function Materials({
   close,
   pending,
   toggle,
+  focusChoice,
+  editFocus,
 }: Props & { toggle?: () => void }) {
   const info = contextInfo(db, t, draft)
   const initial = useRef(info.route)
   const stale = initial.current !== info.route
   const count = db.detail?.diffCount || 0
+  const included =
+    !pending &&
+    !stale &&
+    t.direct?.kind === 'review' &&
+    !focusChoice.needsCheck &&
+    !focusChoice.omitted
+      ? focusChoice.note?.text
+      : undefined
   const text = useMemo(
-    () => previewText(t, draft, db.detail?.context || ''),
-    [db.detail?.context, draft, t],
+    () => reviewContext(previewText(t, draft, db.detail?.context || ''), included),
+    [db.detail?.context, draft, t, included],
   )
   const size = useMemo(
     () => new TextEncoder().encode(text).length.toLocaleString('zh-CN'),
@@ -174,8 +189,8 @@ function Materials({
                 review: dualReview(direct)
                   ? '两人独立审查'
                   : info.reviewUnknown
-                    ? '只读审阅'
-                    : '独立审阅',
+                    ? '只读审查'
+                    : '独立审查',
                 synthesis: '综合意见',
                 partner: '仅本轮',
               }[direct.kind]
@@ -234,6 +249,9 @@ function Materials({
           </>
         )}
       </div>
+      {takesFocus(direct) && !stale && !pending && (
+        <FocusMaterial focus={focusChoice} edit={editFocus} pair={pairing} close={close} />
+      )}
       <div className="context-sources">
         <div>
           {t.quote?.discussion
