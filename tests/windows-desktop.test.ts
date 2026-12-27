@@ -56,3 +56,22 @@ test('在独立桌面拒绝未知场景，保留失败退出码，回收中文�
     )
   })
 })
+
+test('源码验收只允许运行本地模拟场景，不接受脚本路径、外部构建或实机参数', () => {
+  const { cases } = require('./windows-dev.cjs') as { cases: (args: string[]) => string[][] }
+  assert.deepEqual(cases([]), [
+    ['smoke'],
+    ['quick-review-win'],
+    ['review-win', '--smoke', '--files'],
+  ])
+  const review = ['review-win', '--smoke', '--files', '--125']
+  assert.deepEqual(cases(['--only', ...review]), [review])
+  for (const args of [
+    ['../scripts/portable'],
+    ['review-win', '--prior'],
+    ['review-win', '--150', '--200'],
+    ['account-refresh-win', '--live'],
+    ['quick-review-win', '--dual', '--focus'],
+  ])
+    assert.throws(() => cases(['--only', ...args]), /smoke:dev/)
+})

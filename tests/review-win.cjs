@@ -1,11 +1,11 @@
-// Use an actual Git worktree and the packaged Windows renderer. No hosted models.
+// Use an actual Git worktree and the compiled Windows renderer. No hosted models.
 require('./test-setup.cjs')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const fs = require('node:fs')
 const { execFileSync } = require('node:child_process')
 const { _electron } = require('playwright-core')
-const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+const { desktopEnv, writeCli, windowsLaunch } = require('./fixture-cli.cjs')
 const { measureInput } = require('./input-samples.cjs')
 const { setTimeout: wait } = require('node:timers/promises')
 
@@ -57,7 +57,7 @@ function init(dir) {
 }
 
 async function run() {
-  if (process.platform !== 'win32') throw Error('需要 Windows 打包版')
+  if (process.platform !== 'win32') throw Error('需要 Windows 环境')
   fs.mkdirSync(base, { recursive: true })
   const dir = fs.mkdtempSync(path.join(base, 'review-'))
   let app
@@ -74,13 +74,16 @@ async function run() {
       build = path.join(dir, 'dist', 'windows')
       require('../scripts/copy-tree.cjs').copyTree(prior, build)
     }
-    console.log(
-      'Review benchmark',
-      require(path.join(build, 'resources/app/package.json')).version,
+    const launch = windowsLaunch(
+      path.join(build, 'Blackboard.exe'),
+      factor ? ['--force-device-scale-factor=' + factor] : [],
     )
+    const manifest = launch.executablePath
+      ? path.join(build, 'resources/app/package.json')
+      : path.resolve('package.json')
+    console.log('Review benchmark', require(manifest).version)
     app = await _electron.launch({
-      executablePath: path.join(build, 'Blackboard.exe'),
-      args: factor ? ['--force-device-scale-factor=' + factor] : [],
+      ...launch,
       env: desktopEnv(dir),
       timeout: 25000,
     })

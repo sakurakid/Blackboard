@@ -21,10 +21,28 @@ node --import tsx --test tests/output-links.test.ts tests/outputs.test.ts
 
 ## Windows 上迭代
 
-准备 Node.js 24、npm 和 Git for Windows。在项目根目录运行 `npm ci`。开发时用 `npm run dev`，修改依赖或切换到锁文件不同的分支后重新安装。
+准备 Node.js 24、npm 和 Git for Windows。在项目根目录运行 `npm ci`。修改依赖或切换到锁文件不同的分支后重新安装。
+
+### 只验证源码
 
 ```powershell
 npm test
+npm run smoke:dev
+```
+
+`smoke:dev` 每次都先做类型检查和编译。通过后把 `out` 与最小应用清单复制到临时中文路径，用项目依赖里的 Electron 在隔离桌面上验证启动、换人审查和多文件审阅。使用临时数据和模拟 CLI，不需要模型账号、开发服务器或 `dist/windows`。测试不会制作安装包。
+
+```powershell
+npm run smoke:dev -- --only review-win --smoke --files --125 --capture
+npm run smoke:dev -- --only workflow-smoke
+npm run smoke:dev -- --only account-refresh-win --idle
+```
+
+第一条在 125% 缩放下检查文件列表和差异，截图保存到本次新建的 `.local-data/ui-*`。第二条验证临时 Git 项目的工作流程。第三条含五分钟的最小化等待，核对额度查询次数。其他可选场景见[源码测试入口](../tests/windows-dev.cjs)。直接开发时用 `npm run dev`，它会显示窗口。
+
+### 需要验证交付包时
+
+```powershell
 npm run win
 npm run smoke:win
 ```
@@ -41,7 +59,7 @@ npm run smoke:win
 
 ### 在后台验证界面
 
-Windows 上的 `npm run smoke`、`smoke:win`、`zip:win`、`bench:win`、`bench:typing`、`bench:review` 和 `bench:multi` 都经过[测试入口](../tests/windows-desktop.cjs)。需要本机 Windows PowerShell 和允许执行本地脚本的环境。运行时会占用 CPU 和内存。桌面无法创建、继承失败或无法确认输入桌面时，命令会报错退出。直接用 Node 运行单个底层脚本会绕开这层保护。交互式 `npm run dev` 和 `npm start` 仍会在当前桌面显示窗口。
+Windows 上的 `npm run smoke`、`smoke:dev`、`smoke:win`、`zip:win`、`bench:win`、`bench:typing`、`bench:review` 和 `bench:multi` 都经过[测试入口](../tests/windows-desktop.cjs)。需要本机 Windows PowerShell 和允许执行本地脚本的环境。运行时会占用 CPU 和内存。桌面无法创建、继承失败或无法确认输入桌面时，命令会报错退出。直接用 Node 运行单个底层脚本会绕开这层保护。交互式 `npm run dev` 和 `npm start` 仍会在当前桌面显示窗口。
 
 [启动脚本](../tests/windows-desktop.ps1)为每次运行创建单独的 [Win32 桌面](https://learn.microsoft.com/en-us/windows/win32/winstation/desktops)，用 [STARTUPINFO.lpDesktop](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-startupinfow) 指定子进程桌面。先将挂起的测试进程加入独立 [Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)，再恢复进程。运行界面前在子进程核对实际桌面名。退出时关闭 Job，回收本次测试进程树。输出中记录隔离桌面采样数和可见窗口采样数，性能只与相同桌面、缩放和负载条件下的结果比较。
 

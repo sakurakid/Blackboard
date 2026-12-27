@@ -1,6 +1,6 @@
-// Validate rendered controls in the packaged Windows app, using only local fixtures.
+// Validate rendered controls in the compiled Windows app, using only local fixtures.
 const { _electron } = require('playwright-core')
-const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+const { desktopEnv, writeCli, windowsLaunch } = require('./fixture-cli.cjs')
 const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
@@ -101,8 +101,10 @@ async function run() {
   const dpi = process.argv.find((flag) => /^--(100|125|150|175|200)$/.test(flag))
   const scale = dpi ? Number(dpi.slice(2)) / 100 : process.argv.includes('--scale') ? 1.25 : 0
   const app = await _electron.launch({
-    args: scale ? ['--force-device-scale-factor=' + scale] : [],
-    executablePath: path.resolve('dist/windows/Blackboard.exe'),
+    ...windowsLaunch(
+      path.resolve('dist/windows/Blackboard.exe'),
+      scale ? ['--force-device-scale-factor=' + scale] : [],
+    ),
     env: desktopEnv(dir),
     timeout: 25000,
   })

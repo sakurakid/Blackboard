@@ -8,6 +8,7 @@ const { randomUUID } = require('node:crypto')
 
 const targets = new Map([
   ['smoke', ['tests/smoke.cjs']],
+  ['dev', ['tests/windows-dev.cjs']],
   ['suite', ['tests/windows-smoke.cjs']],
   ['zip', ['scripts/portable.cjs']],
   ['performance', ['tests/performance-win.cjs']],
@@ -78,7 +79,7 @@ function child() {
     if (code !== 0) return code
     delete process.env.BB_TEST_NODE
     delete process.env.BB_TEST_REQUEST
-    delete process.env.BB_TEST_DESKTOP
+    if (args[0] !== 'dev') delete process.env.BB_TEST_DESKTOP
     return run(process.execPath, task(args), options)
   } catch (error) {
     fs.writeSync(fd, error.stack + '\n')

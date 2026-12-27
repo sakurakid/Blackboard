@@ -5,7 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
 const { _electron } = require('playwright-core')
-const { desktopEnv, writeCli } = require('./fixture-cli.cjs')
+const { desktopEnv, writeCli, windowsLaunch } = require('./fixture-cli.cjs')
 const { usageMock } = require('./usage-fixture.cjs')
 
 const script = usageMock(String.raw`
@@ -64,7 +64,7 @@ async function run() {
   const bins = ['codex', 'claude', 'agy'].map((k) => writeCli(root, k, script))
   fs.writeFileSync(path.join(root, 'mode'), 'partner-all')
   const app = await _electron.launch({
-    executablePath: env.DESK_APP || path.resolve('dist/windows/Blackboard.exe'),
+    ...windowsLaunch(env.DESK_APP || path.resolve('dist/windows/Blackboard.exe')),
     env,
     timeout: 25000,
   })

@@ -25,6 +25,19 @@ const { _electron } = require('playwright-core'),
   try {
     const p = await app.firstWindow(),
       errors = []
+    if (process.env.BLACKBOARD_DEV_SMOKE === '1' && !process.env.DESK_APP) {
+      const info = await app.evaluate(({ app }) => ({
+        packaged: app.isPackaged,
+        root: app.getAppPath(),
+        data: app.getPath('userData'),
+      }))
+      assert.equal(info.packaged, false)
+      assert.equal(path.resolve(info.root), process.cwd())
+      assert.equal(path.basename(info.data), 'userData')
+      const profile = path.dirname(info.data)
+      assert.equal(path.dirname(profile), path.resolve('.local-data'))
+      assert.match(path.basename(profile), /^smoke-\d+-[a-f0-9]{8}$/)
+    }
     p.setDefaultTimeout(7000)
     p.on('pageerror', (e) => {
       console.error(e)

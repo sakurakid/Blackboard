@@ -43,4 +43,12 @@ function portableEnv(fixture) {
   return env
 }
 
-module.exports = { writeCli, desktopEnv, portableEnv }
+// These Windows scenarios normally launch a packaged executable. Only a
+// development suite running in a temporary copy can opt into the source build.
+function windowsLaunch(executablePath, args = []) {
+  if (!process.env.DESK_APP && process.env.BLACKBOARD_DEV_SMOKE === '1')
+    return { args: [...args, '.'] }
+  return { executablePath, args }
+}
+
+module.exports = { writeCli, desktopEnv, portableEnv, windowsLaunch }

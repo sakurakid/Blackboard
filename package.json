@@ -18,6 +18,7 @@
   "bench:typing": "node tests/windows-desktop.cjs typing",
   "bench:review": "node tests/windows-desktop.cjs review",
   "bench:multi": "node tests/windows-desktop.cjs multi",
+  "smoke:dev": "npm run build && node tests/windows-desktop.cjs dev",
   "smoke:win": "node tests/windows-desktop.cjs suite",
   "zip:win": "node tests/windows-desktop.cjs zip",
   "clean:qa": "node scripts/cleanup.cjs",
