@@ -52,6 +52,11 @@ test('只有显式提供工作目录才开放文件工具，保留本地沙箱�
   )
   const google = args(turn('google'), workspace, logs)
   assert(google.includes('--sandbox') && google.includes('--no-server'))
+  const googleRead = args({ ...turn('google'), mode: '审阅' }, workspace)
+  assert.equal(google[google.indexOf('--print-timeout') + 1], '1810s')
+  for (const flags of [googleRead, args(turn('google'))]) {
+    assert.equal(flags[flags.indexOf('--print-timeout') + 1], '910s')
+  }
   assert.equal(google[google.indexOf('--log-file') + 1], path.join(logs, 'agy.log'))
   const permissions = (argv: string[]) =>
     JSON.parse(argv[argv.indexOf('--settings') + 1]).permissions
@@ -187,6 +192,7 @@ test('带图的 Gemini 仅对当前会话的测试入口授予一次执行权限
     stdin: { write: (s: string) => sent.push(JSON.parse(s)) },
   } as unknown as ChildProcessWithoutNullStreams
   let output = ''
+  const updates: string[] = []
   const receive = googleVision(
     child,
     '/work',
@@ -196,7 +202,21 @@ test('带图的 Gemini 仅对当前会话的测试入口授予一次执行权限
     (a) => (output = a),
     undefined,
     projectChecks,
+    undefined,
+    (u) => updates.push(u.sessionUpdate),
   )
+  const delta = (sessionId: string) =>
+    receive({
+      method: 'session/update',
+      params: {
+        sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: '无效' },
+        },
+      },
+    })
+  delta('')
   receive({ id: 1, result: { agentCapabilities: { promptCapabilities: { image: true } } } })
   receive({
     id: 2,
@@ -220,6 +240,8 @@ test('带图的 Gemini 仅对当前会话的测试入口授予一次执行权限
     })
     return sent.at(-1).result.outcome
   }
+  delta('another')
+  assert.deepEqual(updates, [])
   assert.deepEqual(request('node --test'), { outcome: 'selected', optionId: 'once' })
   assert.equal(request('node --test', 'another').outcome, 'cancelled')
   assert.equal(request('npm test && git commit').outcome, 'cancelled')
@@ -232,6 +254,8 @@ test('带图的 Gemini 仅对当前会话的测试入口授予一次执行权限
     },
   })
   receive({ id: 4, result: { stopReason: 'end_turn' } })
+  delta('one')
+  assert.deepEqual(updates, ['agent_message_chunk'])
   assert.equal(output, '完成')
 })
 

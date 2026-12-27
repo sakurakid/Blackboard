@@ -1,6 +1,7 @@
 import { redact } from '../redact'
 import { partnerId } from '../shared'
 import { capture } from './images'
+import { cliLimit, watchCli } from './cli-timeout'
 import { replyPreview, usedTool } from './reply-preview'
 import { inputPictures, googleVision, claudeInput } from './vision'
 import fs from 'node:fs'
@@ -159,7 +160,8 @@ export function args(r: Run, workspace?: string, dir?: string, allowed = project
       '--output-format',
       'stream-json',
       '--print-timeout',
-      '290s',
+      // Keep a fallback in agy if this process vanishes. Blackboard owns the earlier limit.
+      cliLimit(editable) / 1000 + 10 + 's',
       '--log-file',
       dir ? path.join(dir, 'agy.log') : 'agy.log',
       ...model,
@@ -461,10 +463,11 @@ export function run(
   function stop(reason = '用户已停止') {
     if (stopped) return
     stopped = reason
+    watch.close()
     live.withdraw()
     terminate(false)
   }
-  const timer = setTimeout(() => stop('已达到 5 分钟上限'), 300000)
+  const watch = watchCli(r.provider, !!workspace && r.mode === '修改', stop)
   child.stdin.on('error', () => {})
   const live = replyPreview(r, preview)
   child.once('exit', live.close)
@@ -480,6 +483,7 @@ export function run(
           : '本次图片会话仅使用随消息提供的图片、引用和差异，禁止调用任何工具。材料不够时请指出缺口。\n' +
               prompt,
         (answer, error) => {
+          watch.terminal()
           diagnostic = error || ''
           failed = !!error
           complete = !error
@@ -491,6 +495,7 @@ export function run(
         live.delta,
         workspace && r.mode === '修改' ? allowed : undefined,
         activity,
+        watch.vision,
       )
     : undefined
   if (!vision)
@@ -514,21 +519,13 @@ export function run(
   })
   const lines = createInterface({ input: child.stdout })
   lines.on('line', (line) => {
+    if (stopped) return
     try {
       const item = JSON.parse(line)
       if (receive) {
         receive(item)
         return
       }
-      if (
-        item.type === 'stream_event' &&
-        item.event?.type === 'content_block_delta' &&
-        item.event.delta?.type === 'text_delta'
-      )
-        live.delta(item.event.delta.text)
-      if (item.type === 'response.output_text.delta') live.delta(item.delta)
-      if (!account.native) usage(item, account)
-      activity?.(item)
       const terminal =
         (item.type === 'turn.completed' && r.provider === 'codex') ||
         (item.type === 'result' && r.provider === 'claude' && !item.is_error) ||
@@ -541,6 +538,18 @@ export function run(
         (item.event === 'result' && item.result?.status !== 'SUCCESS')
       )
         failed = true
+      if (terminal || failed) watch.terminal()
+      else watch.event(item)
+      if (stopped) return
+      if (
+        item.type === 'stream_event' &&
+        item.event?.type === 'content_block_delta' &&
+        item.event.delta?.type === 'text_delta'
+      )
+        live.delta(item.event.delta.text)
+      if (item.type === 'response.output_text.delta') live.delta(item.delta)
+      if (!account.native) usage(item, account)
+      activity?.(item)
       const content = capture(r, item, message(item, r.provider), workspace || dir)
       if (content) r.answer = redact(content.slice(0, 180000))
       if (failed || item.type === 'error' || usedTool(item) || (complete && content))
@@ -559,9 +568,11 @@ export function run(
         diagnostic = String(item.result || item.error?.message || item.message || '调用失败')
     } catch {}
   })
-  const reaper = setInterval(() => {
-    if (stopped && !win) terminate(true)
-  }, 1200)
+  const reaper = win
+    ? undefined
+    : setInterval(() => {
+        if (stopped) terminate(true)
+      }, 1200)
   child.on('close', (code) => {
     live.close()
     if (r.provider === 'codex')
@@ -570,7 +581,7 @@ export function run(
           fs.unlinkSync(path.join(dir, 'attachment-' + i + '.' + p.mimeType.split('/')[1]))
         } catch {}
       }
-    clearTimeout(timer)
+    watch.close()
     clearInterval(reaper)
     if (stopped) {
       if (!win) terminate(true)

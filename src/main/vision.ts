@@ -41,6 +41,7 @@ export function googleVision(
   preview?: (text: string) => void,
   checks?: readonly string[],
   activity?: (event: any) => void,
+  progress?: (event: any) => void,
 ) {
   let sessionId = '',
     answer = '',
@@ -62,6 +63,7 @@ export function googleVision(
         const request = m.params?.toolCall
         const once =
           checks &&
+          sessionId &&
           m.params?.sessionId === sessionId &&
           request?.kind === 'execute' &&
           checks.includes(request.rawInput?.CommandLine) &&
@@ -78,8 +80,9 @@ export function googleVision(
             : { error: { code: -32601, message: 'Unavailable' } }
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, ...reply }) + '\n')
       }
-      if (m.method === 'session/update' && m.params?.sessionId === sessionId) {
+      if (m.method === 'session/update' && sessionId && m.params?.sessionId === sessionId) {
         const u = m.params.update
+        progress?.(u)
         if (u?.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
           answer += u.content.text
           preview?.(u.content.text)
