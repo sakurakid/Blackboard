@@ -429,7 +429,7 @@ async function run() {
     const meta = p.locator('.compact-stop')
     assert.match(await meta.innerText(), /Codex/)
     assert((await meta.boundingBox()).height < 40)
-    assert.match(await meta.innerText(), /本步改动了 3 个文件/)
+    assert.match(await meta.innerText(), /当时改动 · 3 个文件/)
     assert.match(await changes.innerText(), /5 个文件/)
     assert.equal(await p.locator('.triage-bar').getAttribute('data-pending-files'), 'true')
     await meta.getByRole('button', { name: '提问资料' }).click()

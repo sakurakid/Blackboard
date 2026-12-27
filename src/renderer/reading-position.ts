@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
 type Anchor = {
   message: string
@@ -74,6 +74,11 @@ export function useReadingPosition(stream: RefObject<HTMLDivElement | null>, id?
   const [paused, setPaused] = useState(false)
   const resume = useRef<() => void>(() => {})
   const remember = useRef<() => void>(() => {})
+  const adjust = useRef<(anchor?: HTMLElement, top?: number) => void>(() => {})
+  const retain = useCallback(
+    (anchor?: HTMLElement, top?: number) => adjust.current(anchor, top),
+    [],
+  )
 
   useLayoutEffect(() => {
     const el = stream.current
@@ -82,6 +87,7 @@ export function useReadingPosition(stream: RefObject<HTMLDivElement | null>, id?
     let pinnedAt = -1
     let restoring = saved.has(id)
     let width = el.clientWidth
+    let height = el.clientHeight
     const follow = (tail: boolean) => {
       atEnd.current = tail
       el.style.overflowAnchor = tail ? 'none' : ''
@@ -89,7 +95,18 @@ export function useReadingPosition(stream: RefObject<HTMLDivElement | null>, id?
     }
     const place = () => {
       const resized = width !== el.clientWidth
+      const reshaped = resized || height !== el.clientHeight
       width = el.clientWidth
+      height = el.clientHeight
+      if (reshaped) {
+        const row = document.activeElement
+        if (
+          row instanceof HTMLElement &&
+          el.contains(row) &&
+          row.hasAttribute('data-reading-anchor')
+        )
+          return adjust.current(row)
+      }
       if (!restoring && !atEnd.current && !resized) return
       const position = saved.get(id)
       const line = position?.anchor && locate(el, position.anchor)
@@ -115,6 +132,23 @@ export function useReadingPosition(stream: RefObject<HTMLDivElement | null>, id?
       if (!position || position.anchor || restoring || el.clientWidth !== width) return
       position.anchor = capture(el)
     }
+    // A user-opened history panel is a reading action. Keep its heading
+    // visible without letting the resize observer jump to a newer reply.
+    adjust.current = (anchor, top) => {
+      if (anchor && el.contains(anchor)) {
+        if (top !== undefined) el.scrollTop += anchor.getBoundingClientRect().top - top
+        if (anchor.hasAttribute('data-reading-anchor'))
+          anchor.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+        const bounds = el.getBoundingClientRect()
+        const row = anchor.getBoundingClientRect()
+        const below = row.bottom + Math.min(120, bounds.height / 2) - bounds.bottom
+        if (row.top < bounds.top) el.scrollTop += row.top - bounds.top
+        else if (below > 0) el.scrollTop += below
+      }
+      pinnedAt = -1
+      track()
+      mark()
+    }
     remember.current = mark
     resume.current = () => {
       saved.delete(id)
@@ -133,9 +167,15 @@ export function useReadingPosition(stream: RefObject<HTMLDivElement | null>, id?
       el.removeEventListener('scroll', track)
       el.removeEventListener('scrollend', mark)
       observer.disconnect()
-      resume.current = remember.current = () => {}
+      resume.current = remember.current = adjust.current = () => {}
     }
   }, [id, stream])
 
-  return { paused, atEnd, latest: () => resume.current(), remember: () => remember.current() }
+  return {
+    paused,
+    atEnd,
+    retain,
+    latest: () => resume.current(),
+    remember: () => remember.current(),
+  }
 }

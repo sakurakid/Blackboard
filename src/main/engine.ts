@@ -24,7 +24,12 @@ import { recipientRevision } from './pair'
 import { reviewTree } from './review-stamp'
 import { projectEvidence, reviewRequests, selectedAnswer, thread, threadView } from './thread'
 import { History, durableRun } from './history'
-import { inspectStepDiffs, saveStepDiffs, verifiedStepDiffs } from './step-diffs'
+import {
+  inspectStepDiffs,
+  previewStepDiff,
+  saveStepDiffs,
+  verifiedStepDiffs,
+} from './step-diffs'
 import { InterruptedReplies } from './reply-preview'
 import { PendingSaves, saveReason, type LogTarget } from './pending'
 import {
@@ -586,6 +591,13 @@ export class Engine {
     ref: Pick<Run, 'files' | 'diffKey'> | undefined = t.runs.find((r) => r.id === id),
   ) {
     return verifiedStepDiffs(this.root, t.id, id, ref)
+  }
+  stepDiff(id?: string, step?: string, file?: string) {
+    const task = id && id === this.db.current && this.db.tasks.find((t) => t.id === id)
+    const run = task && task.runs.find((r) => r.id === step)
+    if (!task || !run || typeof file !== 'string' || !file || file.length > 512)
+      throw Error('任务或步骤已变化，请重新打开')
+    return previewStepDiff(this.root, task.id, run, file)
   }
   // A step window can outlive the selection. Keep only its owner ID, never
   // the whole thread, so refreshing it cannot wake unrelated tasks.

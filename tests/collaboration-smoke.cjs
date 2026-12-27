@@ -120,6 +120,13 @@ if(input==='实现账单导出'){
     const first = (await invoke('get')).tasks[0]
     assert.equal(first.runs.filter((r) => r.state === '已完成').length, 1)
     assert.equal(first.runs.find((r) => r.state === '失败').provider, 'claude')
+    const history = page.locator('.step-toggle').first()
+    assert.match(await history.innerText(), /当时改动.*独立步骤 · 未合入/s)
+    await history.click()
+    await page.locator('.step-file').filter({ hasText: 'export.mjs' }).click()
+    await page.locator('.step-preview').getByText(/export default 100/).waitFor()
+    await capture('step-isolated')
+    await history.click()
     await page.getByText('仅提交工作树改动').click()
     await page
       .locator('dialog[open]')
@@ -141,6 +148,14 @@ if(input==='实现账单导出'){
     assert.equal(after.test.state, '失败')
     assert.equal(fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n').length, 5)
     assert.equal(await page.locator('article .question').count(), 1)
+    assert.match(await history.innerText(), /当时改动 · 2 步/)
+    assert.doesNotMatch(await history.innerText(), /未合入/)
+    await history.click()
+    assert.equal(await page.locator('.step-group').count(), 2)
+    await page.locator('.step-file').filter({ hasText: 'export.test.mjs' }).click()
+    await page.locator('.step-preview').getByText(/amount-mismatch/).waitFor()
+    await capture('step-merged')
+    await history.click()
     await box.fill('保留这条草稿')
     await page.locator('.result .fix-tests').click()
     await page.waitForFunction(() =>

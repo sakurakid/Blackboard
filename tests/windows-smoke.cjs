@@ -26,6 +26,7 @@ const scenarios = [
   ['outputs-smoke'],
   ['collaboration-smoke'],
   ['pair-win'],
+  ['step-history-win'],
   ['pair-win', '--focus'],
   ['quick-review-win'],
   ['quick-review-win', '--dual'],

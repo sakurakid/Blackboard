@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('desk', {
   reloadView: () => ipcRenderer.send('reload-view'),
   runContext: (id: string, step: string) =>
     ipcRenderer.invoke('desk', { action: 'runContext', id, step }),
+  stepDiff: (id: string, step: string, value: string) =>
+    ipcRenderer.invoke('desk', { action: 'stepDiff', id, step, value }),
   inspect: () => ipcRenderer.invoke('desk', { action: 'inspect' }),
   image: (value: string) => ipcRenderer.invoke('desk', { action: 'image', value }),
   previewReview: (id: string, directKey: string) =>

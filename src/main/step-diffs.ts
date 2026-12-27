@@ -2,7 +2,7 @@ import { isUtf8 } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Run, RunView } from '../shared'
+import type { Run, RunView, StepDiffPreview } from '../shared'
 import { redact } from '../redact'
 import { atomic, isPlainPath, readBytes, validatePath } from './workspace'
 
@@ -84,4 +84,28 @@ export function verifiedStepDiffs(root: string, task: string, step: string, ref?
   const result = inspectStepDiffs(root, task, step, ref)
   if (result.notice) throw Error(result.notice)
   return result.changes
+}
+
+// The renderer gets one bounded text preview, never a path it can open or a
+// second copy of the whole step. Re-read on every selection to detect changes.
+export function previewStepDiff(
+  root: string,
+  task: string,
+  run: Run,
+  file: string,
+): StepDiffPreview {
+  if (!run.native || run.state === '执行中' || !run.files?.includes(file))
+    throw Error('这份文件不在本步记录中')
+  const { changes, notice } = inspectStepDiffs(root, task, run.id, run)
+  const entry = changes.find((item) => item.path === file)
+  if (!entry) return { text: '', notice: notice || damaged }
+  const start = entry.diff.indexOf('\n@@ ')
+  const content = start < 0 ? entry.diff : entry.diff.slice(start + 1)
+  const lines = content.slice(0, 32_000).split('\n', 241)
+  const clipped = lines.length > 240 || content.length > 32_000
+  const text = lines
+    .slice(0, 240)
+    .join('\n')
+    .replace(/[\uD800-\uDBFF]$/, '')
+  return { text, notice, clipped }
 }

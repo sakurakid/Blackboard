@@ -21,6 +21,7 @@ import {
   type Task,
   type Run,
 } from '../shared'
+import { StepChanges, useStepHistory, type StepHistory } from './step-history'
 import { sameAnswer } from './same-answer'
 import { Opinion, QuoteButton } from './review-quote'
 import { CopyText, PreviewImage, Rich } from './outputs'
@@ -227,8 +228,10 @@ function Answer({
   show,
   grouped,
   compact,
+  records,
 }: {
   run: Run
+  records?: React.ReactNode
   show: (id: string) => void
   grouped?: boolean
   compact?: boolean
@@ -275,11 +278,9 @@ function Answer({
         {(run.dispatch?.direct?.kind === 'review' || run.dispatch?.direct?.kind === 'pair') && (
           <ReviewBadge run={run} show={show} />
         )}
-        {run.files?.length && (!run.native || grouped) ? (
+        {run.files?.length && !run.native ? (
           <span title={run.files.join('、')} className="role ellipsis">
-            {run.native
-              ? (run.isolated ? '未合入 · ' : '本步 ') + run.files.length + ' 个文件'
-              : run.files.join('、')}
+            {run.files.join('、')}
           </span>
         ) : null}
         {run.preview && <small title="仍在执行，结束前内容可能改变">预览</small>}
@@ -316,9 +317,7 @@ function Answer({
           <small>已放弃，未写入</small>
         )}
       </div>
-      {compact && run.native && !!run.files?.length && (
-        <small title={run.files.join('、')}>本步改动了 {run.files.length} 个文件</small>
-      )}
+      {records}
       <div className="row msg-tools">
         {!run.dispatch && (run.state === '失败' || run.state === '已中断') && <RecallSlot />}
         {text && <CopyText title="复制回复" text={text} />}
@@ -402,8 +401,10 @@ function Turn({
   runs,
   show,
   compact,
+  history,
 }: {
   runs: Run[]
+  history: StepHistory
   show: (id: string) => void
   compact: boolean
 }) {
@@ -417,12 +418,20 @@ function Turn({
   const links =
     !active && (comparison || dual) && finished.length >= 2 && finished.some(needsNavigation)
   const native = runs.some((r) => r.native)
-  const isolated = runs.find((r) => r.isolated && r.files?.length)
+  const writers = native && !active ? runs.filter((r) => r.native && r.files?.length) : []
   const grouped =
     !dual &&
     dispatch &&
     dispatch.steps.length > 1 &&
     (native ? active || !!failure || runs.some((r) => r.files?.length) : first.mode === '修改')
+  const records = writers.length ? (
+    <StepChanges
+      key={history.task}
+      runs={writers}
+      history={history}
+      grouped={runs.length > 1}
+    />
+  ) : null
   const outcome = runs.at(-1)!.answer
   const applied = !native && /（已写入 ([^\n]+)）$/.exec(outcome)
   const exchanges = dispatch?.steps.filter((s) => s.advice) ?? []
@@ -484,7 +493,14 @@ function Turn({
         </details>
       )}
       {answers.map((r) => (
-        <Answer key={r.id} run={r} show={show} grouped={!!grouped} compact={compact} />
+        <Answer
+          key={r.id}
+          run={r}
+          show={show}
+          grouped={!!grouped}
+          compact={compact}
+          records={compact ? records : undefined}
+        />
       ))}
       {grouped && applied && (
         <small className="applied-files">
@@ -499,11 +515,7 @@ function Turn({
       {first.reviewGap && (
         <small className="turn-note review-wait">待复核 · {first.reviewGap}</small>
       )}
-      {native && !active && isolated && (
-        <button className="row unmerged" onClick={() => window.desk.openRun(isolated.id)}>
-          查看未合入任务分支的改动 <ExternalLink />
-        </button>
-      )}
+      {!compact && records}
       {failure && !active && !compact && (dispatch || native) && (
         <small className="turn-note">
           {native
@@ -536,6 +548,7 @@ export function commitAnchor(task: Task) {
 const MemoTurn = React.memo(
   Turn,
   (a, b) =>
+    a.history === b.history &&
     a.show === b.show &&
     a.compact === b.compact &&
     a.runs.length === b.runs.length &&
@@ -544,6 +557,7 @@ const MemoTurn = React.memo(
 
 export function Turns({
   task,
+  retain,
   compactRun,
   snapshot,
   show,
@@ -556,6 +570,7 @@ export function Turns({
   busy,
 }: {
   task: Task
+  retain: StepHistory['retain']
   compactRun?: string
   snapshot?: string
   show: (id: string) => void
@@ -569,6 +584,7 @@ export function Turns({
 }) {
   // Input edits do not replace the snapshot. Reuse groups until the worker
   // sends a new runs array. Pin must always use the current task and draft.
+  const history = useStepHistory(task.id, retain)
   const chooser = useRef(choose)
   const pinRef = useRef(pin)
   React.useLayoutEffect(() => {
@@ -607,6 +623,7 @@ export function Turns({
               <SummaryAction.Provider value={g === groups.at(-1) ? summary : null}>
                 <RecallAction.Provider value={g === groups.at(-1) ? recall : null}>
                   <MemoTurn
+                    history={history}
                     runs={g}
                     show={show}
                     compact={g.length === 1 && g[0].id === compactRun}

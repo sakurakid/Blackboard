@@ -219,6 +219,7 @@ export type PreviewFrame = {
   sequence: number
   text: string
 }
+export type StepDiffPreview = { text: string; notice?: string; clipped?: boolean }
 export type RunView = {
   title: string
   interrupted?: string
@@ -468,6 +469,7 @@ declare global {
       output: (id: string, value: string, intent?: OutputIntent) => Promise<OutputResult>
       openRun: (id: string) => Promise<void>
       runContext: (task: string, step: string) => Promise<string>
+      stepDiff: (task: string, step: string, file: string) => Promise<StepDiffPreview>
       inspect: () => Promise<RunView>
       image: (key: string) => Promise<string>
       previewReview: (id: string, key: string) => Promise<ReviewPreview>

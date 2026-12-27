@@ -585,7 +585,7 @@ function App() {
   const t = selectedTask(db),
     d = db?.detail,
     p = db?.projects.find((x) => x.id === t?.pid)
-  const { paused, atEnd, latest, remember } = useReadingPosition(
+  const { paused, atEnd, latest, remember, retain } = useReadingPosition(
     stream,
     offline ? undefined : t?.id,
   )
@@ -2697,6 +2697,7 @@ function App() {
                 >
                   <Turns
                     task={t}
+                    retain={retain}
                     compactRun={triage?.compactRun}
                     summary={d.comparison && followUp}
                     snapshot={snapshot}

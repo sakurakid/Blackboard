@@ -200,15 +200,6 @@ article.turn:first-of-type {
 .turn-note:empty {
   display: none;
 }
-.turn .unmerged {
-  font-size: 12px;
-  color: var(--gold);
-  margin: 6px -5px 0;
-  padding: 4px 5px;
-}
-.turn .unmerged svg.lucide {
-  width: 13px;
-}
 .answer > .excerpt {
   max-height: 9em;
   mask-image: linear-gradient(#000 78%, transparent);

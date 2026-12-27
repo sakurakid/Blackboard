@@ -1,0 +1,138 @@
+.step-history {
+  margin-top: 1px;
+  max-width: 100%;
+  min-width: 0;
+}
+.step-toggle {
+  max-width: 100%;
+  margin-left: -6px;
+  padding: 5px 6px;
+  min-height: 29px;
+  gap: 7px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #b7bfd0;
+}
+.step-toggle svg.lucide {
+  width: 15px;
+  height: 15px;
+  color: var(--blue);
+}
+.step-toggle svg.lucide:last-of-type {
+  width: 13px;
+  color: var(--dim);
+}
+.step-toggle[aria-expanded='true'] svg:last-of-type {
+  transform: rotate(180deg);
+}
+.step-toggle[aria-expanded='true'],
+.step-body .step-file[aria-expanded='true']:not(:disabled) {
+  color: var(--blue);
+}
+.step-toggle small,
+.step-file small {
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+}
+.step-file small {
+  margin-inline-start: auto;
+}
+.step-body .step-file[aria-expanded='true']:not(:disabled) {
+  position: sticky;
+  top: -5px;
+  scroll-margin-bottom: min(125px, 23vh);
+  background: #20242c;
+}
+.compact-stop .step-history {
+  display: contents;
+}
+.compact-stop .step-toggle {
+  margin: 0;
+  font-size: 12px;
+}
+.compact-stop .step-body {
+  flex: 1 0 100%;
+  order: 1;
+}
+.step-body {
+  padding: 5px;
+  margin-top: 4px;
+  max-height: min(394px, 45vh);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.step-preview > small {
+  display: block;
+  padding: 3px 9px 5px;
+  font-size: 12px;
+}
+.step-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px 4px;
+  color: var(--text);
+  font-size: 13px;
+}
+.step-heading small {
+  white-space: nowrap;
+}
+.step-group + .step-group {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.step-file {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 32px;
+  gap: 7px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.step-file svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+.step-file[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.step-preview {
+  margin: 1px 3px 5px;
+}
+.step-preview pre {
+  margin: 0;
+  font:
+    12px/1.65 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  user-select: text;
+  background: var(--canvas);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.step-preview pre > div {
+  padding: 0 10px;
+}
+.step-preview .boundary {
+  color: var(--dim);
+}
+.step-preview .location {
+  background: #a3c6ff0b;
+  color: var(--blue);
+}
+.step-preview .plus {
+  background: #60c38415;
+  color: #a7e6bd;
+}
+.step-preview .minus {
+  background: #e5677217;
+  color: #ffb6b8;
+}

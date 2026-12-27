@@ -84,6 +84,10 @@ port.on('message', async ({ data: { key, c, visibility } }) => {
       port.postMessage({ key, value })
       return
     }
+    if (c.action === 'stepDiff') {
+      port.postMessage({ key, value: engine.stepDiff(c.id, c.step, c.value) })
+      return
+    }
     if (c.action === 'previewReview') {
       port.postMessage({ key, value: engine.previewReview(c.id, c.directKey) })
       return

@@ -553,6 +553,75 @@ test('切换任务后再刷新步骤窗口，不读取其他任务历史', (ctx)
   assert(lazy(reopened.db.tasks.find((x) => x.id === bad.id)!))
 })
 
+test('只取当前任务当时记录的一份文件，工作树覆盖、重开和旧记录互不混淆', (ctx) => {
+  const { e, t, root } = setup(ctx)
+  const run = entry({ native: true, mode: '修改', files: ['安装.md', 'another.ts'] })
+  t.runs.push(run)
+  e.record(t, run)
+  e.saveDiffs(t, run, [
+    { path: '安装.md', diff: 'diff --git a/安装.md b/安装.md\n@@ -1 +1 @@\n-旧\n+当时正文' },
+    { path: 'another.ts', diff: '另一份记录'.repeat(8000) },
+  ])
+  e.save()
+  const record = path.join(root, 'tasks', t.id, 'runs', run.id, 'diffs.json')
+  const bytes = fs.readFileSync(record, 'utf8')
+  const get = (engine: Engine, file = '安装.md') => engine.stepDiff(t.id, run.id, file)
+  fs.writeFileSync(path.join(t.dir, '安装.md'), '后来的工作树')
+  const first = get(e)
+  assert.equal(first.text, '@@ -1 +1 @@\n-旧\n+当时正文')
+  assert(!first.notice && !first.clipped)
+  assert(!JSON.stringify(first).includes('另一份记录'))
+  assert(!JSON.stringify(desktopSnapshot(e.snapshot())).includes('当时正文'))
+  assert.throws(() => get(e, '../安装.md'), /不在本步/)
+  assert.throws(() => get(e, 'another.TS'), /不在本步/)
+  assert.throws(() => e.stepDiff(t.id, '../x', '安装.md'), /已变化/)
+  const reopened = new Engine(root)
+  assert.deepEqual(get(reopened), first)
+  assert(get(reopened, 'another.ts').clipped)
+  assert.equal(get(reopened, 'another.ts').text.length, 32000)
+  fs.writeFileSync(record, bytes.replace('另一份记录', '替换的内容'))
+  const corrupt = get(reopened)
+  assert(!corrupt.text)
+  assert.match(corrupt.notice || '', /损坏/)
+  fs.writeFileSync(record, bytes)
+  delete run.diffKey
+  const legacy = get(e)
+  assert.equal(legacy.text, first.text)
+  assert.match(legacy.notice || '', /未核验/)
+  fs.unlinkSync(record)
+  assert.match(get(e).notice || '', /缺失/)
+  e.handle({ action: 'quick', id: t.id })
+  assert.throws(() => get(e), /任务或步骤/)
+  assert.throws(() => e.stepDiff(e.db.current, run.id, '安装.md'), /任务或步骤/)
+  assert.equal(fs.readFileSync(path.join(t.dir, '安装.md'), 'utf8'), '后来的工作树')
+})
+
+test('预览只显示有限行数和长度，执行中与非原生记录不能出现在历史预览中', (ctx) => {
+  const { e, t } = setup(ctx)
+  const run = entry({
+    native: true,
+    mode: '修改',
+    files: ['one.txt', 'two.txt'],
+    isolated: true,
+    state: '失败',
+  })
+  t.runs.push(run)
+  e.saveDiffs(t, run, [
+    { path: 'one.txt', diff: '一行\n'.repeat(480) + '末尾' },
+    { path: 'two.txt', diff: 'a'.repeat(31999) + '🙂end' },
+  ])
+  const read = (file = 'one.txt') => e.stepDiff(t.id, run.id, file)
+  assert.equal(read().text.split('\n').length, 240)
+  assert(read().clipped)
+  assert.equal(read('two.txt').text, 'a'.repeat(31999))
+  assert(read('two.txt').clipped)
+  run.state = '执行中'
+  assert.throws(() => read(), /不在本步/)
+  run.state = '已完成'
+  run.native = false
+  assert.throws(() => read(), /不在本步/)
+})
+
 test('普通桌面快照不重复发送历史资料，按当前任务精确回看，重启保真且拒绝过期步骤', async (ctx) => {
   const { e, t, root } = setup(ctx)
   const first = entry({ context: '原始材料 ①\\n第 1 行\n' + '仅供历史回看。'.repeat(12000) })
