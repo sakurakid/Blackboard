@@ -25,7 +25,9 @@ if (!index) {
 } else {
   fs.writeFileSync('docs/升级说明.md','先导出设置，再更新客户端。\n')
 }
-const text = index ? '已补上导出设置的步骤。' : '补充了升级说明和检查记录。'
+const text = index
+  ? '**升级说明**\n\n已补上导出设置的步骤。\n\n| 文件 | 状态 |\n| --- | --- |\n| 升级说明 | 导出顺序已核对 |\n\n请先备份配置。'
+  : '补充了升级说明和检查记录。'
 console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text}}))
 console.log(JSON.stringify({type:'turn.completed'}))
 `
@@ -75,6 +77,16 @@ console.log(JSON.stringify({type:'turn.completed'}))
     await toggle.first().waitFor()
     await send('修改说明，补充导出设置')
     await toggle.nth(1).waitFor()
+    // Paragraph spacing in a short result must not hide the table or its conclusion.
+    const report = p.locator('.answer').filter({ hasText: '导出顺序已核对' })
+    await report.locator('td').filter({ hasText: '导出顺序已核对' }).waitFor()
+    assert.equal(await report.locator('.excerpt,.unfold').count(), 0)
+    await box.press(process.platform === 'darwin' ? 'Meta+f' : 'Control+f')
+    const find = p.getByLabel('查找当前对话', { exact: true })
+    await find.fill('导出顺序已核对')
+    await p.locator('.thread-find').getByText('1 / 1', { exact: true }).waitFor()
+    await find.press('Escape')
+    await shot('short-table')
     await box.fill('待发送的备忘')
     const snapshot = await request({ action: 'get' })
     const state = snapshot.tasks.find((x) => x.id === task)

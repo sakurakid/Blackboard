@@ -8,6 +8,14 @@ export function plainReply(text: string) {
   )
 }
 
+// Markdown paragraph spacing can double the line count of a short reply.
+// Keep a physical bound too, since blank lines in a code fence are visible.
+export function longWorkReply(text: string) {
+  if (text.length > 360) return true
+  const lines = text.split('\n')
+  return lines.length > 16 || (lines.length > 8 && lines.filter((line) => line.trim()).length > 8)
+}
+
 // Cheap eligibility checks only. Markdown + KaTeX still parse the source.
 // Fenced examples, inline code and prices should not pull in the math renderer.
 export function mayHaveMath(text: string) {

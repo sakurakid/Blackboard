@@ -25,7 +25,7 @@ import { StepChanges, useStepHistory, type StepHistory } from './step-history'
 import { sameAnswer } from './same-answer'
 import { Opinion, QuoteButton } from './review-quote'
 import { CopyText, PreviewImage, Rich } from './outputs'
-import { summary } from './formatting'
+import { longWorkReply, summary } from './formatting'
 import { Logo } from './provider-logo'
 
 function Question({ run }: { run: Run }) {
@@ -267,7 +267,7 @@ function Answer({
     !run.preview &&
     run.native &&
     (grouped || !!run.files?.length) &&
-    (text.length > 360 || text.split('\n').length > 8)
+    longWorkReply(text)
   return (
     <section
       className={compact ? 'message compact-stop' : 'message'}

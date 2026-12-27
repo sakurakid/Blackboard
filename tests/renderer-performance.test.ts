@@ -11,7 +11,18 @@ import {
   RefreshQueue,
   workspaceView,
 } from '../src/renderer/refresh'
-import { mayHaveMath, optionalModule } from '../src/renderer/formatting'
+import { longWorkReply, mayHaveMath, optionalModule } from '../src/renderer/formatting'
+
+test('写入结果按非空行折叠，长表、长段和保留大量空行的代码仍可收起', () => {
+  const report = '**清单**\n\n已核对 48 份文档。\n \n| 目录 | 文件数 |\n| --- | ---: |\n| docs | 48 |\n\n本轮结束。'
+  assert.equal(longWorkReply(report), false)
+  assert.equal(longWorkReply(report.replaceAll('\n', '\r\n')), false)
+  assert.equal(longWorkReply(Array(8).fill('一行').join('\n\n')), false)
+  assert.equal(longWorkReply(Array(9).fill('| a | b |').join('\n')), true)
+  assert.equal(longWorkReply('段'.repeat(360)), false)
+  assert.equal(longWorkReply('段'.repeat(361)), true)
+  assert.equal(longWorkReply('~~~ts\nstart' + '\n'.repeat(20) + 'end\n~~~'), true)
+})
 
 test('追加回复时，仅复用字段完全相同的已完成独立回答', () => {
   const reply = {
