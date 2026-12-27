@@ -224,20 +224,26 @@ export function triageState(
         title: '查看型号和剩余额度，选择后由你发送。同账号的多个型号可能共用额度',
       })
     } else if (limit) badge = '上次 ' + limit
-    const plain =
+    const emptyReply =
       r === task.runs.at(-1) &&
-      !r.dispatch &&
       !r.isolated &&
       !r.reviewGap &&
       !r.answer &&
       !r.preview &&
       !r.images?.length
+    const partner =
+      r.dispatch?.direct?.kind === 'partner' &&
+      r.dispatch.steps.length === 1 &&
+      r.dispatch.steps[0].readonly &&
+      r.mode !== '修改' &&
+      !r.files?.length
     // The full diagnosis stays next to the reply. Never change the strip
     // on scroll or shorten another step's evidence.
-    if (plain && r.state === '失败' && summary && summary === r.error)
+    if (emptyReply && (!r.dispatch || partner) && r.state === '失败' && summary === r.error)
       summary = cliIssueLabel(summary) ?? summary
     if (
-      plain &&
+      emptyReply &&
+      !r.dispatch &&
       r.state === '已中断' &&
       (stopped ||
         (summary === r.error &&

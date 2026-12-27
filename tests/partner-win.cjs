@@ -289,6 +289,10 @@ async function run() {
     assert.equal(sent().length, 1)
     assert.equal(await input.inputValue(), draft)
     assert(await send.isDisabled())
+    const failure = 'CLI 未发出完成事件，回答可能不完整，请重试。'
+    assert.equal(await p.locator('.triage-bar .triage-summary').textContent(), '未确认完成')
+    assert.equal(await p.locator('.message .issue').textContent(), failure)
+    assert.equal(await p.getByText(failure, { exact: true }).count(), 1)
     await capture('partner-failure')
     await context.click()
     await receiver.getByText('待确认').waitFor()

@@ -747,6 +747,27 @@ test('最近的普通失败只归纳内置提示，保留正文与不明确的�
   ]) {
     assert.equal(show(other), other)
   }
+  const partner: Run['dispatch'] = {
+    id: 'ask',
+    index: 0,
+    steps: [{ provider: 'google', instruction: '只读提问', readonly: true }],
+    message: '看看这个思路',
+    direct: { kind: 'partner', providers: ['google'] },
+  }
+  const probe = (fields: Partial<Run>) =>
+    show(read, { provider: 'google', dispatch: partner, ...fields })
+  assert.equal(probe({}), '未确认完成')
+  assert.equal(probe({ mode: '审阅' }), '未确认完成')
+  for (const fields of [
+    { mode: '修改' as const },
+    { files: ['README.md'] },
+    { answer: '回复片段' },
+    { preview: '草稿' },
+    { dispatch: { ...partner, steps: [{ ...partner.steps[0], readonly: false }] } },
+    { dispatch: { ...partner, steps: [...partner.steps, partner.steps[0]] } },
+    { dispatch: { ...partner, direct: { ...partner.direct!, kind: 'compare' as const } } },
+  ])
+    assert.equal(probe(fields), read)
   assert.equal(show('HTTP 429', { limitReason: 'request' }), '')
 })
 
