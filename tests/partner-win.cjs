@@ -95,7 +95,11 @@ async function run() {
     assert.deepEqual(await amounts.allTextContents(), ['62%', '76%', '39%'])
     assert.equal(await p.evaluate(() => devicePixelRatio), scale)
     await footer.click()
-    await panel.locator('[data-provider=partner] summary').click()
+    await panel
+      .locator('[data-provider=partner] .quota-families')
+      .getByText(/Sonnet/)
+      .first()
+      .waitFor()
     assert.equal(await panel.locator('.quota-families button').count(), 0)
     assert.equal((await state()).tasks.length, 0)
     await p.keyboard.press('Escape')
@@ -109,11 +113,11 @@ async function run() {
     await footer.click()
     await panel
       .locator('[data-provider=partner]')
-      .getByText('共享额度', { exact: true })
+      .getByText('组内型号共用', { exact: true })
       .waitFor()
     const group = panel.locator('[data-provider=partner]')
     assert.deepEqual(await group.locator('.meter b').allTextContents(), ['39%', '71%'])
-    assert.match(await group.innerText(), /2 个型号/)
+    assert.equal(await group.locator('.quota-families button').count(), 2)
     await capture('partner-overview')
     assert(
       await panel.evaluate((el) => {
@@ -125,8 +129,10 @@ async function run() {
       }),
       '三组额度和未登录提示要完整显示',
     )
-    await group.locator('summary').click()
-    assert.match(await group.innerText(), /Claude Opus 5.5.*Claude Sonnet 5.5/s)
+    assert.deepEqual(await group.locator('.quota-families .grow').allInnerTexts(), [
+      'Claude Opus 5.5',
+      'Claude Sonnet 5.5',
+    ])
     const opus = group.locator('.quota-families button').filter({ hasText: 'Opus' })
     await capture('quota-families')
     assert.equal(await opus.locator('small').innerText(), '2 档')
@@ -158,11 +164,11 @@ async function run() {
     assert.equal((await state()).tasks[0].direct, undefined)
     await p.getByRole('button', { name: '返回额度面板' }).click()
     await panel.waitFor()
+    assert(await panel.evaluate((el) => el.contains(document.activeElement)))
     await p.keyboard.press('Escape')
     await refresh('start')
     await third.filter({ hasText: '39%' }).waitFor()
     await footer.click()
-    await group.locator('summary').click()
     await opus.click()
     await scope.press('ArrowDown')
     await scope.press('ArrowDown')
@@ -172,7 +178,11 @@ async function run() {
     assert.equal(await scoped.locator('select').inputValue(), 'claude-opus-low')
     assert.equal(sent().length, 0)
     await footer.click()
-    await group.locator('summary').click()
+    await group
+      .locator('.quota-families [aria-current=true]')
+      .filter({ hasText: 'Opus' })
+      .waitFor()
+    assert.equal(await panel.locator('[aria-current=true]').count(), 1)
     assert.equal(await group.locator('.quota-families button').count(), 0)
     await p.keyboard.press('Escape')
     await scoped.getByRole('button', { name: '取消本轮指定' }).click()
@@ -314,8 +324,10 @@ async function run() {
       '四组额度需同排，分隔线两侧留白一致',
     )
     await contained()
-    assert.equal(await footer.locator('.quota-ring:visible').count(), 0)
+    assert.equal(await footer.locator('.quota-window').count(), 3)
     assert.equal(await amounts.count(), 3)
+    await p.mouse.move(60, 30)
+    await input.focus()
     await capture('partner-four')
     await input.press('Enter')
     await confirm.click()

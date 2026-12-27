@@ -232,7 +232,7 @@ Windows x64 本机一次 15 分钟的源码实测（基于 `8f5a8b1`）中，16 
 - [任务栏](previews/windows/navigation.png)比阅读区暗一阶，普通任务只留标题，当前项用浅底。悬停、键盘聚焦和触摸可用项目右侧的 ＋。无项目时只显示一个「打开项目」，取消选目录后仍可输入。布局参考 [Linear 的界面调整](https://linear.app/now/how-we-redesigned-the-linear-ui)。[几何测试](../tests/sidebar-layout.cjs)核对普通任务与运行中任务的标题起点和宽高一致。
 - [选模型、写重点、发审查](previews/windows/quick-review-draft.png)在同一输入区。文件、网页、测试与提交留在上面。对照稿在 834×503 窗口把操作拆成两排时，正文只剩 258 像素。保留一排后正文高 293，输入区高 89，普通窗口输入区高 105。蓝色审查与淡紫色发送相隔 16 像素。用户提问靠右，回复正文字号为 15 像素。
 - [提示](previews/windows/quick-review-hint.png)使用 Chromium 的[原生悬停与焦点触发](https://developer.mozilla.org/en-US/docs/Web/API/Popover_API/Using_interest_invokers)，保持在输入区上方，Esc 收起，焦点留在原按钮。参考 [W3C 对临时内容的说明](https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus.html)。[换人审查测试](../tests/quick-review-win.cjs)核对选择者、提示与 CLI 实际型号，空白可审查，有草稿则用作审查重点。
-- [右下角](previews/windows/quota-summary.png)保留每组额度名称、有效时段和百分比，及时读数才附小环。测试区分实时、手动、缓存、未知和用尽，四组并列时先保留文字。侧栏和审查重点场景按 100%、125%、150%、175%、200% 缩放抽测。
+- [右下角](previews/windows/quota-summary.png)显示各组名称、最低剩余百分比和对应时段。测试区分实时、手动、缓存、未知和用尽，四组并列时保持文字同排。侧栏和审查重点场景按 100%、125%、150%、175%、200% 缩放抽测。
 - [三项目打包测试](../tests/project-load-win.cjs)按新、旧、旧、新各跑一轮，旧版为 0.10.6。三个模拟 CLI 同时输出时，应用私有内存两次分别为 372.9、372.3 MiB → 371.6、372.2 MiB，另有 CLI 约 64 MiB。代码切换中位数为 91.6、79.75 → 89.45、91 毫秒，文档 6.6、6.35 → 6.5、6.4 毫秒，中文组字 P95 为 4.7、5 → 4.7、4.3 毫秒。样本仅作回归观察。
 
 ### 0.10.6 切回有改动的工作树
@@ -330,10 +330,10 @@ Windows x64 本机一次 15 分钟的源码实测（基于 `8f5a8b1`）中，16 
 
 ### 0.9.6 额度栏与型号清单
 
-- 在同一批 Windows 场景中试排了文字分隔和图标搭配细进度线的两种版式。参考 [VS Code 状态栏](https://code.visualstudio.com/api/ux-guidelines/status-bar)的短标签建议，保留[额度组名、时段、数字](previews/windows/quota-summary.png)。用量条和服务图标只在面板显示。Claude Code 与[经反重力共用额度的型号](previews/windows/partner-four.png)分列。
+- 在同一批 Windows 场景中试排了文字分隔和图标搭配细进度线的两种版式。参考 [VS Code 状态栏](https://code.visualstudio.com/api/ux-guidelines/status-bar)的短标签建议，保留[额度组名、剩余数字和时段](previews/windows/quota-summary.png)。用量条和服务图标只在面板显示。Claude Code 与[经反重力共用额度的型号](previews/windows/partner-four.png)分列。
 - 全部未知、全部读取中或全部过期时把相同的状态合并一次，每个名字仍可见。混合状态仍分别标出[未知与用尽](previews/windows/quota-three.png)。来源为记录或缓存时逐项说明。过期的数字只在[面板](previews/windows/quota-stale.png)里显示，并注明上次读取时间。
-- 面板从左到右核对时段、百分比、进度条、重置时间。折叠清单给出型号数量和最多两个示例，展开后[长名称换行](previews/windows/quota-long.png)。换账号和查看型号不会发送请求给模型。
-- 本地模拟额度与 CLI，在 100%、125%、150%、175%、200% 缩放下检查四组同排、分隔线、最小窗口、面板边界、49 字长型号、已退出登录、0%、不足 1%、缓存与读数过期。用 `tests/partner-win.cjs` 验证额度与本轮只读授权，`tests/quota-win.cjs` 验证账号切换、清单和草稿。
+- 面板从左到右核对时段、百分比、进度条、重置时间。折叠时给出最多三个型号，当前任务的选中型号优先。展开后[长名称换行](previews/windows/quota-long.png)，只在该组内滚动。换账号和查看型号不会发送请求给模型。键盘打开「另 N 个」时移到第一个新选项。预览时直接回车不切换，返回时恢复选中的行。
+- 本地模拟额度与 CLI，在 100%、125%、150%、175%、200% 缩放下检查四组同排、分隔线、最小窗口、面板边界、49 字长型号、24 个同前缀型号、已退出登录、0%、不足 1%、缓存与读数过期。用 `tests/partner-win.cjs` 验证额度与本轮只读授权，`tests/quota-win.cjs` 验证账号切换、清单和草稿。
 
 ### 0.9.5 左栏任务与搜索
 

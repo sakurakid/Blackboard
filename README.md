@@ -257,9 +257,9 @@ Windows 版需保留整个 `dist/windows` 目录。关闭应用后再重新打�
 
 按 Ctrl+, 打开[模型与账号](docs/previews/windows/settings.png)，用左右方向键切换工具。已检测表示能读到本机程序版本。登录状态以工具返回的信息为准。遇到问题时，点输入框上方的「配置方法」或「登录说明」直接查看当前工具。复制命令后自行在终端运行。独立账号的额度需要点「保存记录」才会写入。
 
-右下角的[额度栏](docs/previews/windows/quota-summary.png)并排显示当前可选的额度组，收起侧栏、切换项目或让多家分别回答都不改变顺序。每家显示当前账号剩余比例最低的时段。小圆环帮助扫读当前余量。缓存和手动记录有文字标注，不画圆环。比如「Codex 5h 62%」表示 5 小时窗口剩 62%，「Gemini 7d 76%」表示 7 天窗口剩 76%。同一账号下的型号可能共享额度。[Claude Code 和通过反重力调用的型号](docs/previews/windows/partner-four.png)分开显示。低至 20% 时出现提醒，低于 1% 但仍有余量时显示「<1%」，用尽时显示「0%」。
+右下角的[额度栏](docs/previews/windows/quota-summary.png)并排显示当前可选的额度组，收起侧栏、切换项目或让多家分别回答都不改变顺序。各组只显示当前账号剩余比例最低的时段。比如「Codex 62% 5h」表示 5 小时窗口剩 62%，「Gemini 76% 7d」表示 7 天窗口剩 76%。缓存和手动记录单独标注。同一账号下的型号可能共享额度。[Claude Code 和通过反重力调用的型号](docs/previews/windows/partner-four.png)分开显示。剩余 20% 及以下的数字用琥珀色标出，低于 1% 但仍有余量时显示「<1%」，用尽时显示「0%」。
 
-点开[额度面板](docs/previews/windows/quota.png)查看各组型号、余量和重置时间。点击型号数量展开完整清单，[长名称会换行](docs/previews/windows/quota-long.png)。打开任务后，展开型号并点击名称，可以[核对来源和档位](docs/previews/windows/quota-preview.png)。点具体型号，或按 ↑ ↓ 定位再按 Enter 确认。查看和选择都不发送消息。Esc 回到刚才那一行，再按一次收起面板。
+点开[额度面板](docs/previews/windows/quota.png)查看各组型号、余量和重置时间。每组直接列出最多三个型号，用勾号标明当前所选。点「另 N 个」展开该组的完整清单，[长名称会换行](docs/previews/windows/quota-long.png)。有任务时点蓝色型号就能[预览来源和档位](docs/previews/windows/quota-preview.png)。点击具体档位，或按 ↑ ↓ 定位再按 Enter，才会切换。预览和切换都不发送消息。Esc 回到刚才的型号，再按一次收起面板。
 
 不可用的工具排在面板末尾。没有打开任务、已有指定接收者或任务正在处理时，只能查看清单。底栏保留全部可用组名。多组均无读数时只写一次「额度未知」。部分没有读数时，[未知与 0% 分开显示](docs/previews/windows/quota-three.png)。缓存和中转单独标注。[过期读数](docs/previews/windows/quota-stale.png)只在面板里以灰色显示，附采集时间，刷新后再选择。若清单里已没有所选 Gemini 型号，草稿会保留，切换型号或刷新恢复后才能发送。
 

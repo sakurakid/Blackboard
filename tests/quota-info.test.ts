@@ -113,6 +113,29 @@ test('型号只列具体名称，同一 Gemini 型号的思考档合并', () => 
   )
 })
 
+test('额度展开优先标出当前系列，已移除的档位不冒充已选，原始清单顺序不变', () => {
+  const models = [
+    { id: 'gemini-one', label: 'One' },
+    { id: 'gemini-test-high', label: 'Test (High)' },
+    { id: 'gemini-test-low', label: 'Test (Low)' },
+    { id: 'gemini-next', label: 'Next' },
+  ]
+  const order = (selected?: string) =>
+    quotaFamilies(models, selected).map((x) => [displayModel(x.model), !!x.current])
+  assert.deepEqual(order('gemini-test-low'), [
+    ['Test', true],
+    ['One', false],
+    ['Next', false],
+  ])
+  assert.deepEqual(order('gemini-test-medium'), [
+    ['One', false],
+    ['Test', false],
+    ['Next', false],
+  ])
+  assert.deepEqual(order(), order('other'))
+  assert.equal(models[0].id, 'gemini-one')
+})
+
 test('额度中的型号定位绑定来源、账号、系列清单，其他系列刷新不会改动选择', () => {
   const tools = { codex: tool(30), google: tool(45), claude: tool(80) }
   const db = { tools, current: 'one' }

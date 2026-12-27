@@ -1,15 +1,23 @@
-import React, { useLayoutEffect, useRef } from 'react'
-import { ChevronRight, ChevronUp, Gauge, RefreshCw } from 'lucide-react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Gauge,
+  RefreshCw,
+  RotateCcw,
+} from 'lucide-react'
 import {
   displayModel,
   family,
-  names,
+  selectedTask,
   type Profile,
   type Provider,
   type Snapshot,
 } from '../shared'
 import { Logo } from './provider-logo'
-import { active, providerStatus } from './provider-settings'
+import { active, needsReselection, providerStatus } from './provider-settings'
 import {
   quotaReading,
   quotaGroups,
@@ -78,7 +86,11 @@ export function Usage({
   toggle: React.MouseEventHandler<HTMLButtonElement>
 }) {
   const entries = quotaEntries(db)
-  const info = entries.map((entry) => entry.name + ' ' + entry.description)
+  const low = (value?: number) => value !== undefined && value <= 20
+  const info = entries.map(
+    ({ name, description, value }) =>
+      name + ' ' + description + (low(value) ? '，额度偏低' : ''),
+  )
   // A shared status can stand in for repeated missing readings, never for
   // equal percentages, cached results or manual records.
   const first = entries[0]?.source
@@ -105,46 +117,21 @@ export function Usage({
       {!entries.length && <Gauge />}
       <span className="quota-caption">{caption}</span>
       {entries.map(({ provider, name, value, belowOne, window, source, description }) => {
-        const low = value !== undefined && value <= 20
         return (
           <span
             key={provider}
             className="quota-item"
             data-provider={provider}
-            title={name + ' · ' + description}
+            title={name + ' · ' + description + (low(value) ? ' · 额度偏低' : '')}
           >
-            {value !== undefined && !source && (
-              <svg
-                className="quota-ring"
-                aria-hidden="true"
-                viewBox="0 0 16 16"
-                fill="none"
-                strokeWidth={2.4}
-              >
-                <circle cx="8" cy="8" r="6" stroke="var(--stroke)" />
-                <circle
-                  cx="8"
-                  cy="8"
-                  r="6"
-                  stroke="currentColor"
-                  pathLength="100"
-                  strokeDasharray={`${belowOne ? 0.5 : value} 100`}
-                />
-              </svg>
-            )}
             <span className="quota-name">{name}</span>
             {!shared && source && <span className="quota-source">{source}</span>}
             {value !== undefined && (
               <>
-                <span className="quota-window">{window}</span>
-                <span className={'quota-value' + (low ? ' low' : '')}>
-                  {low && (
-                    <span aria-label="额度偏低" role="img">
-                      !
-                    </span>
-                  )}
+                <span className={'quota-value' + (low(value) ? ' low' : '')}>
                   {belowOne ? '<1%' : value + '%'}
                 </span>
+                <span className="quota-window">{window}</span>
               </>
             )}
           </span>
@@ -159,10 +146,12 @@ export function Meters({
   account: a,
   now = Date.now(),
   refreshing = false,
+  compact = false,
 }: {
   account: Profile
   now?: number
   refreshing?: boolean
+  compact?: boolean
 }) {
   if (a.info?.signedOut) return <p className="gold">{a.info.note}</p>
   if (a.info?.relay) return <p className="muted">中转站未提供额度</p>
@@ -174,14 +163,14 @@ export function Meters({
         {a.native && !a.info && refreshing ? '正在读取本机账号…' : read.description}
       </p>
     )
-  const when = a.updated
-    ? new Date(a.updated).toLocaleString('zh-CN', {
-        month: 'numeric',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : ''
+  const format = (date: number | string) =>
+    new Date(date).toLocaleString('zh-CN', {
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  const when = a.updated ? format(a.updated) : ''
   return (
     <>
       {read.stale ? (
@@ -198,15 +187,17 @@ export function Meters({
           </span>
           <Bar pct={quotaPercent(w)} />
           <b>{quotaPercent(w)}</b>
-          <span>
-            {w.reset
-              ? new Date(w.reset).toLocaleString('zh-CN', {
-                  month: 'numeric',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                }) + ' 重置'
-              : '未提供重置时间'}
+          <span title={w.reset && compact ? '额度重置时间' : undefined}>
+            {!w.reset ? (
+              '未提供重置时间'
+            ) : compact ? (
+              <>
+                <RotateCcw aria-label="重置时间" />
+                {format(w.reset)}
+              </>
+            ) : (
+              format(w.reset) + ' 重置'
+            )}
           </span>
         </div>
       ))}
@@ -220,6 +211,16 @@ export function Meters({
 }
 
 type Locate = (target: QuotaTarget) => void
+
+function selectedModel(db: Snapshot, provider: QuotaGroup['provider']) {
+  const t = selectedTask(db)
+  if (!t) return
+  if (provider === 'partner')
+    return t.direct?.kind === 'partner' ? t.direct.model?.id : undefined
+  if (!t.direct && t.provider === provider && !needsReselection(db, t, provider))
+    return t.modelId
+}
+
 function Catalog({
   db,
   group,
@@ -231,51 +232,93 @@ function Catalog({
   locate?: Locate
   restore?: QuotaTarget
 }) {
-  const rows = quotaFamilies(group.models)
-  const list = useRef<HTMLDetailsElement>(null)
-  const returning = restore?.group === group.provider
+  const { provider } = group
+  const rows = quotaFamilies(group.models, selectedModel(db, provider))
+  const labels = rows.slice(0, 3).map((row) => displayModel(row.model))
+  const wide = (name: string) =>
+    name.length > 18 || (name.length > 8 && /[^\x00-\x7f]/.test(name))
+  const long = labels.some(wide)
+  const limit = long || labels.join('').length > 32 ? 2 : 3
+  const extra = rows.length - limit
+  const expandable = extra > 0 || long
+  const [open, setOpen] = useState(
+    restore?.group === provider &&
+      rows.findIndex(({ model }) => family(model) === restore.id) >= limit,
+  )
+  const expanded = expandable && open
+  const list = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    const panel = list.current
-    if (!returning || !panel) return
-    panel.open = true
-    const item = [...panel.querySelectorAll('button')].find(
-      (b) => b.dataset.family === restore.id,
-    )
-    const target = item || panel.querySelector('summary')
-    target?.focus({ preventScroll: true })
-    target?.scrollIntoView({ block: 'nearest' })
-  }, [])
+    const el = list.current
+    if (!expanded || !el?.nextElementSibling?.matches(':focus-visible')) return
+    const buttons = el.querySelectorAll('button')
+    const next = buttons[limit] ?? buttons[0] ?? el
+    next.focus()
+  }, [expanded])
   if (!rows.length) return null
-  const labels = rows.map(({ model }) => displayModel(model))
-  const preview = labels.slice(0, 2).join(' · ') + (labels.length > 2 ? ' …' : '')
+  const visible = expanded ? rows : rows.slice(0, limit)
   return (
-    <details className="quota-models" ref={list}>
-      <summary title="展开查看可用型号">
-        <ChevronRight />
-        <span>{rows.length} 个型号</span>
-        <span className="ellipsis" title={preview}>
-          {preview}
-        </span>
-      </summary>
-      {locate && canLocate(group) ? (
-        <div className="quota-families">
-          {rows.map(({ model, count }) => (
+    <div className="quota-models">
+      <div
+        className="quota-families"
+        ref={list}
+        tabIndex={expanded && !locate ? 0 : undefined}
+        data-expanded={expanded || undefined}
+      >
+        {visible.map(({ model, count, current }) => {
+          const label = displayModel(model)
+          const id = family(model)
+          // Keep the distinguishing suffix visible even when several long labels share a prefix.
+          const glyphs = Array.from(label)
+          const name =
+            expanded || !wide(label) ? (
+              label
+            ) : (
+              <>
+                <span className="ellipsis">{glyphs.slice(0, -4).join('')}</span>
+                <span>{glyphs.slice(-4).join('')}</span>
+              </>
+            )
+          const details = (
+            <>
+              {current && <Check aria-hidden="true" />}
+              <span className="grow">{name}</span>
+              {count > 1 && <small>{count} 档</small>}
+            </>
+          )
+          return locate ? (
             <button
-              key={family(model)}
-              data-family={family(model)}
-              title={'查看 ' + group.name + ' · ' + displayModel(model) + '，不会自动切换'}
+              key={id}
+              data-family={id}
+              aria-current={current}
+              aria-label={label + (count > 1 ? '，' + count + ' 档' : '')}
+              title={'预览 ' + group.name + ' · ' + label + '，确认后才切换'}
               onClick={() => locate(quotaTarget(db, group, model))}
             >
-              <span className="grow">{displayModel(model)}</span>
-              {count > 1 && <small>{count} 档</small>}
-              <ChevronRight />
+              {details}
             </button>
-          ))}
-        </div>
-      ) : (
-        <p>{labels.join(' · ')}</p>
+          ) : (
+            <span key={id} aria-current={current} title={label}>
+              {details}
+            </span>
+          )
+        })}
+      </div>
+      {expandable && (
+        <button
+          className="quota-more"
+          aria-expanded={expanded}
+          aria-label={
+            expanded
+              ? '收起' + group.name + '型号'
+              : '展开' + group.name + '全部 ' + rows.length + ' 个型号'
+          }
+          onClick={() => setOpen(!expanded)}
+        >
+          {expanded ? '收起' : extra > 0 ? '另 ' + extra + ' 个' : '展开'}
+          <ChevronDown />
+        </button>
       )}
-    </details>
+    </div>
   )
 }
 
@@ -298,10 +341,28 @@ export function QuotaOverview({
 }) {
   const now = Date.now()
   const groups = quotaGroups(db, now)
+  const overview = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const panel = overview.current
+    if (!panel || !restore) return
+    const item = [
+      ...panel.querySelectorAll<HTMLButtonElement>(
+        '[data-provider="' + restore.group + '"] button[data-family]',
+      ),
+    ].find((b) => b.dataset.family === restore.id)
+    const target = item || panel.querySelector<HTMLButtonElement>('button:enabled')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'nearest' })
+  }, [])
   const ready = groups.filter((g) => g.selectable || g.profile.manual)
   const other = groups.filter((g) => !g.selectable && !g.profile.manual)
+  const preview = (g: QuotaGroup) =>
+    canLocate(g) && (g.provider !== 'partner' || allowPartner) && g.models.some((m) => m.id)
+      ? locate
+      : undefined
   return (
     <div
+      ref={overview}
       className="usage-panel account-overview"
       data-partner={groups.some((g) => g.provider === 'partner') || undefined}
     >
@@ -321,10 +382,10 @@ export function QuotaOverview({
               <Logo p={partner ? 'google' : k} />
               <b>{group.name}</b>
               <small className="grow ellipsis">
-                {partner ? '共享额度' : k === 'google' ? 'Antigravity' : a.info?.plan}
+                {partner ? '组内型号共用' : k === 'google' ? 'Antigravity' : a.info?.plan}
               </small>
               {partner ? (
-                <small>本轮只读</small>
+                <small>仅限只读</small>
               ) : k === 'google' ? (
                 <span className="account-id ellipsis">{a.info?.identity}</span>
               ) : (
@@ -335,14 +396,9 @@ export function QuotaOverview({
               )}
             </div>
             {group.selectable && (
-              <Catalog
-                db={db}
-                group={group}
-                restore={restore}
-                locate={partner && !allowPartner ? undefined : locate}
-              />
+              <Catalog db={db} group={group} restore={restore} locate={preview(group)} />
             )}
-            <Meters account={a} now={now} refreshing={refreshingFor(db, k)} />
+            <Meters account={a} now={now} refreshing={refreshingFor(db, k)} compact />
           </section>
         )
       })}
@@ -370,7 +426,9 @@ export function QuotaOverview({
         )
       })}
       <div className="row border">
-        <small className="grow">底栏显示各组最低剩余比例</small>
+        <small className="grow">
+          {ready.some(preview) ? '点击型号预览，确认后才切换' : '底栏显示各组最低剩余比例'}
+        </small>
         <button onClick={() => settings()}>额度设置</button>
       </div>
     </div>

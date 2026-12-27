@@ -148,16 +148,20 @@ export function quotaEntries(db: QuotaDB, now = Date.now()) {
     .map(({ provider, name, reading }) => ({ provider, name, ...reading }))
 }
 
-export function quotaFamilies(models: Model[]) {
-  const groups = new Map<string, { model: Model; count: number }>()
+export function quotaFamilies(models: Model[], selected?: string) {
+  const groups = new Map<string, { model: Model; count: number; current?: true }>()
   for (const model of models) {
     if (!model.id) continue
     const id = family(model)
-    const entry = groups.get(id)
-    if (entry) entry.count++
-    else groups.set(id, { model, count: 1 })
+    const entry = groups.get(id) ?? { model, count: 0 }
+    entry.count++
+    if (model.id === selected) entry.current = true
+    groups.set(id, entry)
   }
-  return [...groups.values()]
+  const rows = [...groups.values()]
+  const index = rows.findIndex((row) => row.current)
+  if (index > 0) rows.unshift(...rows.splice(index, 1))
+  return rows
 }
 
 export function canLocate(g: QuotaGroup) {

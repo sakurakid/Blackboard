@@ -138,8 +138,8 @@ export function Floating({
     const observer = new ResizeObserver(update)
     observer.observe(panel)
     update()
-    if (delivery && anchor.matches(':focus-visible'))
-      panel.querySelector('button')?.focus({ preventScroll: true })
+    if ((delivery || anchor.matches('.quota-entry')) && anchor.matches(':focus-visible'))
+      panel.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true })
     if (context && anchor.matches(':focus-visible'))
       panel
         .querySelector<HTMLElement>('.focus-confirm button, input:not(:disabled), summary')
@@ -154,10 +154,13 @@ export function Floating({
         close()
         returnFocus.focus()
       }
-      if ((context || side || delivery) && e.key === 'Tab') {
+      if (
+        e.key === 'Tab' &&
+        (context || side || delivery || panel.querySelector('.account-overview'))
+      ) {
         const focusable = [
           ...panel.querySelectorAll<HTMLElement>(
-            'button,input,summary,pre[tabindex],ul[tabindex],.focus-text[tabindex]',
+            'button,input,summary,pre[tabindex],ul[tabindex],.focus-text[tabindex],.quota-families[tabindex]',
           ),
         ].filter((x) => x.offsetWidth && !x.matches(':disabled'))
         if (document.activeElement === (e.shiftKey ? focusable[0] : focusable.at(-1))) {

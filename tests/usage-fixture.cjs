@@ -55,7 +55,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const result = {
     initialize:{},
     'account/read':{account},
-    'model/list':{data:[mode==='long'?'加长型号名称'.repeat(8)+'甲':'GPT Local','GPT Test','GPT Preview','GPT Development','GPT Review'].map((displayName,i)=>({id:'gpt-local-'+i,displayName}))},
+    'model/list':{data:(mode==='many'
+      ? Array.from({ length: 24 }, (_, i) => 'Series research checkpoint ' + String(i + 1).padStart(2,'0'))
+      : [mode==='long'?'加长型号名称'.repeat(8)+'甲':'GPT Local','GPT Test','GPT Preview','GPT Development','GPT Review']).map((displayName,i)=>({id:'gpt-local-'+i,displayName}))},
     'account/rateLimits/read':{rateLimits:{primary:limit(300,second ? 0 : 38),secondary:limit(10080,second ? 0 : 13)}}
   }[method]
   reply({id,result})
