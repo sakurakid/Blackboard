@@ -1,4 +1,5 @@
 // Exercise an inspector held open during a retry. All model replies are local fixtures.
+const { waitForDesk } = require('./wait-for-desk.cjs')
 const { _electron } = require('playwright-core')
 const { writeCli, desktopEnv } = require('./fixture-cli.cjs')
 const fs = require('node:fs'),
@@ -80,13 +81,11 @@ else {
         version: state.detail.contextKey,
       })
     })
-    await p.waitForFunction(
-      async () => {
-        const state = await window.desk.invoke({ action: 'get' })
-        return state.tasks[0].runs.some((r) => r.dispatch && r.state === '失败')
-      },
-      null,
-      { polling: 60 },
+    await waitForDesk(
+      p,
+      '转派失败',
+      (db) => db.tasks[0].runs.some((r) => r.dispatch && r.state === '失败'),
+      15000,
     )
     assert.equal(await p.locator('.question').count(), 0, 'Intermediate refresh leaked')
     await app.evaluate(({ BrowserWindow }) =>

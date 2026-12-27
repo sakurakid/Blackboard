@@ -49,6 +49,8 @@ npm run smoke:win -- --only sidebar-win --150 --capture
 npm run bench:review -- --smoke --files --125
 ```
 
+异步等待主进程状态时使用 [waitForDesk](../tests/wait-for-desk.cjs)，先读完快照再判断，条件未满足时隔 100 毫秒复查。页面里的同步条件仍可使用 Playwright 的 waitForFunction。当前版本对异步条件会先判断 Promise 对象，第一次解析为 false 时也可能提前结束。[回归测试](../tests/wait-for-desk.test.ts)要求第三次读取才满足条件，另测超时与读取失败。
+
 ### 核对本地交付摘要
 
 [摘要](../src/renderer/delivery-summary.ts)只读取本地提交和对应的验证记录。已知命令和用例计数按固定格式输出，无法识别的合并验证不沿用源提交的结果。[单元测试](../tests/delivery-summary.test.ts)检查未实测、过期、人工确认和短号相同的不同版本。[Windows 开发流程](../tests/delivery-summary-win.cjs)在临时仓库中让基准分支单独增加一个用例，验证提交前的 1/1 和合并验证的 2/2 分行显示。测试使用模拟剪贴板，检查拒绝后的重试、过期预览的关闭及新增工作树改动的提示。

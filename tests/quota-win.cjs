@@ -1,5 +1,6 @@
 // Exercise the normal account readers using local CLIs. There are no requests
 // for model replies or real credentials in this test.
+const { waitForDesk } = require('./wait-for-desk.cjs')
 const assert = require('node:assert/strict')
 const { _electron } = require('playwright-core')
 const fs = require('node:fs')
@@ -154,9 +155,7 @@ async function run() {
       await refresh.click()
       // The first frame can still have the pre-click enabled state. Check the
       // worker after the ordered IPC request, then its renderer acknowledgement.
-      await p.waitForFunction(
-        async () => !(await window.desk.invoke({ action: 'get' })).refreshing,
-      )
+      await waitForDesk(p, '刷新本机账号和型号', (db) => !db.refreshing)
       await p.locator('.account-overview button[title^=刷新]:enabled').waitFor()
     }
     await refreshAs('three')

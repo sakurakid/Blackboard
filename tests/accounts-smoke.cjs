@@ -1,4 +1,5 @@
 // Explicit local integration check. Queries the user's CLIs without sending prompts.
+const { waitForDesk } = require('./wait-for-desk.cjs')
 const { _electron } = require('playwright-core')
 const assert = require('node:assert/strict')
 const path = require('node:path')
@@ -187,10 +188,12 @@ const path = require('node:path')
     await p.locator('.login-note').getByText('选择账号').click()
     await p.locator('.profile').filter({ hasText: '本机 ·' }).first().click()
     await p.locator('.login-note').waitFor({ state: 'detached' })
-    await p.waitForFunction(async () => {
-      const db = await window.desk.invoke({ action: 'get' })
-      return db.tools.codex.catalog.length > 1 && !db.refreshing
-    })
+    await waitForDesk(
+      p,
+      '恢复 Codex 型号列表',
+      (db) => db.tools.codex.catalog.length > 1 && !db.refreshing,
+      32000,
+    )
     assert(await p.getByTitle('发送', { exact: true }).isEnabled())
     assert.equal(errors.length, 0)
     console.log('Live account check OK')

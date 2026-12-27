@@ -1,4 +1,5 @@
 // A read-only request fails between pasting its image and finishing another draft.
+const { waitForDesk } = require('./wait-for-desk.cjs')
 const fs = require('node:fs'),
   path = require('node:path'),
   assert = require('node:assert/strict')
@@ -141,10 +142,7 @@ console.log(JSON.stringify({type:'result',result:'周六八点四十分出发，
       '另外，帮我准备下周的会议提纲。' +
       (dpi === '--175' ? '包括整理开发测试建议和团队工作安排。'.repeat(32) : '')
     await box.fill(draft)
-    await p.waitForFunction(
-      async (d) => (await window.desk.invoke({ action: 'get' })).tasks[0].draft === d,
-      draft,
-    )
+    await waitForDesk(p, '保存下一条草稿', (db) => db.tasks[0].draft === draft)
     fs.writeFileSync(path.join(dir, 'go'), '1', { flag: 'wx' })
     await p.locator('.stream .issue').waitFor()
     await p.locator('.send.stopping').waitFor({ state: 'hidden' })
@@ -246,9 +244,7 @@ console.log(JSON.stringify({type:'result',result:'周六八点四十分出发，
       await picker.locator('.model-row:enabled').first().click()
     }
     await picker.waitFor({ state: 'hidden' })
-    await p.waitForFunction(
-      async () => (await window.desk.invoke({ action: 'get' })).tasks[0].provider === 'claude',
-    )
+    await waitForDesk(p, '完成手动换模型', (db) => db.tasks[0].provider === 'claude')
     assert.match(await p.locator('.tools .model > span').getAttribute('title'), /Claude/)
     await change.waitFor({ state: 'detached' })
     assert.equal(await p.locator('.triage-badge').innerText(), '上次 Codex 请求受限')

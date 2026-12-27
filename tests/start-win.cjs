@@ -1,4 +1,5 @@
 // Exercise first launch without opening the user's desktop or invoking an online CLI.
+const { waitForDesk } = require('./wait-for-desk.cjs')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { setTimeout: wait } = require('node:timers/promises')
@@ -146,9 +147,7 @@ async function send({ p, app, state, calls, home, box }) {
   try {
     await home.press('Enter')
     await p.locator('.welcome textarea[readonly]').waitFor()
-    await p.waitForFunction(async () =>
-      Boolean((await window.desk.invoke({ action: 'get' })).current),
-    )
+    await waitForDesk(p, '首页草稿转入讨论', (db) => !!db.current, 9000)
     await p.keyboard.press('Enter')
     await p.keyboard.press('Control+Enter')
     await p.keyboard.insertText('多余的字')

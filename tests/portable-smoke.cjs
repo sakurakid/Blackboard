@@ -1,5 +1,6 @@
 // Execute the unpacked program outside the repository. Use its normal desktop
 // profile in the temporary copy so persistence and the instance lock are real.
+const { waitForDesk } = require('./wait-for-desk.cjs')
 const fs = require('node:fs')
 const { setTimeout: delay } = require('node:timers/promises')
 const path = require('node:path')
@@ -87,10 +88,7 @@ async function run(dir, expected, first) {
       await firstInput.press('Enter')
       await p.getByText(result, { exact: true }).first().waitFor()
       await box.fill(draft)
-      await p.waitForFunction(async (draft) => {
-        const db = await window.desk.invoke({ action: 'get' })
-        return db.tasks[0]?.draft === draft
-      }, draft)
+      await waitForDesk(p, '保存讨论草稿', (db) => db.tasks[0]?.draft === draft, 14000)
     } else {
       await p.getByText(result, { exact: true }).first().waitFor()
       assert.equal(await box.inputValue(), draft)

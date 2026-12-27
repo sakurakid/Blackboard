@@ -1,5 +1,6 @@
 // Exercise a real worker and editor on both sides of a late status update.
 // Only delay the return path of an IPC read or a local bitmap decode.
+const { waitForDesk } = require('./wait-for-desk.cjs')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -89,10 +90,7 @@ module.exports = async function checkInputTiming({ app, p, dir, begin, paste, bo
   await paste()
   await p.waitForFunction(() => !!window.completePaste)
   release('paste')
-  await p.waitForFunction(
-    async () =>
-      (await window.desk.invoke({ action: 'get' })).tasks[0].runs.at(-1)?.state === '失败',
-  )
+  await waitForDesk(p, '原请求失败', (db) => db.tasks[0].runs.at(-1)?.state === '失败')
   // The old request must still be in history. Finish reading the new file.
   await p.evaluate(() => {
     window.completePaste()
@@ -133,10 +131,7 @@ module.exports = async function checkInputTiming({ app, p, dir, begin, paste, bo
   await paste()
   await p.waitForFunction(() => window.decoded)
   release('ack')
-  await p.waitForFunction(
-    async () =>
-      (await window.desk.invoke({ action: 'get' })).tasks[0].runs.at(-1)?.state === '失败',
-  )
+  await waitForDesk(p, '原请求失败', (db) => db.tasks[0].runs.at(-1)?.state === '失败')
   await resume(app)
   await retrieved.waitFor()
   await p.getByTitle('添加附件').first().waitFor()

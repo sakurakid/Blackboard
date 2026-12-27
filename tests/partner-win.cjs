@@ -1,4 +1,5 @@
 // All model calls use local CLIs. No login, credentials or provider traffic.
+const { waitForDesk } = require('./wait-for-desk.cjs')
 const assert = require('node:assert/strict')
 const { _electron } = require('playwright-core')
 const fs = require('node:fs')
@@ -56,9 +57,7 @@ async function run() {
       await panel.getByTitle('刷新本机账号与额度').click()
       // The first frame can still have the pre-click enabled state. Check the
       // worker after the ordered IPC request, then its renderer acknowledgement.
-      await p.waitForFunction(
-        async () => !(await window.desk.invoke({ action: 'get' })).refreshing,
-      )
+      await waitForDesk(p, '刷新本机账号和型号', (db) => !db.refreshing)
       await panel.locator('button[title^=刷新]:enabled').waitFor()
       await p.keyboard.press('Escape')
     }
@@ -215,9 +214,7 @@ async function run() {
     const readWhileOpen = async (value) => {
       mode(value)
       await p.evaluate(() => window.desk.invoke({ action: 'syncAccounts', value: 'force' }))
-      await p.waitForFunction(
-        async () => !(await window.desk.invoke({ action: 'get' })).refreshing,
-      )
+      await waitForDesk(p, '刷新本机账号和型号', (db) => !db.refreshing)
     }
     await readWhileOpen('gone')
     await preview.locator('.context-warning').waitFor()
@@ -241,9 +238,7 @@ async function run() {
     const beforeDisappear = (await state()).tasks[0]
     mode('gone')
     await p.getByTitle('刷新型号和额度').click()
-    await p.waitForFunction(
-      async () => !(await window.desk.invoke({ action: 'get' })).refreshing,
-    )
+    await waitForDesk(p, '刷新本机账号和型号', (db) => !db.refreshing)
     await picker.locator('.model-row').filter({ hasText: 'Claude Opus' }).waitFor({ state: 'detached' })
     assert.equal(await search.getAttribute('aria-activedescendant'), null)
     assert.equal(await picker.locator('.model-row[data-target]').count(), 0)
@@ -254,9 +249,7 @@ async function run() {
     await p.locator('.model-picker').waitFor()
     mode('start')
     await p.getByTitle('刷新型号和额度').click()
-    await p.waitForFunction(
-      async () => !(await window.desk.invoke({ action: 'get' })).refreshing,
-    )
+    await waitForDesk(p, '刷新本机账号和型号', (db) => !db.refreshing)
     await p.locator('button[title="刷新型号和额度"]:enabled').waitFor()
     await search.fill('claude-sonnet-high')
     await picker.locator('.model-row').filter({ hasText: 'Claude Sonnet' }).waitFor()
