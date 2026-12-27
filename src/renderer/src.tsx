@@ -44,6 +44,7 @@ import {
   ReviewPage,
   changeNames,
   ChangeKind,
+  ChangeStats,
   FileNote,
   OlderNotes,
   AddNotes,
@@ -1798,6 +1799,7 @@ function App() {
     <Diff
       key={t?.id + ':' + mergedView + ':' + f.key}
       diff={f.diff}
+      wide={modal === 'diff'}
       omitted={f.omitted}
       file={f.path}
       book={noteBook}
@@ -1878,10 +1880,10 @@ function App() {
   const stats = files.some((x) => x.omitted) ? (
     <small>含大文件</small>
   ) : (
-    <span className="stats">
-      <span className="green">+{files.reduce((n, x) => n + x.plus, 0)}</span>{' '}
-      <span className="red">−{files.reduce((n, x) => n + x.minus, 0)}</span>
-    </span>
+    <ChangeStats
+      plus={files.reduce((n, x) => n + x.plus, 0)}
+      minus={files.reduce((n, x) => n + x.minus, 0)}
+    />
   )
   function openReview(origin: HTMLButtonElement) {
     if (!f) return

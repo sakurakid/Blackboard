@@ -234,6 +234,17 @@ async function checkFiles(app, p, task) {
   assert.match(await plus(), /\+/)
   assert.deepEqual(await line.boundingBox(), x)
   await line.hover()
+  assert(
+    await line.evaluate((el) => {
+      const button = getComputedStyle(el)
+      const plus = getComputedStyle(el, '::after')
+      return (
+        button.color !== 'rgba(0, 0, 0, 0)' &&
+        parseFloat(plus.left) + parseFloat(plus.width) <= parseFloat(button.paddingLeft)
+      )
+    }),
+    '批注按钮不能遮住行号',
+  )
   assert.match(await plus(), /\+/)
   assert.deepEqual(await line.boundingBox(), x)
   await line.click()
@@ -253,7 +264,8 @@ async function checkFiles(app, p, task) {
   assert(await toggle.evaluate((el) => el === document.activeElement))
   assert.equal(await note.inputValue(), '这一条属于第 73 份文件')
   await check('73')
-  await active.getByText('新增', { exact: true }).waitFor()
+  await active.getByLabel('新增', { exact: true }).waitFor()
+  assert.equal(await active.locator('.stats.red').count(), 0)
   await toggle.press('Enter')
   await marked(false).waitFor()
   await count(0)

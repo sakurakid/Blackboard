@@ -181,41 +181,110 @@
   overflow: auto;
   overflow-wrap: anywhere;
 }
-.diff .line-number {
+.diff {
+  font: 12px/1.85 Menlo, Consolas, 'Microsoft YaHei UI', monospace;
+  overflow: auto;
+  background: var(--canvas);
+  border-block: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(max-content, 100%);
+  grid-auto-rows: max-content;
+  align-content: start;
+  container-type: inline-size;
+  tab-size: 4;
+}
+.diff > div {
+  display: flex;
+  padding-right: 18px;
+  white-space: pre;
+}
+.patch-line {
+  --row-edge: transparent;
+  background: var(--canvas);
+  color: #dedee5;
+}
+.patch-line code {
+  font: inherit;
+}
+.diff .added {
+  --row-edge: #46a87e;
+  background: #14251f;
+}
+.diff .removed {
+  --row-edge: #c26471;
+  background: #2b1b20;
+}
+.diff .gutter {
   flex: none;
   display: block;
-  text-align: right;
-  padding: 0 9px 0 13px;
-  min-width: calc(3ch + 22px);
+  position: sticky;
+  left: 0;
+  padding: 0 10px;
   min-height: 0;
   border-radius: 0;
-  position: relative;
   font: inherit;
-  color: var(--dim);
-  background: transparent;
+  color: #92929d;
+  background: inherit;
+  box-shadow: inset 2px 0 var(--row-edge);
+  white-space: pre;
+  text-align: right;
+  user-select: none;
 }
-/* Create one affordance on the active row, not an SVG subtree on every line. */
+.diff .line-number {
+  padding-left: 24px;
+}
+.diff .line-number:hover:not(:disabled) {
+  background: inherit;
+}
+.diff .patch-line > b {
+  flex: none;
+  width: 2ch;
+  user-select: none;
+}
+.added b {
+  color: var(--green);
+}
+.removed b {
+  color: var(--red);
+}
+.diff em {
+  color: #c5b4fa;
+  font-style: normal;
+}
+.diff mark {
+  color: #fff;
+  border-radius: 2px;
+  background: #22533e;
+}
+.removed mark {
+  background: #66313e;
+}
+.hunk,
+.diff-meta {
+  padding: 4px 14px;
+  font-size: 12px;
+  color: #a2aec5;
+  background: #1b1e25;
+}
 .can-note > div:not(.noted-line, .noted-range):is(:hover, :focus-within, .selected-line) .line-number {
-  color: transparent;
+  color: var(--text);
 }
 .can-note > div:not(.noted-line, .noted-range):is(:hover, :focus-within, .selected-line) .line-number::after {
   content: '+';
   position: absolute;
-  right: 6px;
+  left: 5px;
   top: 50%;
   transform: translateY(-50%);
-  width: 17px;
-  height: 17px;
-  font:
-    16px/16px 'Segoe UI',
-    sans-serif;
+  width: 16px;
+  height: 16px;
+  font: 16px/15px 'Segoe UI', sans-serif;
   text-align: center;
-  background: #377ad7;
+  background: #4884da;
   color: white;
   border-radius: 4px;
 }
-.diff .noted-range:not(.selected-line) {
-  box-shadow: inset 2px 0 var(--accent);
+.diff .noted-range {
+  --row-edge: var(--accent);
 }
 .diff :is(.noted-line, .noted-range) .line-number {
   color: var(--accent);
@@ -224,10 +293,10 @@
   content: '';
   position: absolute;
   top: 50%;
-  left: 5px;
+  left: 10px;
   transform: translateY(-50%);
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: currentColor;
 }
@@ -241,10 +310,11 @@
   width: 13px;
 }
 .diff .selected-line {
-  box-shadow: inset 3px 0 #76adfb;
+  --row-edge: var(--blue);
   background-color: #203349;
 }
 .line-editor {
+  width: 100cqw;
   font: 13px/1.5 var(--ui);
   position: sticky;
   left: 0;
@@ -429,6 +499,19 @@
 .patch-bar .file-label small {
   font-size: 12px;
 }
+.patch-bar .stats,
+.path .stats {
+  display: flex;
+  gap: 6px;
+}
+.change-list .file-kind {
+  font: 12px/1.5 Consolas, monospace;
+  min-width: 12px;
+  text-align: center;
+}
+.change-list .file-kind.muted {
+  color: #95a8ce;
+}
 .review-page .stats {
   font-size: 12px;
 }
@@ -456,10 +539,9 @@
   flex: 1;
   min-height: 0;
   overscroll-behavior: contain;
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: 14px;
+  line-height: 1.65;
   border: 0;
-  tab-size: 4;
 }
 .patch-view > .pad,
 .patch-view > .gold,

@@ -105,7 +105,8 @@ async function run() {
     assert.equal(t.dir, path.join(path.dirname(data), 'worktrees', t.pid, t.id))
     const edit = (n) => fs.writeFileSync(path.join(t.dir, primary), source(n))
     edit(1)
-    fs.writeFileSync(path.join(t.dir, other), 'export const title = 2\n')
+    const long = smoke ? ' // ' + '很长的一行'.repeat(40) : ''
+    fs.writeFileSync(path.join(t.dir, other), 'export const title = 2' + long + '\n')
     if (files) {
       // Two successive updates arrive before the user has ever opened the panel.
       // A path on the first list must not displace the top of the second list.
@@ -139,6 +140,7 @@ async function run() {
     await added.last().waitFor()
     assert.equal(await added.count(), rows)
     assert.equal(await deleted.count(), rows)
+    if (!smoke) assert.equal(await diff.locator('mark').count(), 0)
     const box = p.locator('.compose textarea')
     const note = diff.getByLabel('行批注')
     const session = await p.context().newCDPSession(p)
@@ -282,6 +284,37 @@ async function run() {
     assert.equal(await box.inputValue(), older)
     await p.getByTitle('宽屏查看').click()
     const wide = dialog.getByLabel('行批注')
+    const firstChange = dialog.locator('.removed').first()
+    await firstChange.waitFor()
+    assert.equal(await firstChange.locator('code').textContent(), source(0).split('\n')[0])
+    assert.equal(await firstChange.locator('mark').innerText(), '0')
+    assert.equal(await dialog.locator('.added mark').first().innerText(), '1')
+    assert.equal(await dialog.locator('.diff mark').count(), rows * 2)
+    assert.match(await firstChange.locator('.line-number').textContent(), /^ 1 {4}$/)
+    assert.match(await dialog.locator('.added .line-number').first().textContent(), /^ {5}1$/)
+    await shot('review-changes')
+    await dialog.getByTitle('下一个文件').click()
+    await dialog.locator('.patch-bar').getByText(other).waitFor()
+    const patch = dialog.locator('.diff')
+    const gutter = patch.locator('.added .line-number')
+    const start = await gutter.boundingBox()
+    await patch.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth
+    })
+    assert(await patch.evaluate((el) => el.scrollLeft > 200))
+    assert.deepEqual(await gutter.boundingBox(), start, '水平滚动时行号必须保持可见')
+    const side = await patch.evaluate((el) => el.clientWidth)
+    await gutter.click()
+    await wide.waitFor()
+    const editor = await dialog.locator('.line-editor').boundingBox()
+    assert(
+      Math.abs(editor.x - start.x) < 2 && Math.abs(editor.width - side) < 2,
+      '批注编辑器保持在可见区域',
+    )
+    await dialog.getByTitle('取消批注').click()
+    await dialog.getByTitle('上一个文件').click()
+    await dialog.locator('.patch-bar').getByText(primary).waitFor()
+    assert.equal(await patch.evaluate((el) => el.scrollLeft), 0)
     await dialog.locator('.added .line-number').nth(2).click()
     await wide.fill('先取消')
     await wide.press('Escape')
@@ -292,6 +325,7 @@ async function run() {
     await dialog.getByTitle('取消批注').click()
     await dialog.locator('.added .line-number').nth(3).click()
     await wide.fill('从宽屏追加')
+    await shot('review-selection')
     await wide.press('Control+Enter')
     await dialog.getByText('已加入草稿', { exact: true }).waitFor()
     await wide.waitFor({ state: 'detached' })

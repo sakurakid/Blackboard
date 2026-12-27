@@ -6,11 +6,15 @@ import {
   ChevronUp,
   CornerDownLeft,
   FileCode2,
+  FileImage,
+  FileJson,
+  FileText,
   RefreshCw,
   Search,
   X,
 } from 'lucide-react'
 import type { Change } from '../shared'
+import { patchLayout, type PatchRow } from './patch-lines'
 import {
   diffOrder,
   lineLabel,
@@ -46,9 +50,39 @@ export function FileNote() {
 
 export const changeNames = { A: '新增', M: '修改', D: '删除', '?': '待核对' }
 
-export function ChangeKind({ file }: { file: Change }) {
+const picture = /\.(?:png|jpe?g|webp|gif)$/i
+
+function FileIcon({ file, className }: { file: Change; className: string }) {
+  const Icon = picture.test(file.path)
+    ? FileImage
+    : /\.(?:mdx?|txt|rst)$/i.test(file.path)
+      ? FileText
+      : /\.(?:jsonc?|ya?ml|toml)$/i.test(file.path)
+        ? FileJson
+        : FileCode2
+  return <Icon className={className} />
+}
+
+export function ChangeKind({ file, compact }: { file: Change; compact?: boolean }) {
+  const kind = file.kind
+  const label = changeNames[kind]
+  const color = { A: 'green', M: 'muted', D: 'red', '?': 'gold' }[kind]
+  return compact && kind !== '?' ? (
+    <small className={'file-kind ' + color} role="img" title={label} aria-label={label}>
+      {kind}
+    </small>
+  ) : (
+    <small className={color}>{label}</small>
+  )
+}
+
+export function ChangeStats({ plus, minus }: Pick<Change, 'plus' | 'minus'>) {
+  if (!plus && !minus) return null
   return (
-    <small className={file.kind === 'A' ? 'green' : 'gold'}>{changeNames[file.kind]}</small>
+    <span className="stats">
+      {plus > 0 && <span className="green">+{plus}</span>}
+      {minus > 0 && <span className="red">−{minus}</span>}
+    </span>
   )
 }
 
@@ -120,14 +154,11 @@ export function ReviewPage({
           </button>
           {file && (
             <>
-              <FileCode2 className="patch-icon" />
+              <FileIcon file={file} className="patch-icon" />
               <FileLabel path={file.path} />
               <ChangeKind file={file} />
               {!file.omitted && file.kind !== '?' && (
-                <span className="stats">
-                  <span className="green">+{file.plus}</span>{' '}
-                  <span className="red">−{file.minus}</span>
-                </span>
+                <ChangeStats plus={file.plus} minus={file.minus} />
               )}
             </>
           )}
@@ -340,21 +371,21 @@ const ChangeList = React.memo(function ChangeList({
           {reviewed.has(x.key) ? (
             <Check className="green" role="img" aria-label="已看" />
           ) : (
-            <FileCode2 className="blue" />
+            <FileIcon file={x} className="blue" />
           )}
           <FileLabel path={x.path} />
           {noted.has(x.path) && <FileNote />}
           {x.omitted ? (
             <small>大文件</small>
-          ) : /\.(?:png|jpe?g|webp|gif)$/i.test(x.path) ? (
+          ) : picture.test(x.path) ? (
             <small>图片</small>
           ) : (
             <>
-              <span className="stats green">+{x.plus}</span>
-              <span className="stats red">−{x.minus}</span>
+              {x.plus > 0 && <span className="stats green">+{x.plus}</span>}
+              {x.minus > 0 && <span className="stats red">−{x.minus}</span>}
             </>
           )}
-          <ChangeKind file={x} />
+          <ChangeKind file={x} compact />
           {picking && i === current && <CornerDownLeft className="open-match" />}
         </button>
       ))}
@@ -366,6 +397,7 @@ export type Append = (notes: readonly Note[], unchanged: () => boolean) => Promi
 type Props = {
   diff: string
   omitted?: boolean
+  wide?: boolean
   file?: string
   append?: Append
   multiple?: boolean
@@ -587,8 +619,30 @@ function LineEditor({
   )
 }
 
+function keywords(text: string) {
+  return text
+    .split(
+      /\b(export|function|return|const|let|if|new|class|import|true|false|null|async|await|type)\b/g,
+    )
+    .map((part, j) => (j % 2 ? <em key={j}>{part}</em> : part))
+}
+
+function code(row: PatchRow) {
+  const text = row.text.slice(1)
+  if (!row.highlight) return keywords(text)
+  const [start, end] = row.highlight
+  return (
+    <>
+      {keywords(text.slice(0, start))}
+      <mark>{text.slice(start, end)}</mark>
+      {keywords(text.slice(end))}
+    </>
+  )
+}
+
 const DiffLines = React.memo(function DiffLines({
   diff,
+  wide,
   omitted,
   file,
   append,
@@ -598,6 +652,10 @@ const DiffLines = React.memo(function DiffLines({
   version,
   saved,
 }: Props & { saved: Note[] }) {
+  const { rows, digits } = React.useMemo(
+    () => patchLayout(omitted ? '' : diff),
+    [diff, omitted],
+  )
   const restore = task && file && version ? book?.latest(task, file, version) : undefined
   const [note, setNote] = useState<Note | undefined>(() => (append ? restore : undefined))
   const line = note?.line
@@ -649,9 +707,6 @@ const DiffLines = React.memo(function DiffLines({
         <small>{diff}</small>
       </div>
     )
-  let current = 0,
-    old = 0,
-    inHunk = false
   return (
     <>
       {!note && restore && append && (
@@ -665,37 +720,28 @@ const DiffLines = React.memo(function DiffLines({
         </small>
       )}
       <div className={'diff' + (append ? ' can-note' : '')}>
-        {diff.split('\n').map((s, i) => {
-          const pos = s.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
-          if (pos) {
-            current = Number(pos[2])
-            old = Number(pos[1])
-            inHunk = true
+        {rows.map((row) => {
+          const { text: s, index: i, before, after, hunk } = row
+          if (hunk !== undefined)
             return (
-              <div key={i} className="hunk">
-                {s}
+              <div key={i} className="hunk" title={s}>
+                {hunk}
               </div>
             )
-          }
-          if (
-            !s ||
-            (!inHunk &&
-              /^(new file mode |deleted file mode |diff --git|index |--- |\+\+\+ |Index:|===)/.test(
-                s,
-              ))
-          )
-            return null
-          if (!inHunk || !/^[-+ ]/.test(s))
+          if (before === undefined && after === undefined)
             return (
               <div className="diff-meta" key={i}>
                 {s}
               </div>
             )
-          const del = s[0] === '-',
-            added = s[0] === '+'
-          const n = del ? old : current
-          if (!del) current++
-          if (!added) old++
+          const del = after === undefined,
+            added = before === undefined
+          const n = after ?? before!
+          const numbers = wide
+            ? String(before ?? '').padStart(digits) +
+              '  ' +
+              String(after ?? '').padStart(digits)
+            : String(n).padStart(digits)
           const target = { index: i, number: n, deleted: del }
           const owner = noted.get(i)
           const selected = !!line && i >= line.index && i <= lastIndex(line)
@@ -706,14 +752,15 @@ const DiffLines = React.memo(function DiffLines({
             <React.Fragment key={i}>
               <div
                 className={
-                  (del ? 'removed' : added ? 'added' : '') +
+                  'patch-line' +
+                  (del ? ' removed' : added ? ' added' : '') +
                   (selected ? ' selected-line' : '') +
                   (owner ? (owner.line.index === i ? ' noted-line' : ' noted-range') : '')
                 }
               >
                 {append ? (
                   <button
-                    className="line-number"
+                    className="line-number gutter"
                     title={action + ' · 按住 Shift 点另一行，选择连续多行'}
                     aria-label={action}
                     aria-expanded={selected}
@@ -729,20 +776,13 @@ const DiffLines = React.memo(function DiffLines({
                       }
                     }}
                   >
-                    {n}
+                    {numbers}
                   </button>
                 ) : (
-                  <span>{n || ''}</span>
+                  <span className="gutter">{numbers}</span>
                 )}
                 <b>{s[0]}</b>
-                <code>
-                  {s
-                    .slice(1)
-                    .split(
-                      /\b(export|function|return|const|let|if|new|class|import|true|false|null|async|await|type)\b/g,
-                    )
-                    .map((part, j) => (j % 2 ? <em key={j}>{part}</em> : part))}
-                </code>
+                <code>{code(row)}</code>
               </div>
               {note && lastIndex(note.line) === i && append && book && (
                 <LineEditor
