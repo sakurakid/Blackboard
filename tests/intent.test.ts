@@ -77,3 +77,62 @@ test('同一任务提问只读，显式授权仅一轮，礼貌请求仍能直�
     assert(disk('codex-' + i).args.includes(access))
   }
 })
+
+test('明确等用户确认或先别动手，手动可写也不能绕过', () => {
+  const gate = { automatic: false, allowed: false, restricted: true }
+  for (const draft of [
+    '更新 README，先别动手',
+    '请你先别动手，写入清单.md',
+    '修改 app.ts 前先等我确认',
+    '更新 README，等我确认再执行。',
+    '等我的确认再写入清单.md',
+    '打包 Windows，等我确认后再开始',
+    '修改之前先问我',
+    '更新 README 之前先向我确认',
+    '等我同意后再修改 README',
+    '我确认之前不要动手，修复脚本',
+    '请等待我确认，先分析后修改',
+    'Claude 实现，Google 只读评审。先别动手',
+    'Claude 实现，Google 只读评审\n先别动手',
+    'Claude 实现，Google 只读评审，等我确认再执行',
+  ]) {
+    assert.deepEqual(editPermission(draft), gate, draft)
+    assert.deepEqual(editPermission(draft, 'write'), gate, draft)
+  }
+  for (const draft of [
+    '更新 README，别改 LICENSE',
+    '先确认版本号，再更新 README',
+    '修改之前先确认版本号',
+    '更新 README，等我确认后再发布',
+    '实现“等我确认再执行”的提示',
+    '修改“先别动手”这行说明',
+    'Claude 实现，Google 只读评审，别动手',
+    'Claude 实现，Google 只读别动手',
+    'Claude 实现，Google 等我确认再评审',
+  ]) {
+    assert.deepEqual(
+      editPermission(draft),
+      { automatic: true, allowed: true, restricted: false },
+      draft,
+    )
+  }
+  assert(questionOnly('修改 README 前先确认'))
+})
+
+test('等本人确认时不让执行人启动，草稿与分工保留', async (ctx) => {
+  const { t, e, act, send, calls, done, disk } = scenario(ctx, {
+    codex: [{ answer: '等你确认' }],
+  })
+  const message = '更新清单.md，等我确认再动手'
+  act('access', 'write')
+  e.handle({ action: 'direct', id: t.id, value: 'pair', recipients: ['codex', 'claude'] })
+  assert.throws(() => send(message), /只读/)
+  assert.equal(t.draft, message)
+  assert.equal(t.direct?.kind, 'pair')
+  assert(!calls().length)
+  act('direct')
+  send(message)
+  await done()
+  assert(disk('codex-0').args.includes('read-only'))
+  assert.equal(calls().length, 1)
+})

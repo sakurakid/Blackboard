@@ -52,7 +52,7 @@ function editClause(part: string) {
       '',
     )
   if (
-    /(?:如何|为什么|怎么|哪[些个里]|多少|多久|何时|什么|是否|了吗|了没|有何|有没有|进展|可行吗)/.test(
+    /(?:如何|为什么|怎么|哪[些个里]|多少|多久|何时|什么|是否|了吗|了没|有何|有没有|进展|可行吗|前先确认(?:一下)?$)/.test(
       request,
     )
   )
@@ -147,7 +147,10 @@ const clausesOf = (text: string) =>
       /((?:^|[，,。；;、！!\n])\s*(?:请|由|让)?\s*(?:codex|gpt|claude|google|gemini|谷歌|antigravity)\s*(?:等|待|在)[^，,。；;、！!\n]{0,36}(?:完成|结束|写完|合并|汇入)(?:以|之)?后)\s*[，,]\s*(?=只读(?:打开|读取|检查|复核|核对|查看|审阅|评审|分析|审查))/gi,
       '$1 ',
     )
-    .split(/[，,。；;、！!\n]/)
+    // Leave an empty clause at a sentence break. A named reviewer can
+    // own the next comma clause, but cannot absorb a new global restriction.
+    .replace(/[。；;！!\n]/g, '，，')
+    .split(/[，,、]/)
 function namedAgent(text: string) {
   const names = providers.filter((p) => roleName[p].test(text))
   return names.length === 1 ? names[0] : undefined
@@ -155,6 +158,19 @@ function namedAgent(text: string) {
 function reviewerRole(text: string) {
   if (!review.test(text) || (assignsWork.test(text) && !explicitlyReadOnly.test(text))) return
   return namedAgent(text)
+}
+
+// “等我确认再改” holds the whole request, even with one-turn write access.
+// Leave objective checks (“确认版本号”) and later publication to their own steps.
+function awaitsUser(clause: string) {
+  if (!clause.includes('我')) return false
+  const condition = clause.replace(
+    /^(?:修改|改动|更新|修复|执行|开始|动手|编辑|写入|开发|实现).{0,100}?前\s*(?:请先|请|先)?/,
+    '',
+  )
+  return /^(?:(?:等待?|待|让|向)我的?(?:确认|同意|批准)|问(?:过)?我)(?:一下)?(?:(?:以|之)?后)?(?:$|(?:再|才)(?:开始|动手|继续|执行|操作|改|修改|更新|修复|编辑|写|编写|开发|实现))/.test(
+    condition,
+  )
 }
 
 // Intent stays with the agent. An explicit prohibition can only reduce access.
@@ -165,14 +181,22 @@ export function restrictEdits(message: string) {
     clauses.filter((part) => assignsWork.test(part) && !review.test(part)).map(namedAgent),
   )
   return clauses.some((part, index) => {
+    if (!part) return false
+    const clause = part
+      .trim()
+      .replace(/^(?:请你|请|本轮|这次|先)+/, '')
+      .trim()
+    if (awaitsUser(clause)) return true
     // “Claude 实现，Google 评审，别改代码” limits the reviewer, not its sibling.
     // Never infer a writer from the reviewer's own mention of existing code.
     const reviewer = reviewerRole(clauses[index - 1] || '')
     if (reviewer && [...writers].some((actor) => actor && actor !== reviewer)) return false
-    const clause = part
-      .trim()
-      .replace(/^(?:请|本轮|这次|先|请先|请你)+/, '')
-      .trim()
+    if (
+      /^(?:在?我(?:确认|同意|批准)(?:之|以)?前)?(?:暂时|暂且|现在)?(?:先)?(?:不要|别|禁止|不准|不允许)(?:直接)?(?:动手|执行|开始|操作)(?:了|哦)?$/.test(
+        clause,
+      )
+    )
+      return true
     if (
       /^(?:暂时|暂且|现在)?(?:不要|别|禁止|无需|先别|不用|不允许|不)(?:直接|动手|去)?(?:改动|改|动|修改|写入|编辑|写)(?:任何|项目的?|任何的|我的|现有的?)?(?:代码|文件|项目|内容|东西|改动|磁盘)(?:了|哦|即可)?$/.test(
         clause,
