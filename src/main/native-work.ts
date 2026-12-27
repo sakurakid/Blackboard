@@ -9,8 +9,7 @@ import {
   guard,
   hash,
   paths,
-  revisionDiff,
-  validatePath,
+  revisionDiffs,
 } from './workspace'
 import { overlaps } from './planning'
 import { mergeStep, TextConflict, verifyRecovery } from './merge'
@@ -197,11 +196,10 @@ export class NativeWork {
       .filter(Boolean)
     r.files = names
     if (names.length) {
-      const previews = names.map((file) => {
-        validatePath(file)
-        const text = revisionDiff(dir, base, after, file)
-        return { path: file, diff: redact(text.slice(0, 220000)) }
-      })
+      const previews = revisionDiffs(dir, base, after, names).map((text, i) => ({
+        path: names[i],
+        diff: redact(text.slice(0, 220000)),
+      }))
       this.engine.saveDiffs(t, r, previews)
       if (isolated) {
         const patch = this.delta(dir, base, after)

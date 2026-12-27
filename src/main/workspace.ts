@@ -501,6 +501,44 @@ export function revisionDiff(dir: string, base: string, after: string, file: str
   return bounded(git(dir, ...diffArgs, base, after, '--', file))
 }
 
+// Query the two snapshots in path order. Git reports mode separately from object
+// type (a symlink is also a blob). Only reuse complete, ordinary text patches.
+export function revisionDiffs(dir: string, base: string, after: string, files: string[]) {
+  const single = (file: string) => revisionDiff(dir, base, after, file)
+  if (files.length < 2 || files.length > 80) return files.map(single)
+  files.forEach(validatePath)
+  let rows: string[]
+  try {
+    rows = executeGit(
+      dir,
+      {},
+      ['cat-file', '--batch-check=%(objectmode) %(objecttype) %(objectsize)'],
+      files.map((file) => base + ':' + file + '\n' + after + ':' + file + '\n').join(''),
+    ).split('\n')
+  } catch {
+    // Older Git versions may not support objectmode.
+    return files.map(single)
+  }
+  if (rows.pop() !== '' || rows.length !== files.length * 2) return files.map(single)
+  const ordinary = /^(100(?:644|755)) blob (\d+)$/
+  const pending = files.flatMap((file, i) => {
+    const left = ordinary.exec(rows[i * 2])
+    const right = ordinary.exec(rows[i * 2 + 1])
+    if (!left || !right || left[1] !== right[1]) return []
+    const old = Number(left[2])
+    const next = Number(right[2])
+    if (old > referenceLimit || next > referenceLimit) return []
+    return [{ path: file, bytes: old + next }]
+  })
+  const patches = batchedPatches(pending, (names) =>
+    git(dir, ...diffArgs, base, after, '--', ...names),
+  )
+  return files.map((file) => {
+    const patch = patches.get(file)
+    return patch === undefined ? single(file) : bounded(patch)
+  })
+}
+
 // Use the same path conventions for both single and grouped diffs. Pathspecs
 // are literal, and no project-defined diff command or text converter can run.
 const worktreeDiff = (dir: string, files: string[], base: string) =>
@@ -698,22 +736,24 @@ export function committedChanges(dir: string, t: Task): Change[] {
   const cached = receipts.get(key)
   if (cached) return cached.map((c) => ({ ...c }))
   const names = git(dir, ...diffArgs, '--name-status', '-z', t.head, t.commit, '--').split('\0')
-  const result: Change[] = []
+  const files: string[] = []
   for (let i = 0; i < names.length - 1; i += 2) {
-    const kind = names[i],
-      file = names[i + 1]
-    if (result.length >= 80 || !['A', 'M', 'D'].includes(kind)) throw Error('请在 Git 查看完整提交')
-    const diff = revisionDiff(dir, t.head, t.commit, file)
-    result.push({
+    if (files.length >= 80 || !['A', 'M', 'D'].includes(names[i]))
+      throw Error('请在 Git 查看完整提交')
+    files.push(names[i + 1])
+  }
+  const result = revisionDiffs(dir, t.head, t.commit, files).map((diff, i): Change => {
+    const file = files[i]
+    return {
       path: file,
-      kind: kind as Change['kind'],
+      kind: names[i * 2] as Change['kind'],
       diff,
       ...(diff === omittedDiff ? { omitted: true as const } : {}),
       key: hash(JSON.stringify([file, t.head, t.commit, diff])),
       plus: (diff.match(/^\+(?!\+\+)/gm) || []).length,
       minus: (diff.match(/^-(?!--)/gm) || []).length,
-    })
-  }
+    }
+  })
   if (receipts.size >= 2) receipts.delete(receipts.keys().next().value!)
   receipts.set(
     key,
