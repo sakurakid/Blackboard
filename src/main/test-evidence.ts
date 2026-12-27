@@ -34,7 +34,10 @@ export class TestReport {
   private breakdown?: TestBreakdown = { skipped: 0, todo: 0 }
   private maven?: 'start' | 'running' | 'summary' | 'counted' | 'complete'
 
-  constructor(format?: 'maven') {
+  constructor(
+    format?: 'maven',
+    private readonly onLine?: (line: string) => void,
+  ) {
     if (format === 'maven') this.maven = 'start'
   }
 
@@ -65,6 +68,7 @@ export class TestReport {
     this.tail = ''
     this.overlong = false
     if (this.maven) return this.surefire(line)
+    this.onLine?.(line)
     const metric = /^([ℹ#]) (tests|suites|pass|fail|cancelled|skipped|todo) (\d+)$/.exec(line)
     if (metric) {
       const [, prefix, name, raw] = metric

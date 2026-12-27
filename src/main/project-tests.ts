@@ -19,6 +19,7 @@ import { mavenCommand, mavenIssue, mavenPlan } from './maven-tests'
 import { windowsPytest, pytestProbe, pytestIssue } from './pytest-windows'
 import { GoReport } from './go-report'
 import { TestReport } from './test-evidence'
+import { watchTests } from './test-timeout'
 
 type Plan = NonNullable<Detail['testPlan']>
 export const testPlanKey = (plan: Plan) =>
@@ -210,7 +211,6 @@ export function runTests(
     })
   let stopped = '',
     output = ''
-  const report = go ? new GoReport(log) : new TestReport(maven ? 'maven' : undefined)
   function append(chunk: string) {
     report.append(chunk)
     if (!go) log(chunk)
@@ -233,7 +233,10 @@ export function runTests(
   const expected = plan.manager?.version
   const probe = !!(expected || python)
   let child = launch(probe)
-  const timer = setTimeout(() => stop('超时，已停止（5 分钟）'), 300000)
+  const timer = watchTests(stop, !!node)
+  const report = go
+    ? new GoReport(log)
+    : new TestReport(maven ? 'maven' : undefined, timer.line)
   function checkScript() {
     child.stdout!.setEncoding('utf8').on('data', append)
     child.stderr!.setEncoding('utf8').on('data', go ? log : append)
@@ -272,7 +275,7 @@ export function runTests(
     })
   } else checkScript()
   function finish(code: number | null) {
-    clearTimeout(timer)
+    timer.close()
     const summary = report.finish(code === 0)
     const { state: evidence, counts, empty } = summary
     const plain = stripVTControlCharacters(output).trim()
