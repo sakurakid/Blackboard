@@ -70,6 +70,9 @@ export type AccountInfo = {
   updated: number
   windows: Profile['windows']
 }
+export function nativeAccountLabel(info?: AccountInfo) {
+  return info?.identity || (info?.relay ? '中转站' : '本机 CLI')
+}
 export type Profile = {
   native?: boolean
   info?: AccountInfo
@@ -183,6 +186,7 @@ export type Run = {
   startedAt?: number
   state: '执行中' | '已完成' | '已中断' | '失败'
   error?: string
+  limitReason?: 'request' | 'quota'
 }
 // Planner, dispatched steps and their retries share one inspector identity.
 export function turnRoot(run: Run) {
@@ -496,6 +500,11 @@ function clipDetail(text: string): string {
   const line = text.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim()
   return line.length > 40 ? line.slice(0, 39) + '…' : line
 }
+export function limitLabel(r: Run) {
+  if (r.state !== '失败' || r.dispatch) return
+  if (r.limitReason === 'quota') return names[r.provider] + ' 额度已用尽'
+  if (r.limitReason === 'request') return names[r.provider] + ' 请求受限'
+}
 // Short, secret-free single-line blocker reason for sidebar tooltips/ARIA labels.
 export function blockedDetail(t: Task): string | undefined {
   const state = status(t)
@@ -521,6 +530,6 @@ export function blockedDetail(t: Task): string | undefined {
       return r.state === '已中断' ? '复核已中断' : '复核步骤未完成'
     if (r.dispatch.index === 0 && r.state === '已完成') return '改动待复核'
   }
-  if (r && r.state !== '已完成') return r.state === '已中断' ? '执行已中断' : '执行失败'
+  if (r && r.state !== '已完成') return r.state === '已中断' ? '执行已中断' : limitLabel(r) || '执行失败'
   return undefined
 }

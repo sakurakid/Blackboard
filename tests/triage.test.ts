@@ -574,6 +574,84 @@ test('triageState covers all 6 blocker classes and returns undefined for running
   assert.equal(interrupted.artifacts[0].target, 'dist/out.zip')
 })
 
+test('限流只给原账号和原型号的最近单步。旧记录、复核或新账号不能误换接收者', () => {
+  const rejection = makeRun({
+    state: '失败',
+    error: 'HTTP 429: account-private',
+    modelId: 'id-1',
+    limitReason: 'request',
+  })
+  const task = makeTask({ runs: [rejection], modelId: 'id-1' })
+  const detail = makeDetail()
+  const profile = { name: rejection.account, windows: [] }
+  const opts = {
+    discussing: true,
+    running: false,
+    paused: false,
+    statusText: '失败',
+    switchProfile: profile,
+  }
+  const actions = (t: Task) => triageState(t, detail, opts)!.actions.map((a) => a.kind)
+  const info = triageState(task, detail, opts)!
+  assert.equal(info.badge, 'Codex 请求受限')
+  assert.equal(blockedDetail(task), info.badge)
+  assert.doesNotMatch(JSON.stringify(info), /account-private/)
+  assert.deepEqual(actions(task), ['model', 'step'])
+  assert.deepEqual(
+    triageState(task, detail, { ...opts, switchProfile: undefined })!.actions.map(
+      (a) => a.kind,
+    ),
+    ['step'],
+  )
+  assert.equal(triageState(task, detail, { ...opts, running: true }), undefined)
+  for (const update of [
+    { provider: 'claude' as const },
+    { modelId: 'id-2' },
+    { model: 'other' },
+    { runs: [{ ...rejection, account: 'other' }] },
+    { runs: [{ ...rejection, limitReason: undefined }] },
+    { runs: [{ ...rejection, dispatch: { id: 'group', message: 'm', index: 0, steps: [] } }] },
+  ])
+    assert.deepEqual(actions({ ...task, ...update }), ['step'])
+  const native = {
+    ...profile,
+    native: true,
+    info: { note: '', windows: [], updated: 1, identity: 'a***@example.org' },
+  }
+  const full: Task = {
+    ...task,
+    runs: [{ ...rejection, limitReason: 'quota', accountLabel: native.info.identity }],
+  }
+  const quota = triageState(full, detail, { ...opts, switchProfile: native })!
+  assert.equal(quota.badge, 'Codex 额度已用尽')
+  assert.equal(blockedDetail(full), quota.badge)
+  assert.deepEqual(
+    quota.actions.map((a) => a.kind),
+    ['model', 'step'],
+  )
+  native.info.identity = 'b***@example.org'
+  assert.deepEqual(
+    triageState(full, detail, { ...opts, switchProfile: native })!.actions.map((a) => a.kind),
+    ['step'],
+  )
+  const pair = makeTask({
+    runs: [
+      {
+        ...rejection,
+        dispatch: {
+          id: 'pair',
+          index: 1,
+          message: 'm',
+          steps: [],
+          direct: { kind: 'pair', providers: ['claude', 'codex'] },
+        },
+      },
+    ],
+  })
+  assert.deepEqual(actions(pair), ['step'])
+  assert.equal(triageState(pair, detail, opts)!.badge, '复核未完成')
+})
+
 test('顶栏和文件计数共用一个差异入口，测试失败保留实测证据', () => {
   const opts = {
     discussing: false,

@@ -919,6 +919,18 @@ function App() {
   const changesBelow = !!(
     t && d && !t.closed && !t.commit && !executing && !t.proposal && files.length
   )
+  const switchProfile =
+    recoverable?.limitReason &&
+    recipient &&
+    db &&
+    !offline &&
+    !db.saveIssue &&
+    !signedOut &&
+    !toolMissing &&
+    !needsModel &&
+    !pictures.uploading
+      ? current(db, recipient)
+      : undefined
   const triage = React.useMemo(
     () =>
       t && d
@@ -928,9 +940,10 @@ function App() {
             paused,
             statusText: label(t),
             changesBelow,
+            switchProfile,
           })
         : undefined,
-    [t, d, discussing, running, paused, changesBelow],
+    [t, d, discussing, running, paused, changesBelow, switchProfile],
   )
   const bottomTest = !triage?.actions.some((a) => a.kind === 'test') && testButton
   const pack = React.useMemo(
@@ -948,7 +961,7 @@ function App() {
       <Package /> 核对包
     </OutputLink>
   ) : null
-  const handleTriage = (item: TriageAction) => {
+  const handleTriage = (item: TriageAction, trigger: HTMLButtonElement) => {
     switch (item.kind) {
       case 'diff':
         reopenPanel('改动')
@@ -962,6 +975,10 @@ function App() {
         break
       case 'test':
         show('test')
+        break
+      case 'model':
+        if (switchProfile)
+          setPop(pop?.el === trigger ? undefined : { el: trigger, kind: 'model' })
         break
       case 'step':
       case 'unmerged':

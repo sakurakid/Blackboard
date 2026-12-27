@@ -9,6 +9,7 @@ import {
   Layers,
   Package,
   RefreshCw,
+  ArrowLeftRight,
 } from 'lucide-react'
 import { OutputLink } from './outputs'
 import { artifactValue, type TriageAction, type TriageInfo } from './triage'
@@ -28,6 +29,8 @@ function ActionIcon({ kind }: { kind: TriageAction['kind'] }) {
       return <RefreshCw aria-hidden="true" />
     case 'jump':
       return <ArrowDown aria-hidden="true" />
+    case 'model':
+      return <ArrowLeftRight aria-hidden="true" />
     case 'step':
       return <Layers aria-hidden="true" />
   }
@@ -38,7 +41,7 @@ export function TriageBar({
   onAction,
 }: {
   info: TriageInfo
-  onAction: (action: TriageAction) => void
+  onAction: (action: TriageAction, trigger: HTMLButtonElement) => void
 }) {
   return (
     <section
@@ -73,7 +76,7 @@ export function TriageBar({
               className="triage-action"
               data-action={action.kind}
               title={action.title || action.label}
-              onClick={() => onAction(action)}
+              onClick={(e) => onAction(action, e.currentTarget)}
             >
               <ActionIcon kind={action.kind} />
               <span>{action.label}</span>

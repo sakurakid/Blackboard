@@ -9,6 +9,7 @@ import {
   Plus,
 } from 'lucide-react'
 import {
+  blockedDetail,
   names,
   needsAttention,
   status,
@@ -169,6 +170,7 @@ export function useTaskList(
       offsets,
       rowHints,
       fixedGroups,
+      currentReason: t && 'dir' in t && !warning && blocked(t) ? blockedDetail(t) : undefined,
       t,
       filter,
       q,
@@ -289,7 +291,10 @@ export const ProjectTasks = memo(function ProjectTasks({
                     ? item.branch
                     : '')
                 const info = states.get(item.id)!
-                const reason = item.summary?.detail
+                const reason = item.summary?.detail ?? (item === t ? list.currentReason : undefined)
+                const extra = !item.branch && hint?.startsWith(who + ' · ')
+                  ? hint.slice(who.length + 3)
+                  : hint
                 const archivedHere = !!item.archived && filter !== '已归档'
                 const detail = [
                   item.title,
@@ -299,8 +304,8 @@ export const ProjectTasks = memo(function ProjectTasks({
                   item === retained && '当前',
                   archivedHere && '已归档',
                   branch,
-                  who,
-                  hint && hint !== branch && hint !== who ? hint : undefined,
+                  reason?.startsWith(who + ' ') ? undefined : who,
+                  extra && extra !== branch && extra !== who ? extra : undefined,
                 ]
                   .filter(Boolean)
                   .join(' · ')

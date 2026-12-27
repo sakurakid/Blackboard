@@ -70,6 +70,11 @@ if (raw.includes('T1_SEED')) {
   fs.writeFileSync(path.join(__dirname, 'T3.ready'), '1')
   console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '已生成 dist/release-0.11.3.zip 和 dist/release-0.11.3.zip.sha256，说明见 升级说明.md。' } }))
   setTimeout(() => process.exit(1), 60000)
+} else if (raw.includes('T6_QUOTA')) {
+  if (args.includes('read-only')) process.exit(12)
+  fs.writeFileSync('长文件名-等待核对的当前版本和升级资料.zip', 'incomplete')
+  fs.writeFileSync('从演示版到正式发布之前的准备工作说明.md', '未完成')
+  console.log(JSON.stringify({type:'turn.failed', error:{code:'usage_limit_reached', message:'Usage limit reached'}}))
 } else if (raw.includes('T4_HOLD')) {
   fs.writeFileSync(path.join(__dirname, 'T4.started'), '1')
   const end = Date.now() + 60000
@@ -156,6 +161,7 @@ async function checkTriageVisual(p, label) {
           text: el.textContent.trim().slice(0, 24),
           contrast: ratio(parse(cs.color), bgOf(el)),
           h: r.height,
+          bounds: [r.left, r.right, r.top, r.bottom],
           rightOk: r.right <= barRect.right + 1.5,
         })
       }
@@ -171,7 +177,13 @@ async function checkTriageVisual(p, label) {
   assert.equal(info.hasTestLink, false, '.triage-bar must not use .test-link class')
   assert.equal(info.overflow, false, '.triage-bar overflows horizontally at ' + label)
   assert(info.height <= 75, label + ' toolbar too tall: ' + info.height)
-  for (const c of info.checks) {
+  for (const [i,c] of info.checks.entries()) {
+    const [left, right, top, bottom] = c.bounds
+    for (const other of info.checks.slice(i+1)) {
+      const [l,r,t,b] = other.bounds
+      const overlap = Math.min(right,r)-Math.max(left,l) > 0.5 && Math.min(bottom,b)-Math.max(top,t) > 0.5
+      assert(!overlap, [label,c.text,other.text,c.bounds,other.bounds].join(' / '))
+    }
     assert(c.contrast >= 4.5, `${label} low contrast ${c.contrast.toFixed(2)} on ${c.sel} (${c.text})`)
     assert(c.rightOk, `${label} clipped right edge on ${c.sel} (${c.text})`)
     if (c.sel === '.triage-action')
@@ -447,6 +459,28 @@ async function run() {
     // Cleanup T4 so app exits cleanly
     fs.writeFileSync(path.join(dir, 'T4.release'), 'go')
     await waitFor(async () => taskState(await state(), t4) === '已回复', 'T4 finished')
+    // A rejected request can leave unfinished outputs. Test all four actions together.
+    const t6 = (await invoke('new', { id:p2.id, value:'额度与产物', base:p2.base, branch:'check/quota' })).current
+    const prompt = '写入本轮说明和测试压缩包，标识 T6_QUOTA'
+    await invoke('single', { id:t6, value:'yes' })
+    await invoke('draft', { id:t6, value:prompt })
+    await invoke('send', { id:t6, value:prompt, version:(await state()).detail.contextKey })
+    await waitFor(async () => taskState(await state(),t6) === '失败','T6 quota')
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(860,550))
+    await p.reload()
+    await p.locator('.triage-action[data-action="model"]').waitFor()
+    assert.equal(await p.locator('.triage-badge').innerText(), 'Codex 额度已用尽')
+    assert.equal(await p.locator('.triage-evidence').innerText(), '文件待核对')
+    assert.equal(await p.locator('.triage-artifact').count(),2)
+    assert.equal(await p.locator('.triage-action').count(),4)
+    await shot('quota-compact')
+    await checkTriageVisual(p,'T6-quota')
+    // The narrowest size wraps safely. Check the transition to one line as well.
+    for (let width = 866; width <= 974; width += 12) {
+      await app.evaluate(({BrowserWindow}, w)=>BrowserWindow.getAllWindows()[0].setSize(w,550), width)
+      await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      await checkTriageVisual(p,'T6-' + width)
+    }
     assert.deepEqual(errors, [])
   } finally {
     await app.close().catch(() => {})

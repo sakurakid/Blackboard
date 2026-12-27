@@ -3,9 +3,12 @@ import {
   emptyTestLabel,
   lastError,
   latestTurnRuns,
+  limitLabel,
+  nativeAccountLabel,
   packageFile,
   taskFlags,
   type Detail,
+  type Profile,
   type Task,
 } from '../shared'
 
@@ -18,7 +21,7 @@ export type ArtifactLink = {
 
 export type TriageAction =
   | {
-      kind: 'diff' | 'apply' | 'committedDiff' | 'test' | 'refresh' | 'jump'
+      kind: 'diff' | 'apply' | 'committedDiff' | 'test' | 'refresh' | 'jump' | 'model'
       label: string
       title?: string
     }
@@ -112,6 +115,7 @@ export function triageState(
     paused: boolean
     statusText: string
     changesBelow?: boolean
+    switchProfile?: Profile
   },
 ): TriageInfo | undefined {
   if (opts.running || !taskFlags(opts.statusText).blocked) return undefined
@@ -190,10 +194,29 @@ export function triageState(
     actions.push({ kind: 'step', label: '步骤详情', runId: r.id, title: '查看本步骤详情' })
   } else if (r && r.state !== '已完成') {
     tone = r.state === '失败' ? 'red' : 'gold'
-    badge = r.state
+    const limit = limitLabel(r)
+    badge = limit || r.state
     const stopped =
       r.state === '已中断' && (r.error === '本轮已停止' || r.error === '用户已停止')
-    summary = stopped ? '' : oneLine(r.error || '')
+    summary = limit || stopped ? '' : oneLine(r.error || '')
+    const profile = opts.switchProfile
+    if (
+      limit &&
+      profile &&
+      !task.direct &&
+      r === task.runs.at(-1) &&
+      task.provider === r.provider &&
+      task.modelId === r.modelId &&
+      task.model === r.model &&
+      profile.name === r.account &&
+      r.accountLabel === (profile.native ? nativeAccountLabel(profile.info) : undefined)
+    ) {
+      actions.push({
+        kind: 'model',
+        label: '换模型',
+        title: '查看型号和剩余额度，选择后由你发送。同账号的多个型号可能共用额度',
+      })
+    } else if (limit) badge = '上次 ' + limit
     // Only collapse an empty latest reply if the pinned row fully covers it.
     if (
       r.state === '已中断' &&

@@ -2,6 +2,7 @@ import { redact } from '../redact'
 import { partnerId } from '../shared'
 import { capture } from './images'
 import { cliLimit, watchCli } from './cli-timeout'
+import { requestLimit } from './cli-error'
 import { replyPreview, usedTool, type PreviewSink } from './reply-preview'
 import { inputPictures, googleVision, claudeInput } from './vision'
 import fs from 'node:fs'
@@ -445,6 +446,7 @@ export function run(
     detached: !win,
     stdio: 'pipe',
   })
+  let rejection: ReturnType<typeof requestLimit>
   let diagnostic = '',
     stopped = '',
     count = 0,
@@ -482,8 +484,9 @@ export function run(
           ? prompt
           : '本次图片会话仅使用随消息提供的图片、引用和差异，禁止调用任何工具。材料不够时请指出缺口。\n' +
               prompt,
-        (answer, error) => {
+        (answer, error, limit) => {
           watch.terminal()
+          rejection = limit
           diagnostic = error || ''
           failed = !!error
           complete = !error
@@ -562,10 +565,17 @@ export function run(
         r.provider === 'google' &&
         item.event === 'result' &&
         item.result?.status !== 'SUCCESS'
-      )
-        diagnostic = String(item.result?.error || 'Antigravity 未完成本轮请求')
+      ) {
+        const error = item.result?.error
+        diagnostic = String(error?.message || error || 'Antigravity 未完成本轮请求')
+        rejection = requestLimit(error)
+      }
       if (item.is_error || item.type === 'error' || item.type === 'turn.failed')
         diagnostic = String(item.result || item.error?.message || item.message || '调用失败')
+      if (r.provider === 'codex' && item.type === 'turn.failed')
+        rejection = requestLimit(item.error ?? item.message)
+      if (r.provider === 'claude' && item.type === 'result' && item.is_error === true)
+        rejection = requestLimit(item.error ?? item.result)
     } catch {}
   })
   const reaper = win
@@ -596,7 +606,10 @@ export function run(
     ) {
       r.state = '失败'
       r.answer = ''
-      if (/--dangerously|--yolo|a tool required .*permission|bypassPermissions/i.test(diagnostic))
+      if (rejection && !complete) diagnostic = rejection.message
+      if (
+        /--dangerously|--yolo|a tool required .*permission|bypassPermissions/i.test(diagnostic)
+      )
         diagnostic =
           r.provider === 'google' && workspace
             ? 'Google 请求的操作需要授权。可在消息中写明项目内的文件路径，或换模型重试。'
@@ -612,8 +625,12 @@ export function run(
         )
       )
         diagnostic = '登录已失效，请先在本机 CLI 登录，再回到这里重试。'
+      if (rejection && !complete && rejection.message === diagnostic)
+        r.limitReason = rejection.reason
       r.error =
-        redact(diagnostic.slice(-500)) ||
+        (r.limitReason
+          ? redact(diagnostic.slice(0, 1000)).slice(0, 500)
+          : redact(diagnostic.slice(-500))) ||
         (!complete
           ? workspace
             ? 'CLI 未发出完成事件，请先核对工作目录，再重试。'

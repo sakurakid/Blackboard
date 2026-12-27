@@ -1,6 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { Run } from '../shared'
 import { loadImage } from './images'
+import { requestLimit } from './cli-error'
 
 export function inputPictures(root: string, r: Run) {
   return (r.attachments || []).map(({ src }) => {
@@ -37,7 +38,7 @@ export function googleVision(
   model: string,
   pictures: Pictures,
   text: string,
-  finish: (answer: string, error?: string) => void,
+  finish: (answer: string, error?: string, limit?: ReturnType<typeof requestLimit>) => void,
   preview?: (text: string) => void,
   checks?: readonly string[],
   activity?: (event: any) => void,
@@ -48,10 +49,10 @@ export function googleVision(
     ended = false
   const send = (id: number, method: string, params: object) =>
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
-  const done = (error?: string) => {
+  const done = (error?: string, limit?: ReturnType<typeof requestLimit>) => {
     if (ended) return
     ended = true
-    finish(error ? '' : answer.trim(), error)
+    finish(error ? '' : answer.trim(), error, limit)
   }
   send(1, 'initialize', { protocolVersion: 1, clientCapabilities: {} })
   return (m: any) => {
@@ -92,7 +93,11 @@ export function googleVision(
       }
       return
     }
-    if (m.error) return done(String(m.error.message || '图片会话失败'))
+    if (m.error)
+      return done(
+        String(m.error.message || '图片会话失败'),
+        sessionId && m.id === 4 ? requestLimit(m.error) : undefined,
+      )
     if (m.id === 1) {
       if (!m.result?.agentCapabilities?.promptCapabilities?.image)
         return done('当前 agy 不支持看图，请升级或换模型')

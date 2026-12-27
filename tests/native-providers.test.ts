@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { activityLog, args, projectChecks, requestedChecks, run } from '../src/main/providers'
+import { requestLimit } from '../src/main/cli-error'
 import { googleVision } from '../src/main/vision'
 import type { Provider, Run, Tool } from '../src/shared'
 
@@ -370,4 +371,157 @@ test('讨论模式下每家 CLI 都必须给出完成事件，携带半截正文
     assert.equal(r.answer, '', provider)
     assert.match(r.error || '', /完成事件.*重试/, provider)
   }
+})
+
+test('只有最后的服务端请求被拒才能提示换模型，不推断账号余量', async (ctx) => {
+  const base = path.resolve('.local-data/checks')
+  fs.mkdirSync(base, { recursive: true })
+  const root = fs.mkdtempSync(path.join(base, 'model-limit-429-'))
+  ctx.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const { writeCli } = require('./fixture-cli.cjs')
+  async function invoke(provider: Provider, events: unknown[], stderr = '') {
+    const bin = writeCli(
+      root,
+      provider,
+      [
+        '#!/usr/bin/env node',
+        'require("node:fs").readFileSync(0)',
+        ...events.map((e) => 'console.log(' + JSON.stringify(JSON.stringify(e)) + ')'),
+        'console.error(' + JSON.stringify(stderr) + ')',
+      ].join('\n'),
+    )
+    const tool: Tool = {
+      path: bin,
+      paths: [bin],
+      version: 'fixture',
+      account: '本机',
+      profiles: [
+        { name: '本机', native: true, windows: [{ label: '5h', remaining: 0, reset: '' }] },
+      ],
+    }
+    const r = turn(provider)
+    r.mode = '讨论'
+    await new Promise<void>((done) => run(root, tool, r, '排查 fix-429，限流后怎么办？', done))
+    return r
+  }
+  const codex = await invoke(
+    'codex',
+    [{ type: 'turn.failed', error: { status: 429, message: 'HTTP 429: token=private-token' } }],
+    'another stderr diagnostic',
+  )
+  assert.equal(codex.state, '失败')
+  assert.equal(codex.limitReason, 'request')
+  assert.equal(codex.error, 'HTTP 429: token=[已隐藏]')
+  const exhausted = await invoke('codex', [
+    {
+      type: 'turn.failed',
+      error: { code: 'usage_limit_reached', status: 429, message: 'Try later' },
+    },
+  ])
+  assert.equal(exhausted.limitReason, 'quota')
+  const claude = await invoke('claude', [
+    { type: 'result', is_error: true, result: 'API Error: 429 {"type":"rate_limit_error"}' },
+  ])
+  assert.equal(claude.limitReason, 'request')
+  const google = await invoke('google', [
+    {
+      event: 'result',
+      result: {
+        status: 'ERROR',
+        error: { status: 'RESOURCE_EXHAUSTED', message: 'Please retry in 10s' },
+      },
+    },
+  ])
+  assert.equal(google.limitReason, 'request')
+  assert.equal(google.error, 'Please retry in 10s')
+  const tool = await invoke(
+    'codex',
+    [
+      {
+        type: 'item.completed',
+        item: { type: 'command_execution', aggregated_output: 'HTTP 429 Too Many Requests' },
+      },
+      { type: 'turn.failed', error: { message: '测试目录 C:\\work\\fix-429 发生错误' } },
+    ],
+    'HTTP 429 Too Many Requests',
+  )
+  assert.equal(tool.state, '失败')
+  assert.equal(tool.limitReason, undefined)
+  const reconnected = await invoke('codex', [
+    { type: 'error', message: 'HTTP 429 Too Many Requests' },
+    { type: 'item.completed', item: { type: 'agent_message', text: '已重连，项目返回 429' } },
+    { type: 'turn.completed' },
+  ])
+  assert.equal(reconnected.state, '已完成')
+  assert.equal(reconnected.limitReason, undefined)
+  const cli = await invoke('claude', [{ type: 'error', error: { message: 'HTTP 429' } }])
+  assert.equal(cli.state, '失败')
+  assert.equal(cli.limitReason, undefined)
+})
+
+test('带图会话只有 prompt 被拒时才标记受限，校验初始化、工具通知和迟到回包', () => {
+  const child = { stdin: { write: () => {} } } as unknown as ChildProcessWithoutNullStreams
+  const error = { code: 429, message: 'HTTP 429 Too Many Requests' }
+  for (const init of [true, false]) {
+    const results: string[] = []
+    const receive = googleVision(
+      child,
+      '/work',
+      'gemini-test',
+      [],
+      '描述图片',
+      (_, err, limit) => results.push(limit?.reason || err || 'ok'),
+    )
+    if (init) receive({ id: 1, error })
+    else {
+      receive({ id: 1, result: { agentCapabilities: { promptCapabilities: { image: true } } } })
+      receive({
+        id: 2,
+        result: { sessionId: 's', models: { availableModels: [{ modelId: 'gemini-test' }] } },
+      })
+      receive({ id: 3, result: {} })
+      receive({
+        method: 'session/update',
+        params: { sessionId: 's', update: { sessionUpdate: 'tool_call_update', error } },
+      })
+      assert.deepEqual(results, [])
+      receive({ id: 4, error })
+    }
+    receive({ id: 4, error: { message: 'usage limit reached' } })
+    assert.deepEqual(results, [init ? error.message : 'request'])
+  }
+})
+
+test('明确余额耗尽优先于通用 429，编号、测试日志和 JSON 中的普通文字不算', () => {
+  for (const message of [
+    'HTTP 429: Credit balance exhausted',
+    "You've hit your usage limit. Please try again later.",
+    '429 Too Many Requests: 额度已用尽',
+    { code: 'credit_balance_exhausted', statusCode: 429 },
+  ])
+    assert.equal(requestLimit(message)?.reason, 'quota')
+  for (const message of [
+    '429',
+    'unexpected status 429 Too Many Requests',
+    'Rate limit exceeded',
+    '限流，请稍后重试',
+    { type: 'rate_limit_error' },
+    { code: 'insufficient_quota' },
+    { statusCode: 429 },
+  ])
+    assert.equal(requestLimit(message)?.reason, 'request')
+  for (const message of [
+    'HTTP 4290',
+    '429 tests failed',
+    'file-429.log',
+    'Error: 429 assertions',
+    'tool failed: 429 Too Many Requests',
+    'C:\\tmp\\429\\test',
+    'error: authentication required',
+    { code: 401, message: 'Authentication error', body: { status: 429 } },
+    {},
+    null,
+    { message: ['HTTP 429'] },
+  ])
+    assert.equal(requestLimit(message), undefined)
 })

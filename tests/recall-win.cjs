@@ -34,7 +34,11 @@ if(body.includes('补充检查一下这两张图')){
  const wait=setInterval(()=>{
    if(Date.now()<until&&!fs.existsSync(__dirname+'/go'+key))return
    clearInterval(wait)
-   console.error('连接中断，请检查网络后重试。')
+   if (key) console.error('连接中断，请检查网络后重试。')
+   else console.log(JSON.stringify({
+     type:'turn.failed',
+     error:{message:'HTTP 429 Too Many Requests: retry later',code:'rate_limit_exceeded'}
+   }))
    process.exitCode=1
  },30)
 }else{
@@ -147,6 +151,17 @@ console.log(JSON.stringify({type:'result',result:'周六八点四十分出发，
     const orig = (await snap()).tasks[0]
     const last = orig.runs.at(-1)
     assert.equal(last.state, '失败')
+    assert.equal(last.limitReason, 'request')
+    const change = p.locator('.triage-action[data-action="model"]')
+    await change.waitFor()
+    assert.equal(await change.innerText(), '换模型')
+    const row = p.locator('#task-' + orig.id)
+    assert.match(await row.getAttribute('title'), /Codex 请求受限/)
+    assert.equal(await row.getAttribute('aria-label'), await row.getAttribute('title'))
+    assert.doesNotMatch(await row.getAttribute('title'), /Codex.*Codex|HTTP 429/)
+    assert.equal(await p.locator('.triage-badge').innerText(), 'Codex 请求受限')
+    assert.match(await p.locator('.issue').last().innerText(), /HTTP 429/)
+    assert.equal(await p.locator('.triage-action[data-action="step"]').count(), 1)
     assert.equal(last.quote.text, '先定预算，再选目的地')
     assert.equal(last.attachments.length, 1)
     assert.equal(orig.draft, draft)
@@ -168,6 +183,16 @@ console.log(JSON.stringify({type:'result',result:'周六八点四十分出发，
     }
     await recall.waitFor()
     await shot('recall-start')
+    await change.focus()
+    await p.keyboard.press('Enter')
+    await p.locator('.model-picker').waitFor()
+    await shot('limit-picker')
+    await p.keyboard.press('Escape')
+    await p.locator('.model-picker').waitFor({ state: 'hidden' })
+    assert(await change.evaluate((b) => b === document.activeElement))
+    assert.equal(await box.inputValue(), draft)
+    assert.equal((await snap()).tasks[0].provider, 'codex')
+    assert(!fs.existsSync(answer))
     await recall.click()
     await ready()
     await p.locator('.compose textarea:focus').waitFor()
@@ -200,10 +225,15 @@ console.log(JSON.stringify({type:'result',result:'周六八点四十分出发，
     await confirm.getByText('放弃修改并返回').click()
     await recall.waitFor()
     assert.equal(await box.inputValue(), draft)
-    await recall.click()
-    await ready()
-    await p.locator('.tools .model').click()
+    // Switch both before and after recalling. In either order it is just a selection.
+    const recallFirst = dpi === '--175'
+    if (recallFirst) {
+      await recall.click()
+      await ready()
+      await p.locator('.tools .model').click()
+    } else await change.click()
     const picker = p.locator('.model-picker')
+    await picker.waitFor()
     const claudeDirect = picker.locator(
       '.provider-row[data-provider=claude] .provider-direct:not(.provider-expand)',
     )
@@ -220,6 +250,12 @@ console.log(JSON.stringify({type:'result',result:'周六八点四十分出发，
       async () => (await window.desk.invoke({ action: 'get' })).tasks[0].provider === 'claude',
     )
     assert.match(await p.locator('.tools .model > span').getAttribute('title'), /Claude/)
+    await change.waitFor({ state: 'detached' })
+    assert.equal(await p.locator('.triage-badge').innerText(), '上次 Codex 请求受限')
+    assert.equal(await box.inputValue(), recallFirst ? question : draft)
+    assert.equal((await snap()).tasks[0].runs.length, orig.runs.length)
+    assert(!fs.existsSync(answer))
+    if (!recallFirst) await recall.click()
     await ready()
     const placed = await p.evaluate(() => {
       const boxes = ['.held-draft', '.box', '.tools', '.compose textarea', '.send'].map((q) =>
@@ -233,11 +269,18 @@ console.log(JSON.stringify({type:'result',result:'周六八点四十分出发，
             el.clientWidth + 1 >= el.scrollWidth &&
             el.getBoundingClientRect().bottom <= innerHeight,
         ),
-        separate:
-          boxes[0].getBoundingClientRect().bottom <= boxes[1].getBoundingClientRect().top,
+        // Fractional Windows scaling reports a shared border at -0.000015 CSS px.
+        // Check each visible item too, including the return button's 4px gutter.
+        cssGap: boxes[1].getBoundingClientRect().top - boxes[0].getBoundingClientRect().bottom,
+        contentGap:
+          boxes[1].getBoundingClientRect().top -
+          Math.max(...Array.from(boxes[0].children, (el) => el.getBoundingClientRect().bottom)),
       }
     })
-    assert(placed.fits && placed.separate, JSON.stringify(placed))
+    assert(
+      placed.fits && placed.cssGap >= -0.01 && placed.contentGap >= 3.9,
+      JSON.stringify(placed),
+    )
     await shot('recall-ready')
     await p.getByTitle('查看下轮上下文').click()
     const context = p.locator('.context-panel')
@@ -261,12 +304,16 @@ console.log(JSON.stringify({type:'result',result:'周六八点四十分出发，
     assert.equal(after.runs.at(-1).state, '已完成')
     assert.equal(after.runs.at(-1).provider, 'claude')
     assert.equal(after.runs.at(-1).mode, '讨论')
+    assert.equal(await p.locator('.triage-bar').count(), 0)
     assert.equal(after.runs.at(-1).solo, true)
     const body = JSON.parse(fs.readFileSync(answer, 'utf8')).message.content
     assert.equal(body.length, 2)
     assert.equal(body[0].source.data, pixels.split(',')[1])
     assert(body[1].text.includes(question) && body[1].text.includes(last.quote.text))
-    assert.doesNotMatch(body[1].text, /会议提纲|周六早上出发|周末想出去|连接中断/)
+    assert.doesNotMatch(
+      body[1].text,
+      /会议提纲|周六早上出发|周末想出去|连接中断|Too Many Requests/,
+    )
     await shot('recall-sent')
     assert.deepEqual(errors, [])
     console.log(

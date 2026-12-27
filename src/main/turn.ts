@@ -17,6 +17,7 @@ import {
   validatePair,
 } from './pair'
 import {
+  nativeAccountLabel,
   references,
   type Attachment,
   type Detail,
@@ -103,7 +104,7 @@ export function selection(engine: Engine, t: Task, provider: Provider, partner?:
       effort: stale ? undefined : effort,
       fast: !stale && fast,
       account: tool.account,
-      accountLabel: native ? info?.identity || (info?.relay ? '中转站' : '本机 CLI') : undefined,
+      accountLabel: native ? nativeAccountLabel(info) : undefined,
     },
   }
 }
@@ -500,6 +501,8 @@ export function prepareTurn(
               r.error = '原项目或只读工作树在运行中发生变化，已停止后续步骤。请核对本地文件。'
               cancel()
             }
+            if (wire.limitReason && r.state === '失败' && r.error === wire.error)
+              r.limitReason = wire.limitReason
             if (stopped && r.state !== '失败') {
               r.state = '已中断'
               r.error = '本轮已停止'
@@ -803,6 +806,7 @@ export function prepareTurn(
       }
     } catch (e) {
       r.state = '失败'
+      delete r.limitReason
       r.error = e instanceof Error ? redact(e.message).slice(0, 350) : '无法核对工作树'
       if (job && r.textConflict) {
         try {
