@@ -113,6 +113,7 @@ export type Recovery = { from: string; files: string[] }
 export type AnswerSource = { id: string; provider: Provider; revision: string }
 export type Direct = {
   reviewerKey?: string
+  reviewTree?: string
   defaultReview?: true
   customSynthesis?: true
   held?: { message: boolean; images: string[] }
@@ -151,6 +152,7 @@ export type Run = {
   quote?: MessageQuote
   reviewGap?: string
   reviewedVersion?: string
+  reviewChanged?: true
   conflicts?: string[]
   textConflict?: boolean
   mergedFiles?: string[]

@@ -37,7 +37,19 @@ export function matchesAnswer(source: AnswerSource | undefined, d?: Detail) {
   )
 }
 
+export function dualReview(target?: Direct) {
+  return target?.kind === 'review' && target.providers.length === 2
+}
+
 export function directKey(target?: Direct) {
+  if (target && dualReview(target))
+    return [
+      target.kind,
+      ...target.providers,
+      target.revision,
+      target.reviewerKey,
+      target.reviewTree,
+    ].join('/')
   if (target?.kind === 'review' && target.reviewerKey)
     return [target.kind, ...target.providers, target.revision, target.reviewerKey].join('/')
   if (target?.source) {
@@ -92,6 +104,7 @@ export function reviewRole({ dispatch }: Run) {
 
 export function reviewStatus(run: Run, snapshot?: string) {
   const role = reviewRole(run)
+  if (role && run.reviewChanged) return 'stale'
   if (!role || !snapshot || !run.reviewedVersion) return 'unknown'
   // A paired reviewer always reads the uncommitted tree. A later independent
   // review can also refer to an existing commit.

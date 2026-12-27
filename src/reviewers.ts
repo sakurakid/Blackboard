@@ -50,6 +50,22 @@ export function pairOptions(
   )
 }
 
+// Keep the user's current model first when eligible. Order is not a role:
+// Codex + Gemini and Gemini + Codex represent the same two independent reads.
+export function reviewPairs(
+  task: Task,
+  eligible: readonly Provider[],
+  catalog: (p: Provider) => Model[],
+) {
+  const family = (p: Provider) => identity(p, turnModel(task, p, catalog(p)).modelId)
+  return eligible.flatMap((a, i) =>
+    eligible
+      .slice(i + 1)
+      .filter((b) => family(a) !== family(b))
+      .map((b) => [a, b]),
+  )
+}
+
 export function reviewOptions(
   task: Task,
   detail: { changes: Pick<Change, 'path'>[]; committed?: Change[] } | undefined,

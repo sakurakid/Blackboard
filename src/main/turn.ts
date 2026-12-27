@@ -4,11 +4,12 @@ import { sender } from '../partner'
 import {
   directJobs,
   directKey,
+  dualReview,
   matchesAnswer,
   matchesComparison,
   reviewRevision,
 } from '../direct'
-import { preserveWriters, reviewOptions } from '../reviewers'
+import { preserveWriters, reviewOptions, reviewPairs } from '../reviewers'
 import {
   checkWriter,
   recipientRevision,
@@ -33,10 +34,10 @@ import {
   turnModel,
   turnScope,
 } from '../turn-options'
-import path from 'node:path'
 import fs from 'node:fs'
 import { NativeWork } from './native-work'
-import { git, hash } from './workspace'
+import { hash } from './workspace'
+import { gitStamp, reviewTree } from './review-stamp'
 import { pruneReferences } from './suggestions'
 import { randomUUID } from 'node:crypto'
 import { date, names, providers, turnRoot, type Provider, type Run, type Task } from '../shared'
@@ -46,24 +47,6 @@ import { coordinator, predecessors, readPlan, readInquiry, overlaps, type Job } 
 import { run, redact } from './providers'
 
 export { restrictEdits } from '../intent'
-
-// Porcelain also reports the tip and branch. Include metadata for already dirty
-// paths so an edit to an untracked / modified file doesn't look unchanged.
-function gitStamp(dir: string) {
-  const status = git(dir, 'status', '--porcelain=v2', '--branch', '--no-renames', '-z', '-uall')
-  const metadata = status
-    .split('\0')
-    .filter((row) => /^[1u?] /.test(row))
-    .map((row) => {
-      const name = row
-        .split(' ')
-        .slice(row[0] === '?' ? 1 : row[0] === '1' ? 8 : 10)
-        .join(' ')
-      const stat = fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false })
-      return stat && [stat.size, stat.mtimeMs, stat.ctimeMs]
-    })
-  return hash(status + JSON.stringify(metadata))
-}
 
 const readInstructions =
   '只读，直接回答，不使用工具。图片可用 Markdown 内嵌 data URL 或独立 SVG 代码块。'
@@ -119,10 +102,11 @@ export function checkDirect(
   if (target.kind === 'partner') return engine.confirmedPartner(t, target)
   const recipients = target.providers
   const follow = target.kind === 'follow'
-  const quick = target.kind === 'review' && !!target.reviewerKey
+  const dual = dualReview(target)
+  const quick = !dual && target.kind === 'review' && !!target.reviewerKey
   if (
-    quick &&
-    (recipients[0] !== t.provider ||
+    (quick || dual) &&
+    ((quick && recipients[0] !== t.provider) ||
       target.reviewerKey !== recipientRevision(engine, t, recipients))
   )
     throw Error('审查型号或账号已变化，请重新选择')
@@ -146,15 +130,20 @@ export function checkDirect(
     new Set(recipients).size !== recipients.length ||
     recipients.some((p) => !providers.includes(p)) ||
     (target.kind === 'review'
-      ? recipients.length !== 1
+      ? !dual && recipients.length !== 1
       : target.kind === 'compare' && recipients.length < 2)
   )
     throw Error('接收模型已变化，请重新选择')
-  if (
-    target.kind === 'review' &&
-    !reviewOptions(t, detail, recipients, (p) => engine.catalog(p)).choices.length
-  )
-    throw Error('该模型参与了当前改动的写入，请选择其他模型复核')
+  if (target.kind === 'review') {
+    const catalog = (p: Provider) => engine.catalog(p)
+    const { choices } = reviewOptions(t, detail, recipients, catalog)
+    if (choices.length !== recipients.length)
+      throw Error('该模型参与了当前改动的写入，请选择其他模型复核')
+    if (dual && detail?.changes.some((c) => c.kind === '?'))
+      throw Error('有无法核对的文件，未发送双人审查')
+    if (dual && !reviewPairs(t, choices, catalog).length)
+      throw Error('独立审查需要两个不同来源的模型')
+  }
   if (target.kind === 'pair') validatePair(engine, t, target)
   for (const p of recipients) {
     if (completed.includes(p)) continue
@@ -200,6 +189,13 @@ export function prepareTurn(
     )
   if (direct?.kind === 'review' && direct.revision !== reviewRevision(t, detail))
     throw Error('待审查的改动已变化，请核对后重新发送')
+  const dual = dualReview(direct)
+  if (
+    dual &&
+    (direct?.reviewTree !== reviewTree(t, detail.changes) ||
+      previous.some((r) => r.reviewChanged))
+  )
+    throw Error('审查工作目录或版本已变化，请重新选择')
   const message = plan?.message ?? turnMessage(t.draft, direct)
   const request = (direct?.kind === 'review' ? '本次审阅要求\n' : '用户原始请求\n') + message
   const attachments = (retry ? previous[0]?.attachments : t.attachments)?.slice() || []
@@ -310,6 +306,8 @@ export function prepareTurn(
         : previous[0].context !== [base, request].join('\n\n'))
     )
       throw Error('权限、附件或工作目录的上下文已变化，请核对后重新发送')
+    if (dual && previous.some((r) => r.context !== [base, request].join('\n\n')))
+      throw Error('审查材料已变化，请重新选择')
     if (route && direct) throw Error('指定接收者的步骤不能改派')
     if (
       reviewRetry &&
@@ -476,8 +474,19 @@ export function prepareTurn(
       if (project?.git && project.base) watch.add(project.path)
       if (dir && r.mode === '审阅') watch.add(dir)
       if (pair && r.mode === '审阅') watch.add(t.dir)
-      const stamp = () => [...watch].map(gitStamp).join(':')
-      const before = stamp()
+      // Both readers share the same monitored checkout. Never send the
+      // second request if the source moved while starting the first.
+      const stamp = (starting = false) =>
+        [...watch]
+          .map((dir) => {
+            if (!dual || dir !== t.dir) return gitStamp(dir)
+            const current = reviewTree(t, starting ? detail.changes : undefined)
+            if (current !== direct?.reviewTree)
+              throw Error('审查工作目录或版本已变化，请重新选择')
+            return current
+          })
+          .join(':')
+      const before = stamp(true)
       active.set(
         r.id,
         run(
@@ -499,6 +508,10 @@ export function prepareTurn(
             } catch {
               r.state = '失败'
               r.error = '原项目或只读工作树在运行中发生变化，已停止后续步骤。请核对本地文件。'
+              if (dual) {
+                for (const item of runs.values()) item.reviewChanged = true
+                r.error = '审查期间工作目录发生变化，请核对后重新选择。'
+              }
               cancel()
             }
             if (wire.limitReason && r.state === '失败' && r.error === wire.error)
@@ -507,7 +520,10 @@ export function prepareTurn(
               r.state = '已中断'
               r.error = '本轮已停止'
             }
-            if (r.state !== '已完成') r.answer = ''
+            if (r.state !== '已完成') {
+              r.answer = ''
+              if (direct?.kind === 'review') delete r.images
+            }
             if (interrupted && wire.state === '已中断')
               engine.interruptedReplies.keep(t.id, r, interrupted)
             finish(r, job)
@@ -900,7 +916,7 @@ export function prepareTurn(
       }
     }
     publish()
-    if (!active.size && !checking && (stopped || failed) && jobs.length) {
+    if (!active.size && !checking && !dual && (stopped || failed) && jobs.length) {
       const first = t.runs.find((x) => x.dispatch?.id === group)
       const current = engine.detail(t, { excluding: group })
       if (first && !current.warning) {

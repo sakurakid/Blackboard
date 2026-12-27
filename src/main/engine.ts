@@ -3,6 +3,7 @@ import { startMerge } from './branch-merge'
 import { undo } from './checkpoints'
 import {
   directKey,
+  dualReview,
   matchesAnswer,
   reviewRevision,
   reviewSnapshot,
@@ -20,6 +21,7 @@ import {
 } from '../turn-options'
 import { pathKey } from '../reviewers'
 import { recipientRevision } from './pair'
+import { reviewTree } from './review-stamp'
 import { projectEvidence, reviewRequests, selectedAnswer, thread, threadView } from './thread'
 import { History, durableRun } from './history'
 import { InterruptedReplies } from './reply-preview'
@@ -625,7 +627,9 @@ export class Engine {
       const notes = fs.readFileSync(path.join(this.board(t), 'issue.md'), 'utf8')
       const stored = fs.readFileSync(path.join(this.board(t), 'thread-log.md'), 'utf8')
       const { log, tail, comparison, answers } = threadView(t, stored, d.log, excluding)
-      if (d.log !== log) d.customLog = true
+      // On retry, threadView already verified the full on-disk log before
+      // omitting this group. A completed sibling is not an external edit.
+      if (!excluding && d.log !== log) d.customLog = true
       // Only auto-generated logs are ours to replace. Compare against the exact
       // on-disk format, including legacy account headings, not the model view.
       else if (target) target.digest = hash(stored)
@@ -900,8 +904,10 @@ export class Engine {
       snapshot.confirmPartner = true
     if (
       !unavailable &&
-      (t?.direct?.kind === 'pair' || t?.direct?.kind === 'follow') &&
-      t.direct.revision !== recipientRevision(this, t, t.direct.providers)
+      t?.direct &&
+      (t.direct.kind === 'pair' || t.direct.kind === 'follow' || dualReview(t.direct)) &&
+      (dualReview(t.direct) ? t.direct.reviewerKey : t.direct.revision) !==
+        recipientRevision(this, t, t.direct.providers)
     )
       snapshot.changedRecipients = true
     snapshot.refreshingProviders = this.accounts?.refreshingProviders
@@ -1216,8 +1222,15 @@ export class Engine {
     if (reviewKey !== undefined && (!quick || reviewKey !== quick.key))
       throw Error('改动、型号或账号已变化，请核对后重新发送审查')
     const direct = retry ? t.runs.at(-1)?.dispatch?.direct : (quick?.target ?? t.direct)
-    if (retry && t.direct?.source && directKey(t.direct) !== directKey(direct))
+    if (
+      retry &&
+      t.direct &&
+      (t.direct.source || dualReview(t.direct) || dualReview(direct)) &&
+      directKey(t.direct) !== directKey(direct)
+    )
       throw Error('已选中另一条回答或接收者。请先取消本轮选择。')
+    if (dualReview(direct) && t.id !== this.db.current)
+      throw Error('任务已切换，请回到原任务再审查')
     if (retry && (direct?.kind === 'partner' || t.direct?.kind === 'partner'))
       throw Error('请重新确认反重力型号后发送')
     if (direct && t.closed) throw Error('请先恢复任务工作目录')
@@ -1273,6 +1286,8 @@ export class Engine {
         if (!t.draft.trim()) quick.target.defaultReview = true
         t.direct = quick.target
       }
+      if (!retry && direct && dualReview(direct) && !t.draft.trim())
+        t.direct = { ...direct, defaultReview: true }
       if (t.untitled && !retry) {
         if (direct) checkDirect(this, t, direct, d)
         t.title = firstTitle(t.draft, direct)
@@ -1869,6 +1884,16 @@ export class Engine {
             if (t.direct?.source) throw Error('请先取消选定的回答')
             if (t.direct?.kind === 'pair') throw Error('请先取消指定分工')
             if (t.access === 'write') throw Error('请先取消本轮可写')
+            const dual = v === 'review' && recipients.length === 2
+            if (
+              (dual || dualReview(t.direct)) &&
+              (!dual ||
+                (t.direct && !dualReview(t.direct)) ||
+                t.id !== db.current ||
+                expectedDirect !== directKey(t.direct) ||
+                t.proposal)
+            )
+              throw Error('任务或审查人已变化，请重新选择')
             const detail = v === 'compare' ? undefined : this.detail(t)
             if (v === 'review' && (!version || version !== reviewRevision(t, detail)))
               throw Error('待审阅的改动已变化，请刷新后重新选择')
@@ -1888,7 +1913,9 @@ export class Engine {
               providers: recipients,
               revision: v === 'compare' ? undefined : version,
             }
+            if (dual) target.reviewerKey = recipientRevision(this, t, recipients)
             checkDirect(this, t, target, detail)
+            if (dual) target.reviewTree = reviewTree(t, detail!.changes)
             if (v === 'synthesis' && source) {
               // A pasted prompt can be identical to the suggestion. Cancellation must
               // only discard text we supplied, even across a recipient switch.
