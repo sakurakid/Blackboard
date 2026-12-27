@@ -1,12 +1,17 @@
 import Markdown, { type Components } from 'react-markdown'
 import gfm from 'remark-gfm'
 import { outputTarget, outputLinks } from './output-links'
+import { recentReplies, type ReplyKey } from './recent-replies'
+
+const reuse = recentReplies()
 
 export function Formatted({
+  recent,
   text,
   components,
   formula,
 }: {
+  recent?: ReplyKey
   text: string
   components: Components
   formula?: typeof import('./math')
@@ -15,7 +20,7 @@ export function Formatted({
     <Markdown
       skipHtml
       urlTransform={outputTarget}
-      remarkPlugins={formula ? [gfm, formula.math] : [gfm]}
+      remarkPlugins={formula ? [gfm, formula.math] : recent ? [gfm, [reuse, recent]] : [gfm]}
       rehypePlugins={
         formula
           ? [

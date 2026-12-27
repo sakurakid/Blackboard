@@ -236,12 +236,14 @@ function ReviewBadge({ run, show }: { run: Run; show: (id: string) => void }) {
 }
 
 function Answer({
+  taskId,
   run,
   show,
   grouped,
   compact,
   records,
 }: {
+  taskId: string
   run: Run
   records?: React.ReactNode
   show: (id: string) => void
@@ -301,7 +303,7 @@ function Answer({
       <div className={'answer' + (run.preview ? ' streaming' : '')}>
         {text && (
           <div className={long && !expanded ? 'excerpt' : ''}>
-            <Rich text={text} runId={run.id} />
+            <Rich text={text} runId={run.id} task={complete ? taskId : undefined} />
           </div>
         )}
         {long && (
@@ -500,13 +502,20 @@ function Turn({
             <ChevronDown />
           </summary>
           {collapsed.map((r) => (
-            <Answer key={r.id} run={r} show={show} grouped={!!grouped} />
+            <Answer
+              key={r.id}
+              taskId={history.task}
+              run={r}
+              show={show}
+              grouped={!!grouped}
+            />
           ))}
         </details>
       )}
       {answers.map((r) => (
         <Answer
           key={r.id}
+          taskId={history.task}
           run={r}
           show={show}
           grouped={!!grouped}

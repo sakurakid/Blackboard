@@ -109,10 +109,12 @@ function Snippet({ children }: { children: React.ReactNode }) {
   )
 }
 export const Rich = React.memo(function Rich({
+  task,
   text,
   runId,
   navigate,
 }: {
+  task?: string
   text: string
   runId: string
   navigate?: (href: string, from: HTMLButtonElement) => void
@@ -171,6 +173,7 @@ export const Rich = React.memo(function Rich({
       ) : ready && Formatted ? (
         <Formatted
           text={text}
+          recent={task ? { task, run: runId } : undefined}
           components={components}
           formula={math ? formulas.current() : undefined}
         />
