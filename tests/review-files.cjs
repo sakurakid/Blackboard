@@ -544,6 +544,61 @@ async function checkFiles(app, p, task) {
   assert.equal(await box.inputValue(), expected)
   assert.equal((await metrics()).visible, small.visible)
   console.log('Review marks follow file content, not list index, task or stale snapshots')
+  await checkDocument(p, task, expected)
   console.log('80 changes: navigation, focus, preview, refresh, fallback and annotation OK')
 }
+
+async function checkDocument(p, task, original) {
+  const text = '同步遇到临时错误时，每次等待的时间翻倍。取消后不会再发送请求。'.repeat(4)
+  const url = 'https://example.invalid/' + 'offline-notes-'.repeat(12)
+  // Reuse a file in this fixture so the set stays within the 80-file limit.
+  const name = '同步说明.MD'
+  fs.renameSync(path.join(task.dir, 'module-78', 'index.ts'), path.join(task.dir, name))
+  fs.writeFileSync(path.join(task.dir, name), [text, url, '保留本机草稿。', ''].join('\n'))
+  await p.getByTitle('刷新改动').click()
+  const side = p.locator('.side')
+  await side.locator('.file').filter({ hasText: name }).click()
+  const check = async (scope) => {
+    const diff = scope.locator('.diff')
+    const lines = diff.locator('.patch-line code')
+    await lines.filter({ hasText: '保留本机草稿。' }).waitFor()
+    assert.deepEqual(await lines.allTextContents(), [text, url, '保留本机草稿。'])
+    const metrics = await diff.evaluate((el) => {
+      const rows = [...el.querySelectorAll('.patch-line')]
+      return {
+        overflow: el.scrollWidth - el.clientWidth,
+        heights: rows.map((row) => row.clientHeight),
+        line: parseFloat(getComputedStyle(el).lineHeight),
+        aligned: rows.every(
+          (row) =>
+            Math.abs(
+              row.getBoundingClientRect().top -
+                row.querySelector('.line-number').getBoundingClientRect().top,
+            ) < 1,
+        ),
+      }
+    })
+    assert(metrics.overflow <= 1 && metrics.aligned)
+    assert(metrics.heights.slice(0, 2).every((h) => h > metrics.line * 1.5))
+    console.log('Document diff', JSON.stringify(metrics))
+  }
+  await check(side)
+  await side.locator('.diff .line-number').first().click()
+  await side.getByLabel('行批注').fill('复核等待时间与链接')
+  await p.getByTitle('宽屏查看').click()
+  const full = p.getByRole('dialog', { name: '审阅改动' })
+  await check(full)
+  const editor = full.getByLabel('行批注')
+  assert.equal(await editor.inputValue(), '复核等待时间与链接')
+  await full.locator('.diff .line-number').nth(1).press('Shift+Enter')
+  await editor.press('Control+Enter')
+  await editor.waitFor({ state: 'detached' })
+  await p.keyboard.press('Escape')
+  await full.waitFor({ state: 'hidden' })
+  assert.equal(
+    await p.locator('.compose textarea').inputValue(),
+    original + '\n请修改 ' + name + ':1-2，复核等待时间与链接',
+  )
+}
+
 module.exports = { fillChanges, checkFiles }

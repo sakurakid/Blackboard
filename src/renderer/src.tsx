@@ -3828,7 +3828,11 @@ function App() {
                             </button>
                           ))}
                         </div>
-                        <Diff key={selected?.path} diff={selected?.diff || ''} />
+                        <Diff
+                          key={selected?.path}
+                          file={selected?.path}
+                          diff={selected?.diff || ''}
+                        />
                         <small>
                           确认后将 {proposed.length} 个文件一起写入 {t.branch}
                         </small>

@@ -297,6 +297,23 @@
   padding-right: 18px;
   white-space: pre;
 }
+/* Prose wraps inside the original Git row. Notes still use the same gutter. */
+.diff.wrap-prose {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wrap-prose > div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wrap-prose .patch-line {
+  box-shadow: inset 2px 0 var(--row-edge);
+}
+.wrap-prose .patch-line .gutter {
+  align-self: flex-start;
+}
+.wrap-prose .patch-line code {
+  min-width: 0;
+}
 .patch-line {
   --row-edge: transparent;
   background: var(--canvas);

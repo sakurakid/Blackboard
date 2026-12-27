@@ -84,12 +84,14 @@ export function FileNote() {
 
 export const changeNames = { A: '新增', M: '修改', D: '删除', '?': '待核对' }
 
+const prose =
+  /(?:\.(?:mdx?|markdown|txt|rst)|(?:^|\/)(?:readme|changelog|license|使用说明|说明))$/i
 const picture = /\.(?:png|jpe?g|webp|gif)$/i
 
 function FileIcon({ file, className }: { file: Change; className: string }) {
   const Icon = picture.test(file.path)
     ? FileImage
-    : /\.(?:mdx?|txt|rst)$/i.test(file.path)
+    : prose.test(file.path)
       ? FileText
       : /\.(?:jsonc?|ya?ml|toml)$/i.test(file.path)
         ? FileJson
@@ -756,7 +758,11 @@ const DiffLines = React.memo(function DiffLines({
           {error}
         </small>
       )}
-      <div className={'diff' + (append ? ' can-note' : '')}>
+      <div
+        className={
+          'diff' + (append ? ' can-note' : '') + (file && prose.test(file) ? ' wrap-prose' : '')
+        }
+      >
         {rows.map((row) => {
           const { text: s, index: i, before, after, hunk } = row
           if (hunk !== undefined)
