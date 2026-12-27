@@ -1,4 +1,4 @@
-// Three projects, ten tasks each. Exercise the unmodified packaged application
+// Three projects, ten tasks each. Use the packaged app or compiled sources
 // with independent, local CLI processes. All files live in the disposable copy.
 require('./test-setup.cjs')
 const assert = require('node:assert/strict')
@@ -19,6 +19,11 @@ const long = Array.from(
 ).join('\n')
 const keys = ['code', 'docs', 'chat']
 const repeats = 20
+const fromSource = process.argv.includes('--source')
+const soak =
+  process.argv.includes('--soak') || process.argv.includes('--soak-smoke')
+    ? require('./project-soak.cjs')
+    : undefined
 
 // This function is serialized as the actual Node CLI in each fixture.
 function fixture(text) {
@@ -76,8 +81,10 @@ async function seed(app, act, dir) {
   const file = path.join(code.dir, 'rotation.ts')
   assert.equal(sample.detail.changes[0].path, 'rotation.ts')
   const original = fs.readFileSync(file, 'utf8')
-  const docs = path.join(dir, '发版资料')
-  fs.mkdirSync(docs)
+  const docs = soak
+    ? path.join(dir, '发版资料', sample.projects.find((x) => x.id === code.pid).name)
+    : path.join(dir, '发版资料')
+  fs.mkdirSync(docs, { recursive: true })
   fs.writeFileSync(path.join(docs, 'notes.md'), '交付说明\n')
   await app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
@@ -215,7 +222,8 @@ async function switchTasks(p, groups, n) {
 async function input(p, session) {
   const box = p.locator('.compose textarea')
   await box.focus()
-  await box.press('End')
+  // End alone moves to the edge of the first soft-wrapped line.
+  await box.press('Control+End')
   const ime = await composition(session, box, 25)
   const record = await box.evaluateHandle((el) => {
     const times = []
@@ -237,10 +245,10 @@ async function input(p, session) {
   assert(times.length >= 50)
   return { suffix: ime.expected, frames: stats(times) }
 }
-async function measure(app, p, session, meter, groups, dir, active) {
-  await p.reload()
+async function measure(app, p, session, meter, groups, dir, active, sample) {
+  if (!sample) await p.reload()
   await p.locator('#task-' + groups.chat.id + '.active').waitFor()
-  await switchTasks(p, groups, 2)
+  if (!sample) await switchTasks(p, groups, 2)
   const cli = active ? cliMiB(dir) : 0
   await wait(500)
   const idle = await meter(true)
@@ -262,7 +270,9 @@ async function measure(app, p, session, meter, groups, dir, active) {
   console.log(
     JSON.stringify({
       version: await app.evaluate(({ app }) => app.getVersion()),
+      build: fromSource ? 'source' : 'packaged',
       active,
+      sample,
       idle: {
         ...elapsed(idle, a),
         calls: a.calls,
@@ -275,13 +285,28 @@ async function measure(app, p, session, meter, groups, dir, active) {
     }),
   )
 }
-async function run(executablePath) {
-  const dir = fs.mkdtempSync(path.join(path.dirname(executablePath), '../..', 'projects-'))
-  const source = ';(' + fixture.toString() + ')(' + JSON.stringify(long) + ')'
+async function run(base, launch) {
+  const dir = fs.mkdtempSync(path.join(base, 'projects-'))
+  const env = desktopEnv(dir)
+  delete env.ELECTRON_RENDERER_URL
+  for (const k of Object.keys(env))
+    if (/^(?:DESK_LIVE|OPENAI_|ANTHROPIC_|GEMINI_|GOOGLE_)/i.test(k)) delete env[k]
+  const source = soak
+    ? soak.setup(dir, env, long)
+    : ';(' + fixture.toString() + ')(' + JSON.stringify(long) + ')'
   const bins = ['codex', 'agy', 'claude'].map((n) => writeCli(dir, n, source))
-  const app = await _electron.launch({ executablePath, env: desktopEnv(dir), timeout: 25000 })
+  const app = await _electron.launch({ ...launch, env, timeout: 25000 })
   const stop = () => fs.writeFileSync(path.join(dir, 'stop'), '')
   try {
+    if (fromSource) {
+      const [packaged, root, data] = await app.evaluate(({ app }) => [
+        app.isPackaged,
+        app.getAppPath(),
+        app.getPath('userData'),
+      ])
+      assert(!packaged && path.resolve(root) === launch.cwd)
+      assert(data.startsWith(path.join(launch.cwd, '.local-data/smoke-')))
+    }
     const p = await app.firstWindow()
     p.setDefaultTimeout(12000)
     const session = await p.context().newCDPSession(p)
@@ -292,6 +317,13 @@ async function run(executablePath) {
       p.evaluate((c) => window.desk.invoke(c), { action, ...extra })
     const { tools } = await act('get')
     assert.deepEqual([tools.codex.path, tools.google.path, tools.claude.path], bins)
+    if (soak)
+      await until(async () => {
+        const db = await act('get')
+        return (
+          !db.refreshing && db.tools.google.catalog?.length && db.tools.codex.catalog?.length
+        )
+      })
     const { groups, file, original, docs } = await seed(app, act, dir)
     await ask(act, groups.chat.id, '生成长回复')
     const task = async (id) => (await act('get')).tasks.find((t) => t.id === id)
@@ -305,35 +337,51 @@ async function run(executablePath) {
     assert.equal((await task(groups.chat.id)).draft, groups.chat.draft)
     groups.chat.draft = beforeInput
     await act('draft', { id: groups.chat.id, value: beforeInput })
-    for (const key of keys) await ask(act, groups[key].background, '后台处理 ' + key)
-    for (const key of keys) await until(() => fs.existsSync(path.join(dir, key + '.pid')))
-    await act('select', { id: groups.chat.id })
-    await measure(app, p, session, meter, groups, dir, true)
-    for (const key of keys) {
-      const id = groups[key].background
-      const db = await act('select', { id })
-      const [run] = db.tasks.find((t) => t.id === id).runs
-      assert.equal(run.state, '执行中')
-      assert(run.preview?.includes(key + '-'), 'Missing live progress for ' + key)
-      for (const other of keys) if (other !== key) assert(!run.preview.includes(other + '-'))
-    }
-    stop()
-    for (const key of keys) {
-      const { id, background, draft } = groups[key]
-      await act('select', { id: background })
-      await until(async () => (await task(background)).runs.some((r) => r.state === '已完成'))
-      const runs = (await task(background)).runs
-      assert.equal(runs.length, 1)
-      assert.equal(runs[0].answer, '完成 ' + key)
-      const chunks = Number(fs.readFileSync(path.join(dir, key + '.count'), 'utf8'))
-      assert(chunks >= 100)
-      const db = await act('select', { id })
-      const current = db.tasks.find((t) => t.id === id)
-      assert.equal(current.draft, draft)
-      assert.equal(current.runs.length, key === 'chat' ? 1 : 0)
-      if (key === 'chat') assert.equal(current.runs[0].answer, long)
-      if (key === 'code') assert.equal(db.detail.changes[0].path, 'rotation.ts')
-      console.log('Verified', key, chunks, 'streamed chunks')
+    if (soak) {
+      await soak.run({
+        dir,
+        groups,
+        act,
+        task,
+        ask,
+        until,
+        stop,
+        meter,
+        long,
+        selectChat: () => p.locator('#task-' + groups.chat.id).evaluate((el) => el.click()),
+        measure: (n) => measure(app, p, session, meter, groups, dir, true, n),
+      })
+    } else {
+      for (const key of keys) await ask(act, groups[key].background, '后台处理 ' + key)
+      for (const key of keys) await until(() => fs.existsSync(path.join(dir, key + '.pid')))
+      await act('select', { id: groups.chat.id })
+      await measure(app, p, session, meter, groups, dir, true)
+      for (const key of keys) {
+        const id = groups[key].background
+        const db = await act('select', { id })
+        const [run] = db.tasks.find((t) => t.id === id).runs
+        assert.equal(run.state, '执行中')
+        assert(run.preview?.includes(key + '-'), 'Missing live progress for ' + key)
+        for (const other of keys) if (other !== key) assert(!run.preview.includes(other + '-'))
+      }
+      stop()
+      for (const key of keys) {
+        const { id, background, draft } = groups[key]
+        await act('select', { id: background })
+        await until(async () => (await task(background)).runs.some((r) => r.state === '已完成'))
+        const runs = (await task(background)).runs
+        assert.equal(runs.length, 1)
+        assert.equal(runs[0].answer, '完成 ' + key)
+        const chunks = Number(fs.readFileSync(path.join(dir, key + '.count'), 'utf8'))
+        assert(chunks >= 100)
+        const db = await act('select', { id })
+        const current = db.tasks.find((t) => t.id === id)
+        assert.equal(current.draft, draft)
+        assert.equal(current.runs.length, key === 'chat' ? 1 : 0)
+        if (key === 'chat') assert.equal(current.runs[0].answer, long)
+        if (key === 'code') assert.equal(db.detail.changes[0].path, 'rotation.ts')
+        console.log('Verified', key, chunks, 'streamed chunks')
+      }
     }
     assert.equal(fs.readFileSync(file, 'utf8'), original)
     assert.equal(fs.readFileSync(path.join(docs, 'notes.md'), 'utf8'), '交付说明\n')
@@ -346,7 +394,28 @@ async function run(executablePath) {
     await app.close()
   }
 }
-inCopy(run).catch((e) => {
+async function benchmark() {
+  if (!fromSource)
+    return inCopy((executablePath) =>
+      run(path.resolve(path.dirname(executablePath), '../..'), { executablePath }),
+    )
+  if (process.argv.includes('--prior')) throw Error('源码测量不能同时指定旧版')
+  const { withSuite } = require('./windows-suite.cjs')
+  const { copyTree } = require('../scripts/copy-tree.cjs')
+  const { name, productName, main, version } = require('../package.json')
+  return withSuite(async (base) => {
+    const cwd = path.join(base, '小黑板 源码测量')
+    fs.mkdirSync(cwd)
+    fs.writeFileSync(
+      path.join(cwd, 'package.json'),
+      JSON.stringify({ name, productName, main, version }),
+      { flag: 'wx' },
+    )
+    copyTree(path.resolve(__dirname, '../out'), path.join(cwd, 'out'))
+    return run(base, { executablePath: require('electron'), cwd, args: [cwd] })
+  })
+}
+benchmark().catch((e) => {
   console.error(e)
   process.exitCode = 1
 })
