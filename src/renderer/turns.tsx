@@ -92,7 +92,7 @@ function Working({ runs }: { runs: Run[] }) {
             >
               <Logo p={r.provider} />
               {displaySender(r)}
-              <span className="sheen ellipsis">{action}</span>
+              <span className="work-status ellipsis">{action}</span>
               <Time since={r.startedAt || Date.now()} />
               <ExternalLink />
             </button>
@@ -127,7 +127,7 @@ function Working({ runs }: { runs: Run[] }) {
           <Logo key={p} p={p} />
         ))}
       </span>
-      <span className="sheen">
+      <span className="work-status">
         {[...new Set(active.map(displaySender))].join('、')} {title}
       </span>
       {plan && (

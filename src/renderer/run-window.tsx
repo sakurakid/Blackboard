@@ -141,7 +141,7 @@ function RunWindow() {
               text={run.preview || (run.native ? run.answer : summary(run.answer))}
             />
           ) : run.state === '执行中' ? (
-            <span className="sheen">
+            <span className="work-status">
               {run.planning
                 ? '正在理解需求'
                 : run.native

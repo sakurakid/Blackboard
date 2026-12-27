@@ -93,6 +93,22 @@ async function run() {
     await p.locator('.send.stopping').waitFor()
     const running = await task()
     const active = await open(running.runs.at(-1).id)
+    // While the provider is silent, keep the current action and timer legible
+    // without continuously repainting the main thread or the inspector.
+    for (const panel of [p, active]) {
+      const status = panel.locator('.work-status')
+      await status.waitFor()
+      for (const reducedMotion of ['no-preference', 'reduce']) {
+        await panel.emulateMedia({ reducedMotion })
+        assert(await status.evaluate((el) => {
+          const style = getComputedStyle(el)
+          return el.textContent.trim() && style.color !== 'rgba(0, 0, 0, 0)' &&
+            el.getAnimations({ subtree: true }).length === 0
+        }))
+      }
+    }
+    await p.locator('.working small').filter({ hasText: /\d+ 秒/ }).waitFor()
+    assert(await p.locator('.send.stopping').isVisible())
     const row = (id) => p.locator('#task-' + id)
     await box.fill('检查的草稿')
     const toOther = async () => {
@@ -141,6 +157,11 @@ async function run() {
     assert.match(await board.textContent(), /黑板/)
     await row(running.id).click()
     await p.locator('.answer.streaming').getByText('片段3', { exact: false }).waitFor()
+    assert.equal(await p.locator('.work-status').count(), 0)
+    const cursor = p.locator('.answer.streaming .prose > *:last-child')
+    assert.equal(await cursor.evaluate((el) => getComputedStyle(el, '::after').animationName), 'none')
+    for (const panel of [p, active]) await panel.emulateMedia({ reducedMotion: 'no-preference' })
+    assert.equal(await cursor.evaluate((el) => getComputedStyle(el, '::after').animationName), 'pulse')
     assert.equal(await box.inputValue(), '检查的草稿')
     await next(4)
     await p.locator('.answer.streaming').getByText('片段4', { exact: false }).waitFor()

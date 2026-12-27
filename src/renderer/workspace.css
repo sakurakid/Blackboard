@@ -669,8 +669,7 @@ main header .branch-link {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .float,
-  .spin {
+  .float {
     animation: none;
   }
 }
