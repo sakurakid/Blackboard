@@ -32,6 +32,19 @@ const { execFileSync } = require('node:child_process')
   git('add', '.')
   git('commit', '-m', 'fixture')
   const head = git('rev-parse', 'HEAD')
+  // Compare the repository's own state. The -c argument of the test Git
+  // helper applies only to its process, so query the local config explicitly.
+  const hooks = () => {
+    const folder = path.join(project, '.git', 'hooks')
+    const names = fs.existsSync(folder) ? fs.readdirSync(folder).sort() : []
+    return {
+      local: git('config', '--local', '--list', '-z')
+        .split('\0')
+        .filter((x) => /^core\.hookspath\n/i.test(x)),
+      files: names.map((name) => [name, fs.readFileSync(path.join(folder, name))]),
+    }
+  }
+  const before = hooks()
   const bin = writeCli(
     dir,
     'codex',
@@ -59,7 +72,19 @@ console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",tex
 console.log(JSON.stringify({type:"turn.completed"}))
 `,
   )
+  for (const name of ['claude', 'agy'])
+    writeCli(
+      dir,
+      name,
+      '#!/usr/bin/env node\nif (!process.argv.includes("--version")) process.exit(1)\nconsole.log("fixture")\n',
+    )
   const env = desktopEnv(dir)
+  const home = path.join(dir, 'mock-home')
+  fs.mkdirSync(home)
+  env.HOME = env.USERPROFILE = home
+  env.CODEX_HOME = path.join(home, '.codex')
+  env.CLAUDE_CONFIG_DIR = path.join(home, '.claude')
+  env.GEMINI_CLI_HOME = home
   const dpi = process.argv.find((flag) => /^--(100|125|150|175|200)$/.test(flag))
   const app = await _electron.launch({
     args: [
@@ -322,9 +347,18 @@ console.log(JSON.stringify({type:"turn.completed"}))
     console.log(
       'Checked undo effects, kept prior edits and draft, cleared old result, tested again',
     )
+    assert.deepEqual(hooks(), before)
+    for (const folder of [home, project, t.dir])
+      for (const sub of ['.claude', '.codex', '.gemini', '.agents', '.husky'])
+        assert(
+          !fs.existsSync(path.join(folder, sub)),
+          'Unexpected integration in ' + folder + ': ' + sub,
+        )
     await require('./delivery-layout.cjs')({ app, p, dir: t.dir, box, shot, draft, run })
     await require('./delivery-summary-win.cjs').merged({ p, project, git, pid: t.pid, shot })
     assert.deepEqual(errors, [])
+    assert.deepEqual(hooks(), before)
+    console.log('Project hooks and provider configuration unchanged with fixture CLIs')
     console.log('Multi-file desktop workflow OK')
   } finally {
     await app.close()

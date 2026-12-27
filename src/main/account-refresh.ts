@@ -9,7 +9,9 @@ type Entry = {
 }
 
 const period = 300_000
-const batch = 200
+// Several concurrent turns can finish a few hundred milliseconds apart.
+// Start one window at the first completion, never push it back on a busy day.
+const batch = 1_500
 
 function due(entry: Entry, now: number) {
   if (entry.controller) return Infinity
