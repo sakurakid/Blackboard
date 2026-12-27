@@ -1559,15 +1559,26 @@ export class Engine {
     )
       throw Error('测试配置或文件已变化，未启动测试。请核对后再试。')
     const plan = d.testPlan
-    const result: TestResult = {
+    const pending: TestResult = {
       command: plan.command,
       planKey: testPlanKey(plan),
       version: d.version,
       state: '测试中',
       output: '',
     }
+    if (borrow) pending.localDependencies = true
+    // The runner can exit while its temporary dependency copy is still being
+    // removed. A snapshot or draft save must see only the running state.
+    const result = { ...pending }
     const finish = () => {
+      if (this.stops.get(t.id) !== stop) return
+      if (signal.aborted && result.state !== '已停止') {
+        result.state = '已停止'
+        delete result.evidence
+        result.output = (result.output + '\n已手动停止').slice(-16000)
+      }
       this.stops.delete(t.id)
+      t.test = result
       const after = this.detail(t)
       if (after.warning || after.version !== version) result.state = '已过期'
       activity(
@@ -1592,8 +1603,7 @@ export class Engine {
       cancel?.()
     }
     const source = borrow ? this.db.projects.find((p) => p.id === t.pid)!.path : undefined
-    if (borrow) result.localDependencies = true
-    const initial = this.beginJob(t, { test: result }, stop, publishTurn)
+    const initial = this.beginJob(t, { test: pending }, stop, publishTurn)
     // A synchronous launch failure (e.g. missing executable) is now a test
     // result. Use the same completion and retry-save path as a child exit.
     let preparing = borrow
@@ -1605,7 +1615,10 @@ export class Engine {
           t.dir,
           plan,
           result,
-          resolve,
+          () => {
+            cancel = undefined
+            resolve()
+          },
           path.join(path.dirname(this.root), 'toolchains'),
         )
       })
@@ -1632,6 +1645,16 @@ export class Engine {
         : launch()
     void running
       .catch((e) => {
+        if (borrow && result.state !== '测试中') {
+          const prefix = result.state === '通过' ? '用例通过，但依赖清理失败' : '依赖清理失败'
+          const issue = redact(
+            prefix + ' · ' + (e instanceof Error ? e.message : '请检查临时副本'),
+          )
+          if (result.state !== '已停止') result.state = '失败'
+          delete result.evidence
+          result.output = (result.output + '\n' + issue.slice(0, 500)).slice(-16000)
+          return
+        }
         result.state = signal.aborted ? '已停止' : '失败'
         const prefix = preparing ? '无法复用依赖' : '无法启动测试'
         result.output = signal.aborted

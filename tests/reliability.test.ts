@@ -367,6 +367,74 @@ test('已通过 npm 后换成 pnpm，不得用旧绿灯、旧依赖或人工确�
   assert(!t.commit)
 })
 
+test('临时依赖回收完成前不发布或保存通过，停止与回收失败都不能交付', async (ctx) => {
+  const { e, t, root, doTask } = setup(ctx)
+  const src = e.db.projects[0].path
+  for (const dir of [src, t.dir]) {
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"scripts":{"test":"node --test"}}\n')
+    fs.writeFileSync(path.join(dir, 'package-lock.json'), '{"lockfileVersion":3}\n')
+  }
+  fs.mkdirSync(path.join(src, 'node_modules'))
+  fs.writeFileSync(
+    path.join(t.dir, 'demo.test.cjs'),
+    "require('node:test')('real-case',()=>{})\n",
+  )
+  const remove = fs.promises.rm
+  const version = e.detail(t).version
+  for (const mode of ['pass', 'stop', 'fail', 'stop-fail']) {
+    let release!: () => void
+    let pending = false
+    const resume = new Promise<void>((resolve) => (release = resolve))
+    const lock = ctx.mock.method(
+      fs.promises,
+      'rm',
+      async (f: fs.PathLike, options?: fs.RmOptions) => {
+        const name = String(f)
+        if (path.dirname(name) === root && path.basename(name).startsWith('test-deps-')) {
+          pending = true
+          await resume
+          if (mode.endsWith('fail')) throw Error('fixture-cleanup')
+        }
+        return remove(f, options)
+      },
+    )
+    try {
+      doTask('test', 'dependencies', version)
+      for (let i = 0; !pending && e.stops.size && i < 300; i++) await delay(50)
+      assert(pending, t.test?.output)
+      const current = e.snapshot().tasks[0]
+      assert('test' in current)
+      assert.equal(current.test?.state, '测试中')
+      assert.equal(t.test?.evidence, undefined)
+      doTask('draft', '清理期间的草稿 ' + mode)
+      e.flushDrafts()
+      const saved = JSON.parse(fs.readFileSync(e.file, 'utf8')).tasks[0]
+      assert.equal(saved.test.state, '测试中')
+      assert.equal(saved.draft, t.draft)
+      assert.throws(() => doTask('deliver', '', version), /正在执行/)
+      if (mode.startsWith('stop')) doTask('stop')
+    } finally {
+      release()
+      for (let i = 0; e.stops.size && i < 300; i++) await delay(30)
+      lock.mock.restore()
+    }
+    assert.equal(e.stops.size, 0)
+    assert(!fs.existsSync(path.join(t.dir, 'node_modules')))
+    const actual = t.test!
+    assert.match(actual.output, /real-case/)
+    if (mode === 'pass') {
+      assert.equal(actual.state, '通过')
+      assert.equal(actual.evidence?.counts, '1/1')
+      continue
+    }
+    assert.equal(actual.state, mode.startsWith('stop') ? '已停止' : '失败')
+    assert.equal(actual.evidence, undefined)
+    if (mode.endsWith('fail')) assert.match(actual.output, /用例通过.*清理.*fixture-cleanup/)
+    if (mode.startsWith('stop')) assert.match(actual.output, /已手动停止/)
+    assert.throws(() => doTask('deliver', '', version), /测试/)
+  }
+})
+
 test('真实 npm test 可按需使用临时依赖副本，不污染原项目也不泄漏环境文件', async (ctx) => {
   const { e, t, root, doTask } = setup(ctx)
   const src = e.db.projects[0].path
